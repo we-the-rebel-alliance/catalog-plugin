@@ -1,5 +1,7 @@
 .lane/
 node_modules/
+.venv/
+site/
 release/
 *.tgz
 .DS_Store

@@ -65,7 +65,7 @@ same RPC door an app would use; a status that fails is reported as `status.ok: f
 ## State and caching
 
 The catalog keeps no content cache and no credential. Per broker call it reads the installed list once (a disk read per
-package), and it opens and closes one session per target call — one more for the target's status. It holds no grant, no
+package), and it opens and closes one session per target call, one more for the target's status. It holds no grant, no
 plan and no session after the call returns. The watcher keeps one inventory signature and one event subscription for the
 plugin's lifetime; that subscription is not a per-request hook.
 

@@ -10,6 +10,24 @@ The catalog has three options. It declares no account.
 | `grants` | array | `[]` | The consumer grants this person consented to: one consumer, one source or action, one account, one scope and the installed manifest hash. |
 <!-- /generated:configuration -->
 
+Set them under the plugin's entry in `opencode.json`.
+
+## Access
+
+`access` narrows what the catalog's own door allows. It never widens a consumer's grant or a target's own access level.
+
+| Level | `catalog.list`, `broker_read`, `broker_act` | `broker_act_commit` |
+|---|---|---|
+| `all` | runs | asks first |
+| `ask-changes` | runs | asks first |
+| `read-only` | runs | off |
+
+The commit asks under `all` too, because the catalog cannot know how risky the target's action is. A commit under
+`read-only` is refused with `PERMISSION_DENIED` before any target call.
+
+The target plugin's own `access` setting is final on top of this one: a target set to `read-only` refuses its own writes
+even when the catalog would forward one.
+
 ## Examples
 
 The defaults, in `opencode.json`:
@@ -32,13 +50,15 @@ A person who wants every brokered write to ask, and no other change:
 }
 ```
 
-A read-only catalog: `catalog.list`, `broker_read` and `broker_act` still run, and `broker_act_commit` is refused with
-`PERMISSION_DENIED` before any target call.
-
 `allowUntestedHost` starts the plugin on an OpenCode release outside `>=2.4.1 <2.5.0`. It does not make that release
 tested, and status still reports the release it runs on.
 
-`grants` is the person's consent: one entry per consumer and source or action. The `manifestHash` is the installed target's `sha256:…` value from `catalog.list`; a changed manifest changes the hash, so the person grants it again. A grant is read only from this configuration; a broker request can never supply or widen one.
+A read-only catalog: `catalog.list`, `broker_read` and `broker_act` still run, and `broker_act_commit` is refused with
+`PERMISSION_DENIED` before any target call.
+
+`grants` is the person's consent: one entry per consumer and source or action. The `manifestHash` is the installed
+target's `sha256:…` value from `catalog.list`; a changed manifest changes the hash, so the person grants it again. A
+grant is read only from this configuration; a broker request can never supply or widen one.
 
 ```json
 {
@@ -48,11 +68,13 @@ tested, and status still reports the release it runs on.
       "options": {
         "access": "all",
         "grants": [
-          { "consumer": "notes", "source": "harbour.notes", "account": "work", "scope": { "spaces": ["space-research"] }, "manifestHash": "sha256:…" },
-          { "consumer": "notes", "action": "brass.note", "account": "default", "manifestHash": "sha256:…" }
+          { "consumer": "notes", "source": "acme.notes", "account": "work", "scope": { "spaces": ["space-research"] }, "manifestHash": "sha256:…" },
+          { "consumer": "notes", "action": "acme.note", "account": "work", "manifestHash": "sha256:…" }
         ]
       }
     }
   ]
 }
 ```
+
+See [Grant a consumer](guides/grant-a-consumer.md) for every field and the refusals.

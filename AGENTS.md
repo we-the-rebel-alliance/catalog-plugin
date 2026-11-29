@@ -35,6 +35,7 @@ verifies a grant, never widens the person's grant, and keeps no grant, plan or s
 | `npx plugin-kit docs` | regenerates the generated doc sections from the manifest |
 | `npm run fixtures` | rebuilds `fixtures/conformance.json` from the manifest |
 | `npx plugin-kit release <version>` | cuts a release; CI publishes it |
+| `.venv/bin/mkdocs build --strict` | builds the docs site; CI runs it in the `docs` job |
 
 The tests use Node 24's own test runner. `npm run check` bundles `dist/` first and fails when the committed bundle differs from a fresh one.
 
@@ -51,11 +52,12 @@ src/watch.ts              the installed-set signature and its `rpc.catalog.chang
 src/grants.ts             the person's consumer grants from options, and the lookup a broker call runs before a fence
 src/skills.ts             reads skills/*/SKILL.md, parses the YAML frontmatter and registers each with ctx.skill.transform
 src/failure.ts            a contract failure reported in the contract's form, redacted
-test/unit/                the manifest, the requests, the failures and the fixture
+test/unit/                the manifest, the requests, the failures, the fixture, the notices, the skills and the repository's docs
 test/host/                the built bundle on the real OpenCode 2.4.1 host, over the real RPC door
 test/fixtures/            the contract's two examples and the Brass action target, laid into a temp cache
 skills/catalog/SKILL.md   the agent guide
-docs/                     capabilities, configuration, accounts, automations, architecture, security
+docs/                     the MkDocs site: getting started, guides, reference and development, with the four plugin-kit
+                          pages at the root and the four sections around them
 fixtures/conformance.json the conformance evidence the kit replays
 scripts/build.mjs         builds dist/index.js with esbuild
 scripts/record-fixture.mjs rebuilds fixtures/conformance.json from the manifest
@@ -90,9 +92,9 @@ scripts/record-fixture.mjs rebuilds fixtures/conformance.json from the manifest
   `registration.bus` and gives every handler call `call.bus`; there is no flag and no placeholder. Do not call
   `ctx.rpc.register` a second time or wrap a registration yourself. Only the manifest's declared events are registered.
 - **Answer status with `statusAnswer`.** `statusAnswer` from `accounts` takes the manifest, the installed and host
-  versions, the account states, the problems the handler knows and `await call.unguardedAgents()` — `{ ok, agents |
-  error }`; a failed list becomes an `error` state with a redacted next step. The handler keeps no state between
-  `register` and the call, and catches nothing itself.
+  versions, the account states, the problems the handler knows and `await call.unguardedAgents()`, which answers
+  `{ ok, agents | error }`; a failed list becomes an `error` state with a redacted next step. The handler keeps no state
+  between `register` and the call, and catches nothing itself.
 - **Reuse the output schemas.** `STATUS_SCHEMA` from `accounts` is the `status` answer; `PAGE_SCHEMA`, `PROBE_SCHEMA`
   and `LIST_OPTIONS_SCHEMA` from `events` are an events source's `events_list`, `probe` and `list_*` answers. Copying
   those shapes into the plugin is drift.
@@ -125,6 +127,8 @@ scripts/record-fixture.mjs rebuilds fixtures/conformance.json from the manifest
 - `test/unit/requests.test.ts` proves both wire requests and the relayed status shape, including their negatives.
 - `test/unit/failure.test.ts` proves a contract failure keeps its code and that an unknown one is redacted.
 - `test/unit/fixture.test.ts` replays the fixture through the status handler and the act parser, so it cannot drift.
+- `test/unit/docs.test.ts` proves the README's sections, every relative link, the MkDocs site and its pinned requirements,
+  and the `ci` aggregate that fails unless every job passed.
 - `test/host/catalog.test.ts` runs the built bundle in the real OpenCode 2.4.1 host: `catalog.list` over the contract's
   two examples and the Brass target; `broker.read` with and without a consumer; `broker.act` preview and commit with a
   valid grant, and the missing, replayed and other-plan refusals; and `rpc.catalog.changed` when a plugin is added.
