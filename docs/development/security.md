@@ -24,14 +24,14 @@ something a request supplies: the catalog looks the consumer's grant up, and the
 - the grant must name the source or action, the resolved account and the installed manifest hash, and its scope must
   cover the request; an ungranted consumer, another consumer's grant, another account, another manifest or a wider scope
   is `PERMISSION_DENIED`, and a disabled grant is `SOURCE_DISABLED`;
-- the source's method and its declared operations are allowed for the granted account, and everything else is denied —
+- the source's method and its declared operations are allowed for the granted account, and everything else is denied;
   the fence is built by the contract's `access` module from the grant;
 - the account alias must be one the target's own status lists;
 - `broker_act_commit` is class `write` with `effect: ask`, so it always asks the person before it forwards, and under
   `access: read-only` it is off even with a valid grant;
 - the target plugin's own `access` setting is final on top of all of this, with one known contract issue: a target
-  method-level `deny` on a read is overridden by a fenced read until plugin-contract#76 is fixed. The catalog's docs and
-  the README state that limit; the fix belongs to the contract.
+  method-level `deny` on a read is overridden by a fenced read until plugin-contract#76 is fixed. These docs state that
+  limit; the fix belongs to the contract.
 
 An `allow` rule in the caller's session is not a confirmation: a non-read RPC call without an answered ask is refused
 with `PERMISSION_DENIED` by the contract's `register`. The catalog's commit asks in the calling session; an app answers

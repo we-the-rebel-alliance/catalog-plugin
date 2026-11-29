@@ -11,4 +11,5 @@ No credential and no token. The catalog has no provider and no network call. It 
 through to that plugin and keeps no copy; the target's own `register` verifies it, spends it once, and refuses a
 replayed one.
 
-See [docs/security.md](docs/security.md) for the data flow, the grant and confirmation rules, and the redaction.
+See [docs/development/security.md](docs/development/security.md) for the data flow, the grant and confirmation rules,
+and the redaction.

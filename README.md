@@ -1,107 +1,60 @@
 # Catalog
 
-One trusted door for apps on [plugin-contract](https://github.com/we-the-rebel-alliance/plugin-contract) v0. The
-catalog lists the plugins installed beside OpenCode, reads one plugin's source for a named consumer, and previews and
-commits one plugin's action under the host-signed grant — so an app that cannot read the disk trusts one pinned RPC id
-instead of every plugin's manifest.
+[![CI](https://github.com/we-the-rebel-alliance/catalog-plugin/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/we-the-rebel-alliance/catalog-plugin/actions/workflows/ci.yml)
+[![Docs](https://img.shields.io/badge/docs-mkdocs%20material-blue.svg?logo=materialformkdocs&logoColor=white)](https://we-the-rebel-alliance.github.io/catalog-plugin/)
+[![Release](https://img.shields.io/github/v/release/we-the-rebel-alliance/catalog-plugin?label=release&logo=github)](https://github.com/we-the-rebel-alliance/catalog-plugin/releases/latest)
+[![Licence: MIT](https://img.shields.io/badge/licence-MIT-yellow.svg)](LICENSE)
 
-The catalog signs in to nothing and talks to no provider. Every read and every write runs through the target plugin's
-own methods, in a session fenced by the person's grant, and the target plugin's `access` setting stays final. The
-catalog never verifies a grant and keeps no grant, session or plan beyond one call; its fence is exactly the person's
-grant. One known contract issue still lets a target method-level `deny` be overridden by a fenced read
-(plugin-contract#76).
+Catalog is one trusted door for apps that cannot read the disk. It is an OpenCode plugin on
+[plugin-contract](https://github.com/we-the-rebel-alliance/plugin-contract) v0 that lists the plugins installed beside
+OpenCode with their validated manifests and status, reads one plugin's source for a named consumer, and previews and
+commits one plugin's action under the host-signed grant. An app trusts one pinned RPC id instead of every plugin's
+manifest.
 
-## Install
+Catalog signs in to nothing, names no provider and makes no network call. Every target call runs in a session fenced by
+the person's grant, and the target plugin's own `access` setting stays final.
+
+## What it does
+
+- List every plugin installed beside OpenCode, with its validated manifest, its `sha256` hash and its own status.
+- Read one plugin's source for a named consumer, through the contract's `read` module.
+- Preview one plugin's action and see what it would do, without writing anything.
+- Commit the previewed action with the target's plan id and the host-signed grant, once the person has confirmed.
+- Follow `rpc.catalog.changed` when the installed set changes, then re-read the listing.
+
+## Highlights
+
+- **One door, not every manifest.** An app asks for a plugin by its package, version and manifest hash, all read from
+  `catalog.list`.
+- **The person's grant is the fence.** Catalog looks the consumer's grant up itself; a request can never supply or widen
+  one.
+- **The target's rules stay final.** The target plugin's own `access` setting and its method rules apply on top of the
+  catalog's, with one known contract limit on a read whose method-level rule is `deny`.
+- **Preview, then commit.** A preview writes nothing, and the commit carries the grant signed for exactly that plan.
+- **No accounts, no credentials, no network.** The catalog signs in to nothing and names no URL.
+- **Nothing kept beyond a call.** No grant, plan or session survives the call that used it.
+
+## 30-second start
 
 ```sh
+# Install the published tag, then start OpenCode and ask the session: "List the installed plugins with catalog."
 opencode plugin add github:we-the-rebel-alliance/catalog-plugin#v0.0.0
+opencode
 ```
 
-The same spec in `opencode.json`:
+The default options need no configuration file. To read or act on a target plugin, add a grant for the consumer, as
+[Grant a consumer](docs/guides/grant-a-consumer.md) shows.
 
-```json
-{
-  "plugins": [
-    { "package": "github:we-the-rebel-alliance/catalog-plugin#v0.0.0", "options": { "access": "all" } }
-  ]
-}
-```
+## Documentation
 
-`v0.0.0` is the first release on plugin-contract v0, cut from `master` by the release workflow. Pin it, because a Git
-install does not update by itself. Until the tag is published, pin the commit you reviewed instead; the release
-workflow packs the tag's committed `dist/index.js`.
+| Section | Pages |
+|---|---|
+| Getting started | [Installation](docs/getting-started/installation.md), [Quickstart](docs/getting-started/quickstart.md) |
+| Guides | [Grant a consumer](docs/guides/grant-a-consumer.md), [Read a plugin](docs/guides/read-a-plugin.md), [Commit an action](docs/guides/commit-an-action.md), [Watch the installed set](docs/guides/watch-the-installed-set.md) |
+| Reference | [Capabilities](docs/capabilities.md), [Configuration](docs/configuration.md), [Accounts](docs/accounts.md), [Errors](docs/reference/errors.md), [Automations](docs/automations.md) |
+| Development | [Architecture](docs/development/architecture.md), [Security](docs/development/security.md), [Testing](docs/development/testing.md), [CI](docs/development/ci.md), [Release](docs/development/release.md) |
 
-## Use it
-
-The namespace and RPC id are `catalog`. A brokered read posts the contract's `BrokerRequest` inside `request` to
-`POST /api/rpc/catalog/broker_read`. The request names the installed target — its `package`, `version` and
-`manifestHash`, all from `catalog.list` — plus the `consumer`, the target's `source` and `account`, and the read's
-`since`, `cursor`, `limit` or `pick`. [Capabilities](docs/capabilities.md) lists every field.
-
-The answer is the contract's `BrokerAnswer`: `{ offered: true, ok: true, value }` with the plugin's page or snapshot
-untransformed, or `{ offered: true, ok: false, code, message, next }`. `consumer` is the grant key; a request without
-one is `INPUT_INVALID`.
-
-A brokered action previews with `POST /api/rpc/catalog/broker_act`, then commits the preview's `planId` and the
-host-signed grant with `POST /api/rpc/catalog/broker_act_commit`. Both requests name the same installed target
-(`package`, `version`, `manifestHash`), `consumer`, `action` and `account`; the preview carries the action's `input`,
-and the commit carries `planId` and `grant`. [Capabilities](docs/capabilities.md) lists every field.
-
-The commit is class `write` with `effect: ask`, so the catalog's own door asks the person before it forwards; an app
-answers that ask and signs the target's grant for the same confirmation. The target plugin's `register` verifies the
-grant, spends the plan and the grant's `jti`, and runs the write. A commit without a grant is `PERMISSION_DENIED`; a
-replayed one and one signed for another plan are `GRANT_INVALID`.
-
-`catalog.list` returns every installed package's validated manifest, its `sha256` hash and its own `status`:
-
-```json
-POST /api/rpc/catalog/list
-{ "sessionID": "<session>", "input": {} }
-```
-
-The catalog also emits `rpc.catalog.changed` on `/api/event` whenever the installed set changes. The event carries no
-content; re-read through `catalog.list`.
-
-## Accounts
-
-The catalog signs in to nothing and has no `accounts` option. A broker request's `account` is the **target plugin's**
-alias, resolved against that plugin's own `status`; the catalog never invents one. See [Accounts](docs/accounts.md).
-
-## Options
-
-| Option | Default | Meaning |
-|---|---|---|
-| `access` | `all` | How much the catalog's methods may do; see Access below. |
-| `allowUntestedHost` | `false` | Start on an OpenCode release outside `>=2.4.1 <2.5.0`. Leave it `false`. |
-| `grants` | `[]` | The consumer grants this person consented to; see Grants below. |
-
-Set them under the plugin's entry in `opencode.json`; see [Configuration](docs/configuration.md).
-
-## Grants
-
-A **grant** is the person's consent, kept in the plugin's configuration: one `consumer`, one `source` or `action`, one `account`, the confirmed `scope`, the installed `manifestHash` and an optional `disabled` switch. A broker request only names its consumer; the catalog looks that consumer's grant up before it opens a fence, and a request can never supply or widen one. An ungranted consumer, another consumer's grant, another account, another manifest or a scope outside the grant is `PERMISSION_DENIED`; a disabled grant is `SOURCE_DISABLED`. A changed target manifest changes its hash, so the person grants it again.
-
-```json
-{
-  "grants": [
-    { "consumer": "notes", "source": "harbour.notes", "account": "work", "scope": { "spaces": ["space-research"] }, "manifestHash": "sha256:…" }
-  ]
-}
-```
-
-## Access
-
-`access` is `all` (the default), `ask-changes` or `read-only`.
-
-| Level | `catalog.list`, `broker_read`, `broker_act` | `broker_act_commit` |
-|---|---|---|
-| `all` | runs | asks first |
-| `ask-changes` | runs | asks first |
-| `read-only` | runs | off |
-
-The commit always asks, because the catalog cannot know how risky the target's action is. The target plugin's own
-`access` setting is final on top of this one: a target set to `read-only` refuses its own writes even when the catalog
-would forward one. A target method-level `deny` on a read is the one known exception until plugin-contract#76 is fixed.
+The site is published at <https://we-the-rebel-alliance.github.io/catalog-plugin/>.
 
 ## Capabilities
 
@@ -158,34 +111,37 @@ None.
 | `UNAVAILABLE` | the provider could not be reached |
 <!-- /generated:errors -->
 
-## Troubleshooting
+## Development
 
-- **`HOST_UNTESTED`** — the running OpenCode is outside `>=2.4.1 <2.5.0`. Install a tested release.
-- **`INPUT_INVALID`** — the request is not the contract's `BrokerRequest`, or an act request has an unknown key. Send it
-  inside `request`, with `consumer`, `package`, `version`, `manifestHash` and `source` or `action`, and nothing else.
-- **`ACCOUNT_REQUIRED` / `ACCOUNT_UNKNOWN`** — the target serves several accounts and the request names none, or names
-  an alias it does not serve. Re-read `catalog.list` for the target's status and pass one of its aliases.
-- **`PERMISSION_DENIED`** — the request's `version` or `manifestHash` is not the installed one, the catalog's `access`
-  is `read-only`, or the commit carried no grant. Read the installed manifest again, or ask the person to consent; do not
-  widen anything yourself.
-- **`GRANT_INVALID`** — the target refused the grant: replayed, expired, for another plan, another account or another
-  manifest. Preview again and confirm a fresh grant.
-- **`UNAVAILABLE`** — the named package is not installed, or the target's status cannot be read. Re-read `catalog.list`
-  and check that plugin's `status`.
-- **A plugin's `status` is `ok: false`** — that plugin's own status failed and the rest of the list is still valid;
-  follow that plugin's `nextStep`.
+You need Node 24. Run the whole gate, exactly as CI runs it:
 
-## Contract
+```sh
+npm ci --ignore-scripts
+npm run check
+```
 
-The catalog implements [plugin-contract](https://github.com/we-the-rebel-alliance/plugin-contract) v0. The `capabilities`
-manifest in `package.json` is the declaration, and `plugin-kit` checks it, the built bundle on the real OpenCode 2.4.1
-host, and the generated docs in CI. The bundle's third-party notices are in [NOTICE](NOTICE).
+The docs site builds with Python 3:
 
-## Docs
+```sh
+python3 -m venv /tmp/catalog-docs
+/tmp/catalog-docs/bin/pip install -r docs/requirements.txt
+/tmp/catalog-docs/bin/mkdocs build --strict --site-dir /tmp/catalog-site
+```
 
-- [Capabilities](docs/capabilities.md)
-- [Configuration](docs/configuration.md)
-- [Accounts](docs/accounts.md)
-- [Automations](docs/automations.md)
-- [Architecture](docs/architecture.md)
-- [Security](docs/security.md)
+The virtual environment and the built site live outside the repository, so `plugin-kit check` reads only the files this
+repository commits.
+
+`npm run check` typechecks, bundles the committed `dist/index.js`, runs the unit and host tests and the pack test, then
+runs `plugin-kit check` and `plugin-kit docs --check`. See [CONTRIBUTING.md](CONTRIBUTING.md) and
+[Testing](docs/development/testing.md).
+
+## Release
+
+A release is a tag `v<version>` on a master commit whose `ci` check passed. The release workflow checks the tag and the
+committed bundle, runs the whole gate, packs the tarball with the conformance report and `SHA256SUMS`, and creates the
+GitHub Release. Nothing is published to npm, and only the owner pushes the tag. See
+[Release](docs/development/release.md).
+
+## Licence
+
+MIT. See [LICENSE](LICENSE).

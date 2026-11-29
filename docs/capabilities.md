@@ -101,3 +101,9 @@ nudge. The bus names a capability as `<name>.<segment>` with lowercase letters, 
 underscored id (`broker_act_commit`) cannot be named; `catalog.list` is the only declared, bus-legal capability, and the
 installed set it lists did not change. The target plugin's own `register` emits the `changed` for the source the commit
 changed, and that is the nudge an app follows. Pull through the target's read is the truth.
+
+## See also
+
+- [Grant a consumer](guides/grant-a-consumer.md): the grant a read or an action needs.
+- [Read a plugin](guides/read-a-plugin.md) and [Commit an action](guides/commit-an-action.md): the tasks.
+- [Errors](reference/errors.md): every code and what to do.
