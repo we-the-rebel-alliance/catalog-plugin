@@ -5,16 +5,17 @@ is pinned by commit, and every checkout sets `persist-credentials: false`.
 
 ## `ci.yml`
 
-One required check, named exactly `ci`, holds the whole gate. It needs the `docs` job, so a site that does not build
-fails the same check.
+One required check, named exactly `ci`. It is an aggregate: it runs even when a job it needs failed or was cancelled,
+and it fails unless every job succeeded. A skipped job therefore never passes the required check.
 
 | Job | Runner | What it runs |
 |---|---|---|
+| `check` | `boxd-public` | `npm ci --ignore-scripts`, typecheck, bundle and the committed-bundle diff, `npm test`, the pack test with the OpenCode 2.4.1 CLI, `plugin-kit check` and `plugin-kit docs --check`. |
 | `docs` | `boxd-public` | A Python virtual environment from `docs/requirements.txt`, then `mkdocs build --strict`. |
-| `ci` | `boxd-public` | `npm ci --ignore-scripts`, typecheck, bundle and the committed-bundle diff, `npm test`, the pack test with the OpenCode 2.4.1 CLI, `plugin-kit check` and `plugin-kit docs --check`. |
+| `ci` | `boxd-public` | The aggregate: `if: always()`, `needs: [check, docs]`, and one step that fails unless both results are `success`. |
 
-The workflow runs on every pull request and on a push to `master`. A pull request from a fork waits for approval before
-its jobs run.
+`check` and `docs` run in parallel. The workflow runs on every pull request and on a push to `master`. A pull request
+from a fork waits for approval before its jobs run.
 
 ## `docs.yml`
 

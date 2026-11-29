@@ -128,7 +128,7 @@ scripts/record-fixture.mjs rebuilds fixtures/conformance.json from the manifest
 - `test/unit/failure.test.ts` proves a contract failure keeps its code and that an unknown one is redacted.
 - `test/unit/fixture.test.ts` replays the fixture through the status handler and the act parser, so it cannot drift.
 - `test/unit/docs.test.ts` proves the README's sections, every relative link, the MkDocs site and its pinned requirements,
-  and the `docs` job that `ci` needs.
+  and the `ci` aggregate that fails unless every job passed.
 - `test/host/catalog.test.ts` runs the built bundle in the real OpenCode 2.4.1 host: `catalog.list` over the contract's
   two examples and the Brass target; `broker.read` with and without a consumer; `broker.act` preview and commit with a
   valid grant, and the missing, replayed and other-plan refusals; and `rpc.catalog.changed` when a plugin is added.

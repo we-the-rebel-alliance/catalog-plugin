@@ -40,8 +40,8 @@ start the embedded `@opencode/sdk` 2.4.1 host. They need no key, no account and 
 ## The docs test
 
 `test/unit/docs.test.ts` holds the repository style in place: the README's sections and their order, every relative
-link in the README and `docs/`, the Material theme, a pinned `docs/requirements.txt`, every nav page, and the `docs` job
-that `ci` needs. It is the local twin of the organisation's `scripts/repository-check`.
+link in the README and `docs/`, the Material theme, a pinned `docs/requirements.txt`, every nav page, and the `ci`
+aggregate that fails unless every job passed. It is the local twin of the organisation's `scripts/repository-check`.
 
 ## Run the docs site
 

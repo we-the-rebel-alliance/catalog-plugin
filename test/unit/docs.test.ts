@@ -40,6 +40,7 @@ function navPages(value: unknown): string[] {
 /** One job of a GitHub Actions workflow, as much of it as these tests read. */
 interface Job {
   readonly "runs-on"?: string
+  readonly "if"?: string
   readonly needs?: string | readonly string[]
   readonly steps?: readonly { readonly run?: string }[]
 }
@@ -93,13 +94,29 @@ test("the docs site is Material, pinned and complete", () => {
   assert.deepEqual(docPages().filter((page) => !listed.has(page)), [], "every docs page is in the nav")
 })
 
-test("the docs build is a job on our runner, and ci needs it", () => {
+test("the gate and the docs build sit beside each other, and ci fails unless every job passed", () => {
   const workflow = parse(read(".github/workflows/ci.yml")) as Workflow
+  const check = workflow.jobs?.["check"]
+  assert.ok(check, "the ci workflow has the gate job")
+  assert.equal(check["runs-on"], "boxd-public")
+  const gate = (check.steps ?? []).map((step) => step.run ?? "").join("\n")
+  for (const command of ["npm run typecheck", "npm test", "npx plugin-kit check", "npx plugin-kit docs --check"]) {
+    assert.ok(gate.includes(command), `the gate runs ${command}`)
+  }
+
   const docs = workflow.jobs?.["docs"]
   assert.ok(docs, "the ci workflow has a docs job")
   assert.equal(docs["runs-on"], "boxd-public")
   assert.ok(docs.steps?.some((step) => step.run?.includes("mkdocs build --strict")), "the docs job builds with --strict")
-  assert.deepEqual(workflow.jobs?.["ci"]?.needs, "docs")
+
+  const ci = workflow.jobs?.["ci"]
+  assert.ok(ci, "the ci workflow has the required aggregate")
+  assert.equal(ci["if"], "always()")
+  assert.deepEqual(ci.needs, ["check", "docs"])
+  const aggregate = (ci.steps ?? []).map((step) => step.run ?? "").join("\n")
+  assert.match(aggregate, /needs\.check\.result/, "ci reads the gate's result")
+  assert.match(aggregate, /needs\.docs\.result/, "ci reads the docs job's result")
+  assert.equal(aggregate.match(/= "success"/g)?.length, 2, "ci requires success from both jobs")
 })
 
 test("a push to master publishes the site from our runner", () => {
