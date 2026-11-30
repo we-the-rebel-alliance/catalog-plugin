@@ -42,7 +42,7 @@ interface Job {
   readonly "runs-on"?: string
   readonly "if"?: string
   readonly needs?: string | readonly string[]
-  readonly steps?: readonly { readonly run?: string }[]
+  readonly steps?: readonly { readonly run?: string; readonly uses?: string }[]
 }
 
 /** The parts of a workflow these tests read. */
@@ -127,4 +127,16 @@ test("a push to master publishes the site from our runner", () => {
   assert.ok(jobs.some((job) => job.steps?.some((step) => step.run?.includes("mkdocs build --strict"))), "the site builds with --strict")
   const push = (workflow.on as { push?: { branches?: readonly string[] } } | undefined)?.push
   assert.deepEqual(push?.branches, ["master"])
+})
+
+test("the Pages deploy runs only on a push to master", () => {
+  const workflow = parse(read(".github/workflows/docs.yml")) as Workflow
+  const deploys = Object.entries(workflow.jobs ?? {})
+    .filter(([, job]) => job.steps?.some((step) => step.uses?.startsWith("actions/deploy-pages@")))
+  assert.equal(deploys.length, 1, "the docs workflow has one job that deploys to Pages")
+  assert.equal(
+    deploys[0]?.[1]["if"],
+    "github.event_name == 'push' && github.ref == 'refs/heads/master'",
+    "the deploy job itself is held to a push to master, not another job or a step",
+  )
 })
