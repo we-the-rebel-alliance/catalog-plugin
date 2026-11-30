@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.0.1 (2026-11-30)
+
+The plugin's code is unchanged.
+
+- `README.md`: states the repository's contract, the catalog's highlights and a 30-second start, and pins `v0.0.1` in
+  the install line.
+
 ## 0.0.0 (2026-11-25)
 
 The first release: one trusted door for apps on plugin-contract v0. This is the first catalog plugin — the repository has
