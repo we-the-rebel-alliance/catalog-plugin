@@ -25,7 +25,7 @@ A push to `master` builds the site and publishes it to GitHub Pages:
 2. `actions/configure-pages`, then the site is uploaded as the Pages artefact.
 3. The `deploy` job publishes it, with `pages: write` and `id-token: write`.
 
-The job runs on `boxd-public` too. Publishing needs Pages turned on for the repository, which is the master's setting.
+The job runs on `boxd-public` too. The `deploy` job carries `if: github.event_name == 'push' && github.ref == 'refs/heads/master'`, so a manual run from another branch builds the site and stops. Publishing needs Pages turned on for the repository, which is the master's setting.
 
 ## `release.yml`
 

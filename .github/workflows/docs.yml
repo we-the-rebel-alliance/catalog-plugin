@@ -52,6 +52,8 @@ jobs:
     runs-on: boxd-public
     timeout-minutes: 15
     needs: build
+    # The build runs on every trigger; only a push to master publishes, so a manual run from another branch stops.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
     permissions:
       pages: write
       id-token: write
