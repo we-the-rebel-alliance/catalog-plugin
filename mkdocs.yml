@@ -107,6 +107,7 @@ nav:
       - Commit an action: guides/commit-an-action.md
       - Watch the installed set: guides/watch-the-installed-set.md
   - Reference:
+      - Contract: reference/contract.md
       - Capabilities: capabilities.md
       - Configuration: configuration.md
       - Accounts: accounts.md

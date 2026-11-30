@@ -22,6 +22,22 @@ the person's grant, and the target plugin's own `access` setting stays final.
 - Commit the previewed action with the target's plan id and the host-signed grant, once the person has confirmed.
 - Follow `rpc.catalog.changed` when the installed set changes, then re-read the listing.
 
+## Contract
+
+- **For:** apps and agents that need another installed plugin's data or action, and must not read the disk or hold
+  that plugin's credential. A person writes the grant; an app asks for one by its consumer name and can only narrow it.
+- **Not for:** a plugin runtime, a provider connector or a grant verifier. OpenCode hosts and loads the plugins,
+  [plugin-contract](https://github.com/we-the-rebel-alliance/plugin-contract) holds the protocol, the conformance suite
+  and the fence, and each provider's plugin holds its own integration with its vendor's API or MCP server.
+- **Publishes:** the tag `v<version>` and its GitHub Release, carrying the packed npm tarball of
+  `@we-the-rebel-alliance/catalog-plugin`, the plugin-kit conformance report `conformance.json` and `SHA256SUMS`. The
+  tag installs the committed `dist/index.js`, whose manifest is at `capabilities.version` 1 on plugin-contract v0.
+  Nothing is published to npm.
+- **Consumes:** plugin-contract at `v0.0.0`, pinned in `package.json` by tag and in `package-lock.json` by commit
+  `f7f0e011f6c036766e721ead9d4d902587e04c44`, and OpenCode's plugin API and SDK 2.4.1, pinned by version and `sha512`
+  integrity. It reaches no vendor API and no MCP server.
+- **Run by:** the OpenCode hosts that install it, a person's OpenCode and the host an app builds; not `deploy`.
+
 ## Highlights
 
 - **One door, not every manifest.** An app asks for a plugin by its package, version and manifest hash, all read from
@@ -51,7 +67,7 @@ The default options need no configuration file. To read or act on a target plugi
 |---|---|
 | Getting started | [Installation](docs/getting-started/installation.md), [Quickstart](docs/getting-started/quickstart.md) |
 | Guides | [Grant a consumer](docs/guides/grant-a-consumer.md), [Read a plugin](docs/guides/read-a-plugin.md), [Commit an action](docs/guides/commit-an-action.md), [Watch the installed set](docs/guides/watch-the-installed-set.md) |
-| Reference | [Capabilities](docs/capabilities.md), [Configuration](docs/configuration.md), [Accounts](docs/accounts.md), [Errors](docs/reference/errors.md), [Automations](docs/automations.md) |
+| Reference | [Contract](docs/reference/contract.md), [Capabilities](docs/capabilities.md), [Configuration](docs/configuration.md), [Accounts](docs/accounts.md), [Errors](docs/reference/errors.md), [Automations](docs/automations.md) |
 | Development | [Architecture](docs/development/architecture.md), [Security](docs/development/security.md), [Testing](docs/development/testing.md), [CI](docs/development/ci.md), [Release](docs/development/release.md) |
 
 The site is published at <https://we-the-rebel-alliance.github.io/catalog-plugin/>.

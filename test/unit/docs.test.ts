@@ -56,12 +56,36 @@ test("the README has the standard's sections, in this order", () => {
   assert.equal(/^# (.+)$/m.exec(readme)?.[1], "Catalog")
   const heads = [...readme.matchAll(/^## (.+)$/gm)].map((match) => (match[1] ?? "").trim().toLowerCase())
   let previous = -1
-  for (const section of ["what it does", "highlights", "30-second start", "documentation", "development", "release", "licence"]) {
+  for (const section of ["what it does", "contract", "highlights", "30-second start", "documentation", "development", "release", "licence"]) {
     const at = heads.indexOf(section)
     assert.notEqual(at, -1, `the README has a ## ${section} section`)
     assert.ok(at > previous, `## ${section} comes after the section before it`)
     previous = at
   }
+})
+
+test("the README states the contract, and the docs site says it in full", () => {
+  const labels = ["For", "Not for", "Publishes", "Consumes", "Run by"]
+  const readme = prose(read("README.md"))
+  const contract = /^## Contract\s*\n([\s\S]*?)(?=^## )/m.exec(readme)?.[1] ?? ""
+  assert.notEqual(contract, "", "the README has a ## Contract section")
+  let previous = -1
+  for (const label of labels) {
+    assert.match(contract, new RegExp(`^- \\*\\*${label}:\\*\\* \\S`, "m"), `the contract's **${label}:** line says something`)
+    const at = contract.indexOf(`**${label}:**`)
+    assert.ok(at > previous, `**${label}:** follows the line before it`)
+    previous = at
+  }
+
+  const page = read("docs/reference/contract.md")
+  for (const label of labels) {
+    const section = new RegExp(`^## ${label}\\s*$([\\s\\S]*?)(?=^## |(?![\\s\\S]))`, "m").exec(page)?.[1]?.trim() ?? ""
+    assert.notEqual(section, "", `docs/reference/contract.md's ## ${label} section says something`)
+  }
+
+  const config = parse(read("mkdocs.yml"), { logLevel: "error" }) as { nav?: { Reference?: unknown }[] }
+  const reference = config.nav?.find((entry) => entry.Reference !== undefined)?.Reference
+  assert.ok(navPages(reference).includes("reference/contract.md"), "the nav links the contract page under Reference")
 })
 
 test("every relative link in the README and docs resolves", () => {
