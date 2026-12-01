@@ -25,7 +25,7 @@ plugin does not start with a half-read consent record.
 {
   "plugins": [
     {
-      "package": "github:we-the-rebel-alliance/catalog-plugin#v0.0.1",
+      "package": "github:we-the-rebel-alliance/catalog-plugin#v0.0.2",
       "options": {
         "grants": [
           {
