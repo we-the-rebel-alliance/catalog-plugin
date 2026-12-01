@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.0.2 (2026-12-01)
+
+The plugin writes its events in plugin-contract v0.1.1's envelope, and a release download verifies.
+
+- `cross-spawn` resolves 7.1.2, past GHSA-ghv9-86vm-4v8m (critical); a unit test fails when any copy in the lockfile is
+  below 7.1.0.
+- `plugin-contract` moves to v0.1.1, so `plugin.read`, `plugin.refused` and the rest of the catalogue reach the host's
+  local log in the contract's one envelope.
+- `SHA256SUMS` names its files by bare name, so `sha256sum -c SHA256SUMS` passes in the folder a person downloads.
+- `README.md` and `docs/`: every install line pins `v0.0.2`.
+
 ## 0.0.1 (2026-11-30)
 
 The plugin's code is unchanged.

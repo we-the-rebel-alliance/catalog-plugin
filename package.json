@@ -1,6 +1,6 @@
 {
   "name": "@we-the-rebel-alliance/catalog-plugin",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "Give an agent one trusted door to the installed OpenCode plugins: their manifests and status, a fenced read of a plugin's source, and a previewed, host-granted action.",
   "license": "MIT",
   "type": "module",
