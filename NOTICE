@@ -3,7 +3,7 @@
 `dist/index.js` bundles these third-party packages. Each section below carries the package's licence text verbatim; the
 catalog's own code is MIT under `LICENSE`.
 
-## @we-the-rebel-alliance/plugin-contract 0.0.0 (MIT)
+## @we-the-rebel-alliance/plugin-contract 0.1.1 (MIT)
 
 MIT License
 
