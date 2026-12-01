@@ -31,7 +31,9 @@ An agent never pushes a tag. Only the owner decides a release.
 1. `npm run check`, the whole gate.
 2. Verify that `v<package.json version>` is the tag.
 3. `npx plugin-kit check --json` for the conformance report, `npm pack` for the tarball, and `SHA256SUMS` over both.
-4. Create the GitHub Release with the tarball, the conformance report and the checksums.
+   Each sum names its file by bare name, so `sha256sum -c SHA256SUMS` passes in the folder a person downloads.
+4. Check the files against `SHA256SUMS`.
+5. Create the GitHub Release with the tarball, the conformance report and the checksums.
 
 The release is the tag and its GitHub Release. Nothing is published to npm; a consumer installs from the tag.
 
