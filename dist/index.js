@@ -20639,22 +20639,22 @@ function scopeOf(value, where) {
   return Object.keys(scope2).length === 0 ? void 0 : scope2;
 }
 function grantsOf(options) {
-  const raw = options["grants"];
+  const raw = options.grants;
   if (raw === void 0) return [];
   if (!Array.isArray(raw)) throw optionError("must be a list");
   return raw.map((entry, index) => {
     const where = `[${index}]`;
     if (!plain6(entry)) throw optionError(`${where} must be an object`);
     for (const key of Object.keys(entry)) if (!KEYS.has(key)) throw optionError(`${where} carries ${key}`);
-    const consumer = text5(entry["consumer"], `${where}.consumer`);
-    const account = text5(entry["account"], `${where}.account`);
-    const manifestHash2 = text5(entry["manifestHash"], `${where}.manifestHash`);
+    const consumer = text5(entry.consumer, `${where}.consumer`);
+    const account = text5(entry.account, `${where}.account`);
+    const manifestHash2 = text5(entry.manifestHash, `${where}.manifestHash`);
     if (!HASH3.test(manifestHash2)) throw optionError(`${where}.manifestHash must be sha256: followed by 64 lowercase hex characters`);
-    const source2 = entry["source"] === void 0 ? void 0 : text5(entry["source"], `${where}.source`);
-    const action2 = entry["action"] === void 0 ? void 0 : text5(entry["action"], `${where}.action`);
+    const source2 = entry.source === void 0 ? void 0 : text5(entry.source, `${where}.source`);
+    const action2 = entry.action === void 0 ? void 0 : text5(entry.action, `${where}.action`);
     if (source2 === void 0 === (action2 === void 0)) throw optionError(`${where} must name exactly one of source and action`);
-    const scope2 = scopeOf(entry["scope"], `${where}.scope`);
-    const disabled = entry["disabled"];
+    const scope2 = scopeOf(entry.scope, `${where}.scope`);
+    const disabled = entry.disabled;
     if (disabled !== void 0 && typeof disabled !== "boolean") throw optionError(`${where}.disabled must be a boolean`);
     return {
       consumer,
@@ -20704,7 +20704,11 @@ function readGrant(grants, request) {
   if (!whole) {
     const merged = {};
     for (const grant of enabled) for (const [key, values] of Object.entries(grant.scope ?? {})) {
-      const held = merged[key] ??= /* @__PURE__ */ new Set();
+      let held = merged[key];
+      if (held === void 0) {
+        held = /* @__PURE__ */ new Set();
+        merged[key] = held;
+      }
       for (const value of values) held.add(value);
     }
     scope2 = Object.fromEntries(Object.entries(merged).map(([key, values]) => [key, [...values]]));
@@ -21462,11 +21466,11 @@ function describeError(error2, fallbackNext) {
     return { code: code2, message: `${code2}: ${redactReason(error2.what)}. Next step: ${redactReason(error2.next)}` };
   }
   const record3 = typeof error2 === "object" && error2 !== null ? error2 : {};
-  const data = plain11(record3["data"]) ? record3["data"] : {};
-  const message2 = typeof record3["message"] === "string" ? record3["message"] : String(error2);
-  const raw = [record3["code"], data["code"], /^([A-Z][A-Z0-9_]*):/.exec(message2)?.[1]].find((code2) => typeof code2 === "string");
+  const data = plain11(record3.data) ? record3.data : {};
+  const message2 = typeof record3.message === "string" ? record3.message : String(error2);
+  const raw = [record3.code, data.code, /^([A-Z][A-Z0-9_]*):/.exec(message2)?.[1]].find((code2) => typeof code2 === "string");
   const code = (raw === void 0 ? void 0 : errorCodeOf(raw)) ?? "UNAVAILABLE";
-  const next = typeof data["next"] === "string" ? redactReason(data["next"]) : /Next step:\s*([^\n]*)/.exec(message2)?.[1]?.trim() ?? fallbackNext;
+  const next = typeof data.next === "string" ? redactReason(data.next) : /Next step:\s*([^\n]*)/.exec(message2)?.[1]?.trim() ?? fallbackNext;
   const what = redactReason(message2.replace(/^[A-Z][A-Z0-9_]*:\s*/, "").replace(/\s*Next step:[\s\S]*$/, "")) || "the call failed";
   return { code, message: `${code}: ${what}. Next step: ${next}` };
 }
@@ -21796,13 +21800,13 @@ function text6(value, key, problems) {
   return value;
 }
 function actBase(value, problems) {
-  const packageName2 = text6(value["package"], "package", problems);
-  const version3 = text6(value["version"], "version", problems);
-  const manifestHash2 = text6(value["manifestHash"], "manifestHash", problems);
+  const packageName2 = text6(value.package, "package", problems);
+  const version3 = text6(value.version, "version", problems);
+  const manifestHash2 = text6(value.manifestHash, "manifestHash", problems);
   if (manifestHash2 !== void 0 && !HASH4.test(manifestHash2)) problems.push("manifestHash must be sha256: followed by 64 lowercase hex characters");
-  const consumer = text6(value["consumer"], "consumer", problems);
-  const action2 = text6(value["action"], "action", problems);
-  const account = value["account"] === void 0 ? void 0 : text6(value["account"], "account", problems);
+  const consumer = text6(value.consumer, "consumer", problems);
+  const action2 = text6(value.action, "action", problems);
+  const account = value.account === void 0 ? void 0 : text6(value.account, "account", problems);
   return {
     ...packageName2 === void 0 ? {} : { package: packageName2 },
     ...version3 === void 0 ? {} : { version: version3 },
@@ -21817,7 +21821,7 @@ function parseActPreview(value) {
   const problems = [];
   for (const key of Object.keys(value)) if (!PREVIEW_KEYS.has(key)) problems.push(`${key} is not a key a preview request carries`);
   const base = actBase(value, problems);
-  const input = value["input"];
+  const input = value.input;
   if (input !== void 0 && !plain13(input)) problems.push("input must be an object");
   if (problems.length > 0) return { ok: false, problems };
   return {
@@ -21833,9 +21837,10 @@ function parseActCommit(value) {
     else if (!COMMIT_KEYS.has(key)) problems.push(`${key} is not a key a commit request carries`);
   }
   const base = actBase(value, problems);
-  const planId = text6(value["planId"], "planId", problems);
-  const grant = value["grant"] === void 0 ? void 0 : text6(value["grant"], "grant", problems);
+  const planId = text6(value.planId, "planId", problems);
+  const grant = value.grant === void 0 ? void 0 : text6(value.grant, "grant", problems);
   if (problems.length > 0) return { ok: false, problems };
+  if (planId === void 0) return { ok: false, problems: ["planId must be a non-empty string"] };
   return { ok: true, value: { ...base, planId, ...grant === void 0 ? {} : { grant } } };
 }
 var STATES = /* @__PURE__ */ new Set(["ready", "needs_sign_in", "error"]);
@@ -21843,23 +21848,23 @@ function checkStatus(value) {
   const problems = [];
   if (!plain13(value)) problems.push("status is not an object");
   else {
-    if (typeof value["name"] !== "string" || value["name"].length === 0) problems.push("status.name must be a non-empty string");
-    if (typeof value["version"] !== "string" || value["version"].length === 0) problems.push("status.version must be a non-empty string");
-    if (!STATES.has(String(value["state"]))) problems.push("status.state must be ready, needs_sign_in or error");
-    const host2 = value["host"];
-    if (!plain13(host2) || typeof host2["version"] !== "string" || typeof host2["range"] !== "string" || !Array.isArray(host2["tested"])) problems.push("status.host must be { version, range, tested }");
-    const accounts = value["accounts"];
+    if (typeof value.name !== "string" || value.name.length === 0) problems.push("status.name must be a non-empty string");
+    if (typeof value.version !== "string" || value.version.length === 0) problems.push("status.version must be a non-empty string");
+    if (!STATES.has(String(value.state))) problems.push("status.state must be ready, needs_sign_in or error");
+    const host2 = value.host;
+    if (!plain13(host2) || typeof host2.version !== "string" || typeof host2.range !== "string" || !Array.isArray(host2.tested)) problems.push("status.host must be { version, range, tested }");
+    const accounts = value.accounts;
     if (!Array.isArray(accounts)) problems.push("status.accounts must be a list");
     else {
       for (const [index, entry] of accounts.entries()) {
-        if (!plain13(entry) || typeof entry["alias"] !== "string" || !STATES.has(String(entry["state"]))) {
+        if (!plain13(entry) || typeof entry.alias !== "string" || !STATES.has(String(entry.state))) {
           problems.push(`status.accounts[${index}] must be { alias, state }`);
           break;
         }
       }
     }
-    if (!Array.isArray(value["unguardedAgents"])) problems.push("status.unguardedAgents must be a list");
-    if (value["nextStep"] !== null && value["nextStep"] !== void 0 && typeof value["nextStep"] !== "string") problems.push("status.nextStep must be a string or null");
+    if (!Array.isArray(value.unguardedAgents)) problems.push("status.unguardedAgents must be a list");
+    if (value.nextStep !== null && value.nextStep !== void 0 && typeof value.nextStep !== "string") problems.push("status.nextStep must be a string or null");
   }
   if (problems.length > 0) return { ok: false, code: "SCHEMA_VIOLATION", message: `SCHEMA_VIOLATION: the status answer breaks contract \xA711: ${problems[0]}. Next step: report it to the plugin's maintainers.` };
   return { ok: true, status: value };
@@ -21885,7 +21890,7 @@ function brokerActCommitHandler(runtime) {
     input: REQUEST,
     output: OBJECT,
     async run(input, call) {
-      const parsed = parseActCommit(input["request"]);
+      const parsed = parseActCommit(input.request);
       if (!parsed.ok) refuseInput(parsed.problems);
       const request = parsed.value;
       const host2 = runtime.host(call);
@@ -21920,7 +21925,7 @@ function brokerActHandler(runtime) {
     input: REQUEST,
     output: OBJECT,
     async run(input, call) {
-      const parsed = parseActPreview(input["request"]);
+      const parsed = parseActPreview(input.request);
       if (!parsed.ok) refuseInput(parsed.problems);
       const request = parsed.value;
       const host2 = runtime.host(call);
@@ -21965,7 +21970,7 @@ function brokerReadHandler(runtime) {
     input: REQUEST,
     output: OBJECT,
     async run(input, call) {
-      const request = input["request"];
+      const request = input.request;
       if (!isBrokerRequest(request)) {
         refuseInput(["request is not the broker request shape: consumer, package, version, manifestHash and source are required, and no key outside the request is allowed"]);
       }

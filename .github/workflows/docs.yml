@@ -1,66 +1,30 @@
-name: Docs
+name: docs
 
-# The `ci` workflow's `docs` job builds the site with `mkdocs build --strict` on every pull request. This workflow
-# publishes that site to GitHub Pages on a push to master. Turning Pages on is a repository setting, and the master's.
+# A push to master builds the MkDocs site and publishes it to GitHub Pages through the organisation's reusable
+# workflow. The deploy job inside it carries the push-to-master condition, so a manual run from another branch builds
+# and stops. Turning Pages on is a repository setting, and the master's.
 #
-# Public repository: the jobs run on the org's `boxd-public` runner, named directly.
+# This repository is public, so the job asks for the org's public runner, `boxd-public`.
 
 on:
   push:
     branches:
       - master
-    paths:
-      - "docs/**"
-      - "mkdocs.yml"
-      - "README.md"
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: pages-${{ github.ref }}
+  group: pages
   cancel-in-progress: false
 
 jobs:
-  build:
-    name: build
-    runs-on: boxd-public
-    timeout-minutes: 15
-    permissions:
-      contents: read
-      pages: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Install the docs dependencies
-        run: |
-          set -euo pipefail
-          python3 -m venv "$RUNNER_TEMP/docs"
-          "$RUNNER_TEMP/docs/bin/pip" install -r docs/requirements.txt
-          echo "$RUNNER_TEMP/docs/bin" >> "$GITHUB_PATH"
-      - name: Build the site
-        run: mkdocs build --strict --site-dir "$RUNNER_TEMP/site"
-      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
-      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
-        with:
-          path: ${{ runner.temp }}/site
-
-  deploy:
-    name: deploy
-    runs-on: boxd-public
-    timeout-minutes: 15
-    needs: build
-    # The build runs on every trigger; only a push to master publishes, so a manual run from another branch stops.
-    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+  pages:
+    name: pages
     permissions:
       pages: write
       id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - name: Deploy to GitHub Pages
-        id: deployment
-        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+    uses: we-the-rebel-alliance/.github/.github/workflows/reusable-docs-publish.yml@494b0603415be54b4028b4c33e4f64b1a3d98266
+    with:
+      runner: boxd-public

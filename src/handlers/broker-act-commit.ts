@@ -32,7 +32,7 @@ export function brokerActCommitHandler(runtime: HandlerRuntime): MethodHandler {
     input: REQUEST,
     output: OBJECT,
     async run(input, call) {
-      const parsed = parseActCommit(input["request"])
+      const parsed = parseActCommit(input.request)
       if (!parsed.ok) refuseInput(parsed.problems)
       const request = parsed.value
       const host = runtime.host(call)

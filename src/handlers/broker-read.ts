@@ -26,7 +26,7 @@ export function brokerReadHandler(runtime: HandlerRuntime): MethodHandler {
     input: REQUEST,
     output: OBJECT,
     async run(input, call) {
-      const request = input["request"]
+      const request = input.request
       if (!isBrokerRequest(request)) {
         refuseInput(["request is not the broker request shape: consumer, package, version, manifestHash and source are required, and no key outside the request is allowed"])
       }

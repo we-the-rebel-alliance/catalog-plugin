@@ -40,7 +40,7 @@ test("the fixture records this package and this manifest's namespace line", () =
 })
 
 test("the recorded status is the status handler's own answer", async () => {
-  const answer = await handlersFor(runtime).status!.run({}, { unguardedAgents: async () => ({ ok: true, agents: [] }) } as never)
+  const answer = await handlersFor(runtime).status?.run({}, { unguardedAgents: async () => ({ ok: true, agents: [] }) } as never)
   assert.deepEqual(fixture.events?.status, answer)
   assert.equal(checkStatus(fixture.events?.status).ok, true)
 })
@@ -51,13 +51,13 @@ test("the declared bus event is the recorded one, and it is the only one", () =>
 })
 
 test("status passes the call's unguarded-agents result to statusAnswer", async () => {
-  const answered = (await handlersFor(runtime).status!.run({}, { unguardedAgents: async () => ({ ok: true, agents: ["build"] }) } as never)) as {
+  const answered = (await handlersFor(runtime).status?.run({}, { unguardedAgents: async () => ({ ok: true, agents: ["build"] }) } as never)) as {
     readonly state: string
     readonly unguardedAgents: readonly string[]
   }
   assert.equal(answered.state, "ready")
   assert.deepEqual(answered.unguardedAgents, ["build"])
-  const failed = (await handlersFor(runtime).status!.run({}, { unguardedAgents: async () => ({ ok: false, error: "the agent list could not be read" }) } as never)) as {
+  const failed = (await handlersFor(runtime).status?.run({}, { unguardedAgents: async () => ({ ok: false, error: "the agent list could not be read" }) } as never)) as {
     readonly state: string
     readonly unguardedAgents: readonly string[]
     readonly nextStep: string | null
@@ -68,7 +68,7 @@ test("status passes the call's unguarded-agents result to statusAnswer", async (
 })
 
 test("the recorded non-read input passes the act parser, so T1 reaches the confirmation refusal", () => {
-  const input = fixture.rpc?.inputs?.["broker_act_commit"] as { readonly request?: unknown } | undefined
+  const input = fixture.rpc?.inputs?.broker_act_commit as { readonly request?: unknown } | undefined
   assert.ok(input !== undefined)
   const parsed = parseActCommit(input.request)
   assert.equal(parsed.ok, true)

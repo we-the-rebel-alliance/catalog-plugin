@@ -44,11 +44,11 @@ export function describeError(error: unknown, fallbackNext: string): DescribedEr
     return { code, message: `${code}: ${redactReason(error.what)}. Next step: ${redactReason(error.next)}` }
   }
   const record = typeof error === "object" && error !== null ? (error as Record<string, unknown>) : {}
-  const data = plain(record["data"]) ? record["data"] : {}
-  const message = typeof record["message"] === "string" ? record["message"] : String(error)
-  const raw = [record["code"], data["code"], /^([A-Z][A-Z0-9_]*):/.exec(message)?.[1]].find((code): code is string => typeof code === "string")
+  const data = plain(record.data) ? record.data : {}
+  const message = typeof record.message === "string" ? record.message : String(error)
+  const raw = [record.code, data.code, /^([A-Z][A-Z0-9_]*):/.exec(message)?.[1]].find((code): code is string => typeof code === "string")
   const code = (raw === undefined ? undefined : errorCodeOf(raw)) ?? "UNAVAILABLE"
-  const next = typeof data["next"] === "string" ? redactReason(data["next"]) : (/Next step:\s*([^\n]*)/.exec(message)?.[1]?.trim() ?? fallbackNext)
+  const next = typeof data.next === "string" ? redactReason(data.next) : (/Next step:\s*([^\n]*)/.exec(message)?.[1]?.trim() ?? fallbackNext)
   const what = redactReason(message.replace(/^[A-Z][A-Z0-9_]*:\s*/, "").replace(/\s*Next step:[\s\S]*$/, "")) || "the call failed"
   return { code, message: `${code}: ${what}. Next step: ${next}` }
 }

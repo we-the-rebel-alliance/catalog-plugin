@@ -24,7 +24,7 @@ export function brokerActHandler(runtime: HandlerRuntime): MethodHandler {
     input: REQUEST,
     output: OBJECT,
     async run(input, call) {
-      const parsed = parseActPreview(input["request"])
+      const parsed = parseActPreview(input.request)
       if (!parsed.ok) refuseInput(parsed.problems)
       const request = parsed.value
       const host = runtime.host(call)

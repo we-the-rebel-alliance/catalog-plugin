@@ -1,90 +1,54 @@
 name: CI
 
-# Three jobs. `check` runs the whole gate: typecheck, the committed bundle, tests, conformance, docs drift and the
-# forbidden scan. `docs` builds the site with mkdocs. `ci` is the one check the org ruleset requires: it runs even when
-# a job it needs failed, and fails unless every one of them succeeded, so a skipped job can never pass the required
-# check.
+# One call to the organisation's reusable plugin CI, and the one check the branch rule requires. The called workflow
+# runs the code gate (`check`: lint, typecheck, the committed bundle, the tests, `plugin-kit check` and the generated
+# docs check), the docs build, actionlint over every workflow, and the optional OpenCode install. It is public, so every
+# job asks for the org's public runner, `boxd-public`.
 #
-# They run locally too: npm ci --ignore-scripts && npm run check; and the docs commands under `docs`.
+# The calling job is `plugin`, never `ci`: a called workflow reports its checks as `<caller> / <callee>` (`plugin / ci`),
+# and the organisation's ruleset requires a check named exactly `ci`. The top-level `ci` job below is that check: it runs
+# even when the called workflow failed or was cancelled, and fails unless it succeeded.
 #
-# Public repository: the jobs run on the org's `boxd-public` runner, named directly. A pull request from a fork waits
-# for approval before it runs.
+# It runs locally too: npm ci --ignore-scripts && npm run check.
 
 on:
   pull_request:
   push:
     branches:
       - master
+  merge_group:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
 
 jobs:
-  check:
-    name: check
-    runs-on: boxd-public
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-          package-manager-cache: false
-      - name: Fetch the contract over HTTPS
-        # The contract is a public repository, and npm records its GitHub dependency over ssh. A runner has no key.
-        run: git config --global url."https://github.com/".insteadOf "ssh://git@github.com/"
-      - run: npm ci --ignore-scripts
-      - run: npm run typecheck
-      - run: npm run bundle
-      - name: The committed bundle is current
-        run: git diff --exit-code dist/
-      - run: npm test
-      - name: Install the tested OpenCode CLI
-        # In its own prefix: the pack test needs `opencode`, but the project's node_modules must stay exactly as `npm ci`
-        # installed it from the lockfile.
-        run: |
-          set -euo pipefail
-          npm install --prefix "$RUNNER_TEMP/opencode-cli" --no-save @opencode/cli@2.4.1
-          echo "$RUNNER_TEMP/opencode-cli/node_modules/.bin" >> "$GITHUB_PATH"
-      - run: npm run test:pack
-      - run: npx plugin-kit check
-      - run: npx plugin-kit docs --check
-
-  docs:
-    name: docs
-    runs-on: boxd-public
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Install the docs dependencies
-        run: |
-          set -euo pipefail
-          python3 -m venv "$RUNNER_TEMP/docs"
-          "$RUNNER_TEMP/docs/bin/pip" install -r docs/requirements.txt
-          echo "$RUNNER_TEMP/docs/bin" >> "$GITHUB_PATH"
-      - name: Build the site
-        # Outside the checkout, so plugin-kit scans only the files this repository commits.
-        run: mkdocs build --strict --site-dir "$RUNNER_TEMP/site"
+  plugin:
+    name: plugin
+    uses: we-the-rebel-alliance/.github/.github/workflows/reusable-plugin-ci.yml@494b0603415be54b4028b4c33e4f64b1a3d98266
+    with:
+      runner: boxd-public
+      install: true
 
   ci:
     name: ci
-    # The required aggregate. It runs even when a job it needs failed or was cancelled, and fails unless every one of
-    # them succeeded, so a skipped dependency can never pass the required check.
     if: always()
-    needs: [check, docs]
+    needs: [plugin]
     runs-on: boxd-public
     timeout-minutes: 5
     steps:
       - name: Every job passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
           set -euo pipefail
-          test "${{ needs.check.result }}" = "success"
-          test "${{ needs.docs.result }}" = "success"
+          echo "The jobs ended: $RESULTS"
+          for result in $RESULTS; do
+            if [ "$result" != "success" ]; then
+              echo "A job did not pass: $result"
+              exit 1
+            fi
+          done

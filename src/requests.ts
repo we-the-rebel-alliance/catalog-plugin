@@ -56,13 +56,13 @@ function text(value: unknown, key: string, problems: string[]): string | undefin
 
 /** The fields every act request shares; undefined while a problem already names them. */
 function actBase(value: Record<string, unknown>, problems: string[]): Partial<ActBase> {
-  const packageName = text(value["package"], "package", problems)
-  const version = text(value["version"], "version", problems)
-  const manifestHash = text(value["manifestHash"], "manifestHash", problems)
+  const packageName = text(value.package, "package", problems)
+  const version = text(value.version, "version", problems)
+  const manifestHash = text(value.manifestHash, "manifestHash", problems)
   if (manifestHash !== undefined && !HASH.test(manifestHash)) problems.push("manifestHash must be sha256: followed by 64 lowercase hex characters")
-  const consumer = text(value["consumer"], "consumer", problems)
-  const action = text(value["action"], "action", problems)
-  const account = value["account"] === undefined ? undefined : text(value["account"], "account", problems)
+  const consumer = text(value.consumer, "consumer", problems)
+  const action = text(value.action, "action", problems)
+  const account = value.account === undefined ? undefined : text(value.account, "account", problems)
   return {
     ...(packageName === undefined ? {} : { package: packageName }),
     ...(version === undefined ? {} : { version }),
@@ -79,7 +79,7 @@ export function parseActPreview(value: unknown): Parsed<ActPreviewRequest> {
   const problems: string[] = []
   for (const key of Object.keys(value)) if (!PREVIEW_KEYS.has(key)) problems.push(`${key} is not a key a preview request carries`)
   const base = actBase(value, problems)
-  const input = value["input"]
+  const input = value.input
   if (input !== undefined && !plain(input)) problems.push("input must be an object")
   if (problems.length > 0) return { ok: false, problems }
   return {
@@ -97,10 +97,11 @@ export function parseActCommit(value: unknown): Parsed<ActCommitRequest> {
     else if (!COMMIT_KEYS.has(key)) problems.push(`${key} is not a key a commit request carries`)
   }
   const base = actBase(value, problems)
-  const planId = text(value["planId"], "planId", problems)
-  const grant = value["grant"] === undefined ? undefined : text(value["grant"], "grant", problems)
+  const planId = text(value.planId, "planId", problems)
+  const grant = value.grant === undefined ? undefined : text(value.grant, "grant", problems)
   if (problems.length > 0) return { ok: false, problems }
-  return { ok: true, value: { ...(base as ActBase), planId: planId!, ...(grant === undefined ? {} : { grant }) } }
+  if (planId === undefined) return { ok: false, problems: ["planId must be a non-empty string"] }
+  return { ok: true, value: { ...(base as ActBase), planId, ...(grant === undefined ? {} : { grant }) } }
 }
 
 /** Re-exported so one module names the read request's checker. */
@@ -117,23 +118,23 @@ export function checkStatus(value: unknown): { readonly ok: true; readonly statu
   const problems: string[] = []
   if (!plain(value)) problems.push("status is not an object")
   else {
-    if (typeof value["name"] !== "string" || value["name"].length === 0) problems.push("status.name must be a non-empty string")
-    if (typeof value["version"] !== "string" || value["version"].length === 0) problems.push("status.version must be a non-empty string")
-    if (!STATES.has(String(value["state"]))) problems.push("status.state must be ready, needs_sign_in or error")
-    const host = value["host"]
-    if (!plain(host) || typeof host["version"] !== "string" || typeof host["range"] !== "string" || !Array.isArray(host["tested"])) problems.push("status.host must be { version, range, tested }")
-    const accounts = value["accounts"]
+    if (typeof value.name !== "string" || value.name.length === 0) problems.push("status.name must be a non-empty string")
+    if (typeof value.version !== "string" || value.version.length === 0) problems.push("status.version must be a non-empty string")
+    if (!STATES.has(String(value.state))) problems.push("status.state must be ready, needs_sign_in or error")
+    const host = value.host
+    if (!plain(host) || typeof host.version !== "string" || typeof host.range !== "string" || !Array.isArray(host.tested)) problems.push("status.host must be { version, range, tested }")
+    const accounts = value.accounts
     if (!Array.isArray(accounts)) problems.push("status.accounts must be a list")
     else {
       for (const [index, entry] of accounts.entries()) {
-        if (!plain(entry) || typeof entry["alias"] !== "string" || !STATES.has(String(entry["state"]))) {
+        if (!plain(entry) || typeof entry.alias !== "string" || !STATES.has(String(entry.state))) {
           problems.push(`status.accounts[${index}] must be { alias, state }`)
           break
         }
       }
     }
-    if (!Array.isArray(value["unguardedAgents"])) problems.push("status.unguardedAgents must be a list")
-    if (value["nextStep"] !== null && value["nextStep"] !== undefined && typeof value["nextStep"] !== "string") problems.push("status.nextStep must be a string or null")
+    if (!Array.isArray(value.unguardedAgents)) problems.push("status.unguardedAgents must be a list")
+    if (value.nextStep !== null && value.nextStep !== undefined && typeof value.nextStep !== "string") problems.push("status.nextStep must be a string or null")
   }
   if (problems.length > 0) return { ok: false, code: "SCHEMA_VIOLATION", message: `SCHEMA_VIOLATION: the status answer breaks contract §11: ${problems[0]}. Next step: report it to the plugin's maintainers.` }
   return { ok: true, status: value }

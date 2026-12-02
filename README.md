@@ -147,15 +147,15 @@ python3 -m venv /tmp/catalog-docs
 The virtual environment and the built site live outside the repository, so `plugin-kit check` reads only the files this
 repository commits.
 
-`npm run check` typechecks, bundles the committed `dist/index.js`, runs the unit and host tests and the pack test, then
-runs `plugin-kit check` and `plugin-kit docs --check`. See [CONTRIBUTING.md](CONTRIBUTING.md) and
+`npm run check` runs the lint gate, typechecks, bundles the committed `dist/index.js`, runs the unit and host tests and
+the pack test, then runs `plugin-kit check` and `plugin-kit docs --check`. See [CONTRIBUTING.md](CONTRIBUTING.md) and
 [Testing](docs/development/testing.md).
 
 ## Release
 
-A release is a tag `v<version>` on a master commit whose `ci` check passed. The release workflow checks the tag and the
-committed bundle, runs the whole gate, packs the tarball with the conformance report and `SHA256SUMS`, and creates the
-GitHub Release. Nothing is published to npm, and only the owner pushes the tag. See
+A release is a tag `v<version>` on a master commit whose `ci` check passed. The release workflow checks that the tag is
+on `master` and names the committed version, writes bare-filename `SHA256SUMS` over the tarball and the conformance
+report, and creates a non-draft GitHub Release. Nothing is published to npm, and only the owner pushes the tag. See
 [Release](docs/development/release.md).
 
 ## Licence
