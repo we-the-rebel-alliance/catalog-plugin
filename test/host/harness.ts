@@ -117,7 +117,7 @@ let sharedCache: string | undefined
 function prepareCache(): string {
   if (sharedCache !== undefined) return sharedCache
   const cache = mkdtempSync(join(tmpdir(), "catalog-cache-"))
-  process.env["XDG_CACHE_HOME"] = cache
+  process.env.XDG_CACHE_HOME = cache
   install(cache, PACKAGES.harbour, join(examples, "integration"))
   install(cache, PACKAGES.glyph, join(examples, "tools"))
   install(cache, PACKAGES.brass, join(here, "test", "fixtures", "brass-plugin"))
@@ -198,9 +198,9 @@ export async function startHost(options: {
       app: { name: "opencode", version: "2.4.1" },
       // Host logs are off unless the test run asks for them, so a failure can be read without changing the harness.
       log: {
-        level: process.env["CATALOG_HOST_LOG"] === "1" ? "debug" : "error",
+        level: process.env.CATALOG_HOST_LOG === "1" ? "debug" : "error",
         emit: (entry: { readonly level: string; readonly message: string; readonly attributes?: unknown; readonly cause?: unknown }) => {
-          if (process.env["CATALOG_HOST_LOG"] === "1") console.error(`[host ${entry.level}] ${entry.message}`, entry.attributes ?? "", inspect(entry.cause ?? "", { depth: 6 }))
+          if (process.env.CATALOG_HOST_LOG === "1") console.error(`[host ${entry.level}] ${entry.message}`, entry.attributes ?? "", inspect(entry.cause ?? "", { depth: 6 }))
         },
       },
     })

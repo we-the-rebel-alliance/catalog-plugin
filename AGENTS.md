@@ -1,8 +1,8 @@
 # AGENTS.md: Catalog plugin (`catalog`)
 
 For agents working in this repository. Read it fully before changing anything. The plugin follows
-[the plugin standard](https://github.com/we-the-rebel-alliance/plugin-contract/blob/master/docs/plugin-standard.md) and
-[the contract](https://github.com/we-the-rebel-alliance/plugin-contract/blob/master/docs/contract.md); where this file is
+[the plugin standard](https://github.com/we-the-rebel-alliance/plugin-contract/blob/master/docs/reference/plugin-standard.md) and
+[the contract](https://github.com/we-the-rebel-alliance/plugin-contract/blob/master/docs/reference/contract.md); where this file is
 silent, they decide.
 
 ## What this plugin is
@@ -29,15 +29,16 @@ verifies a grant, never widens the person's grant, and keeps no grant, plan or s
 |---|---|
 | `npm ci --ignore-scripts` | installs dev tooling only; there are no runtime dependencies |
 | `npm run test:pack` | installs the packed tarball with `opencode plugin add` and starts it; the OpenCode 2.4.1 CLI must be on `PATH` |
-| `npm run check` | typecheck, bundle, the committed bundle's freshness, unit and host tests, the pack test, `plugin-kit check` and `plugin-kit docs --check` |
+| `npm run check` | lint, typecheck, bundle, the committed bundle's freshness, unit and host tests, the pack test, `plugin-kit check` and `plugin-kit docs --check` |
 | `npm run bundle` | builds `dist/index.js` with esbuild; commit the result with the source it bundles |
+| `npm run lint` | `biome check .`: the lint gate |
 | `npx plugin-kit check` | the conformance gate: T0, T1, docs, forbidden patterns, no bundled kit |
 | `npx plugin-kit docs` | regenerates the generated doc sections from the manifest |
 | `npm run fixtures` | rebuilds `fixtures/conformance.json` from the manifest |
 | `npx plugin-kit release <version>` | cuts a release; CI publishes it |
 | `.venv/bin/mkdocs build --strict` | builds the docs site; CI runs it in the `docs` job |
 
-The tests use Node 24's own test runner. `npm run check` bundles `dist/` first and fails when the committed bundle differs from a fresh one.
+The tests use Node 24's own test runner. `npm run check` runs the lint gate, then bundles `dist/` and fails when the committed bundle differs from a fresh one.
 
 ## Layout
 

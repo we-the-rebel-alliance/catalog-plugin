@@ -26,14 +26,15 @@ An agent never pushes a tag. Only the owner decides a release.
 
 ## What the workflow does
 
-`release.yml` runs on the tag:
+`release.yml` calls the organisation's reusable plugin release on the tag:
 
-1. `npm run check`, the whole gate.
-2. Verify that `v<package.json version>` is the tag.
-3. `npx plugin-kit check --json` for the conformance report, `npm pack` for the tarball, and `SHA256SUMS` over both.
-   Each sum names its file by bare name, so `sha256sum -c SHA256SUMS` passes in the folder a person downloads.
+1. Verify that the tag is on `master` and that `v<package.json version>` names it.
+2. `npx plugin-kit check --json` for the conformance report from the committed `dist/`, then `npm pack` for the
+   tarball. Nothing is rebuilt.
+3. Write `SHA256SUMS` over both, each sum naming its file by bare name, so `sha256sum -c SHA256SUMS` passes in the
+   folder a person downloads.
 4. Check the files against `SHA256SUMS`.
-5. Create the GitHub Release with the tarball, the conformance report and the checksums.
+5. Create a non-draft GitHub Release with the tarball, the conformance report and the checksums.
 
 The release is the tag and its GitHub Release. Nothing is published to npm; a consumer installs from the tag.
 

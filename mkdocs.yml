@@ -2,7 +2,7 @@ site_name: Catalog
 site_description: "One trusted door for apps: the installed plugins' manifests and status, a fenced read and a previewed action"
 site_url: https://we-the-rebel-alliance.github.io/catalog-plugin/
 repo_url: https://github.com/we-the-rebel-alliance/catalog-plugin
-repo_name: we-the-rebel-alliance/catalog-plugin
+repo_name: catalog-plugin
 edit_uri: edit/master/docs/
 strict: true
 

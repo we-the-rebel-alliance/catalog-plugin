@@ -52,22 +52,22 @@ function scopeOf(value: unknown, where: string): Readonly<Record<string, readonl
 
 /** The grants from the plugin options, validated; a malformed grant refuses setup with `OPTIONS_INVALID`. */
 export function grantsOf(options: Readonly<Record<string, unknown>>): readonly GrantSpec[] {
-  const raw = options["grants"]
+  const raw = options.grants
   if (raw === undefined) return []
   if (!Array.isArray(raw)) throw optionError("must be a list")
   return raw.map((entry, index) => {
     const where = `[${index}]`
     if (!plain(entry)) throw optionError(`${where} must be an object`)
     for (const key of Object.keys(entry)) if (!KEYS.has(key)) throw optionError(`${where} carries ${key}`)
-    const consumer = text(entry["consumer"], `${where}.consumer`)
-    const account = text(entry["account"], `${where}.account`)
-    const manifestHash = text(entry["manifestHash"], `${where}.manifestHash`)
+    const consumer = text(entry.consumer, `${where}.consumer`)
+    const account = text(entry.account, `${where}.account`)
+    const manifestHash = text(entry.manifestHash, `${where}.manifestHash`)
     if (!HASH.test(manifestHash)) throw optionError(`${where}.manifestHash must be sha256: followed by 64 lowercase hex characters`)
-    const source = entry["source"] === undefined ? undefined : text(entry["source"], `${where}.source`)
-    const action = entry["action"] === undefined ? undefined : text(entry["action"], `${where}.action`)
+    const source = entry.source === undefined ? undefined : text(entry.source, `${where}.source`)
+    const action = entry.action === undefined ? undefined : text(entry.action, `${where}.action`)
     if ((source === undefined) === (action === undefined)) throw optionError(`${where} must name exactly one of source and action`)
-    const scope = scopeOf(entry["scope"], `${where}.scope`)
-    const disabled = entry["disabled"]
+    const scope = scopeOf(entry.scope, `${where}.scope`)
+    const disabled = entry.disabled
     if (disabled !== undefined && typeof disabled !== "boolean") throw optionError(`${where}.disabled must be a boolean`)
     return {
       consumer,
@@ -123,7 +123,11 @@ export function readGrant(grants: readonly GrantSpec[], request: { readonly cons
   if (!whole) {
     const merged: Record<string, Set<string>> = {}
     for (const grant of enabled) for (const [key, values] of Object.entries(grant.scope ?? {})) {
-      const held = (merged[key] ??= new Set())
+      let held = merged[key]
+      if (held === undefined) {
+        held = new Set()
+        merged[key] = held
+      }
       for (const value of values) held.add(value)
     }
     scope = Object.fromEntries(Object.entries(merged).map(([key, values]) => [key, [...values]]))

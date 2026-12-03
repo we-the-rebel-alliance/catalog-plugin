@@ -19,14 +19,16 @@ npm run check
 
 | Step | What it proves |
 |---|---|
+| `npm run lint` | biome's recommended rules pass |
 | `npm run typecheck` | the sources and tests typecheck under strict settings |
 | `npm run bundle` | the committed `dist/index.js` is bundled from `src/index.ts` with esbuild |
 | `npm test` | the unit tests and the real-host tests pass |
 | `plugin-kit check` | conformance T0 and T1, the doc file set, the forbidden patterns and no bundled kit |
 | `plugin-kit docs --check` | every generated doc section matches the manifest |
 
-CI runs the same steps in one job named `ci`, and fails when the committed `dist/` differs from a fresh
-`npm run bundle`.
+CI calls the organisation's reusable plugin workflow, whose `check` job runs the same steps and fails when the
+committed `dist/` differs from a fresh `npm run bundle`. The required check is the top-level `ci` job, which aggregates
+that call.
 
 The host tests install the contract's two example packages and the Brass test target into a temporary `XDG_CACHE_HOME`
 and start the embedded `@opencode/sdk` 2.4.1 host. They need no network and no account.
@@ -34,11 +36,11 @@ and start the embedded `@opencode/sdk` 2.4.1 host. They need no network and no a
 ## The contract pin
 
 `package.json` pins the contract to its release tag,
-`github:we-the-rebel-alliance/plugin-contract#v0.1.1`, and moves the pin with the contract's release. Never copy a
-contract module into this repository.
+`git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.1.1`, and moves the pin with the contract's
+release. Never copy a contract module into this repository.
 
 The committed `package-lock.json` records the contract's repository over `git+https`, so a fresh `npm ci` needs no SSH
-key. Keep it that way; CI also rewrites an `ssh://git@github.com/` URL to HTTPS for an older lockfile.
+key.
 
 ## Pull requests
 
