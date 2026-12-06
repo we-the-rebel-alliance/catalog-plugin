@@ -21,8 +21,17 @@ function keep(name: string | undefined): name is string {
   return name !== undefined && name !== PLUGIN && !name.startsWith("@opencode/")
 }
 
+function regexEscape(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+}
+
 function heading(name: string): RegExp {
-  return new RegExp(`^## ${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:\\s|$)`, "m")
+  return new RegExp(`^## ${regexEscape(name)}(?:\\s|$)`, "m")
+}
+
+/** The heading for one package and the version this install actually carries. */
+function pinnedHeading(name: string, version: string): RegExp {
+  return new RegExp(`^## ${regexEscape(name)} ${regexEscape(version)} \\(`, "m")
 }
 
 /** The packages a NOTICE does not name, in the order they were found. */
@@ -92,6 +101,9 @@ test("every bundled package has a NOTICE section", async () => {
   const notice = readFileSync(join(root, "NOTICE"), "utf8")
   assert.deepEqual(missingNoticeSections(notice, packages), [])
   for (const name of packages) {
+    const version = (JSON.parse(readFileSync(join(root, "node_modules", name, "package.json"), "utf8")) as { readonly version?: string }).version ?? ""
+    assert.ok(version !== "", `${name} names its installed version`)
+    assert.match(notice, pinnedHeading(name, version), `${name} is named at its bundled version ${version}`)
     assert.ok(noticeSection(notice, name).includes(licenseOf(name)), `${name}'s licence text is not verbatim in NOTICE`)
   }
 })
