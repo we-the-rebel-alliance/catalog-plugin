@@ -1,6 +1,6 @@
 {
   "name": "@we-the-rebel-alliance/catalog-plugin",
-  "version": "0.0.2",
+  "version": "0.0.0",
   "private": true,
   "description": "One trusted door for apps to the installed OpenCode plugins: their status, a fenced read and a previewed action",
   "license": "MIT",
@@ -27,7 +27,7 @@
     "version": 1,
     "plugin": {
       "name": "catalog",
-      "title": "Catalog",
+      "title": "Catalogue",
       "summary": "One trusted door for apps: list the installed plugins with their status, read a plugin's source for a consumer, and preview then commit a plugin's action under the host-signed grant.",
       "vendor": {
         "id": "we-the-rebel-alliance",
@@ -149,7 +149,86 @@
       }
     },
     "sources": [],
-    "actions": [],
+    "actions": [
+      {
+        "id": "catalog.action",
+        "effect": "local",
+        "preview": "broker_act",
+        "commit": "broker_act_commit",
+        "input": {
+          "type": "object",
+          "title": "The preview request",
+          "properties": {
+            "request": {
+              "type": "object",
+              "title": "The broker request",
+              "properties": {
+                "package": {
+                  "type": "string",
+                  "title": "Package",
+                  "minLength": 1,
+                  "description": "The installed package name of the target plugin."
+                },
+                "version": {
+                  "type": "string",
+                  "title": "Version",
+                  "minLength": 1,
+                  "description": "The installed version of the target plugin."
+                },
+                "manifestHash": {
+                  "type": "string",
+                  "title": "Manifest hash",
+                  "minLength": 1,
+                  "pattern": "^sha256:[0-9a-f]{64}$",
+                  "description": "The target manifest hash the person consented to."
+                },
+                "consumer": {
+                  "type": "string",
+                  "title": "Consumer",
+                  "minLength": 1,
+                  "description": "The grant key the person confirmed."
+                },
+                "action": {
+                  "type": "string",
+                  "title": "Action",
+                  "minLength": 1,
+                  "description": "The target plugin action id."
+                },
+                "account": {
+                  "type": "string",
+                  "title": "Account",
+                  "minLength": 1,
+                  "description": "The target account alias; omit it when the target serves one."
+                },
+                "input": {
+                  "type": "object",
+                  "title": "The target action's input",
+                  "additionalProperties": true,
+                  "description": "The input the target preview checks."
+                }
+              },
+              "required": [
+                "package",
+                "version",
+                "manifestHash",
+                "consumer",
+                "action"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "request"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "title": "The preview answer",
+          "additionalProperties": true
+        }
+      }
+    ],
     "events": {
       "changed": {}
     }
@@ -170,7 +249,7 @@
     "@opencode/plugin": "2.4.1",
     "@opencode/sdk": "2.4.1",
     "@types/node": "24.19.2",
-    "@we-the-rebel-alliance/plugin-contract": "git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.1.1",
+    "@we-the-rebel-alliance/plugin-contract": "git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.3.0",
     "esbuild": "0.28.2",
     "typescript": "5.9.3",
     "yaml": "2.9.1"
@@ -186,6 +265,6 @@
     "opencode",
     "opencode-plugin",
     "plugin-contract",
-    "catalog"
+    "catalogue"
   ]
 }

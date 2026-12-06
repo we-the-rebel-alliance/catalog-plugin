@@ -1,8 +1,8 @@
 # Grant a consumer
 
-A grant is the person's consent, kept in the catalog's own `grants` option. It names one consumer, one source or one
+A grant is the person's consent, kept in the catalogue's own `grants` option. It names one consumer, one source or one
 action, one account, the confirmed scope and the installed manifest hash. A broker request names only its consumer; the
-catalog looks that consumer's grant up before it opens a fence, and the request can never supply or widen one.
+catalogue looks that consumer's grant up before it opens a fence, and the request can never supply or widen one.
 
 ## The fields
 
@@ -25,7 +25,7 @@ plugin does not start with a half-read consent record.
 {
   "plugins": [
     {
-      "package": "github:we-the-rebel-alliance/catalog-plugin#v0.0.2",
+      "package": "github:we-the-rebel-alliance/catalog-plugin#v0.0.0",
       "options": {
         "grants": [
           {
@@ -47,7 +47,7 @@ or from memory. The hash is the one the installed copy reports.
 
 ## How a request uses it
 
-1. The request names a consumer, and the catalog filters the grants to that consumer and the requested source or action.
+1. The request names a consumer, and the catalogue filters the grants to that consumer and the requested source or action.
 2. The installed copy decides the manifest: a request for another version or hash is `PERMISSION_DENIED`, so no consumer
    reads under a declaration the person did not consent to.
 3. The account alias is resolved against the target's own `status.accounts`. One alias may be omitted; several make it
@@ -74,6 +74,6 @@ code, and consent for the old declaration does not carry over.
 
 ## Access is separate
 
-A grant says what a consumer may reach. The catalog's `access` option and the target plugin's own `access` say what may
+A grant says what a consumer may reach. The catalogue's `access` option and the target plugin's own `access` say what may
 run at all. Both are final on top of the grant. See [Configuration](../configuration.md) for the three levels and
 [Commit an action](commit-an-action.md) for the ask.

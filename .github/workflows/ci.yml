@@ -7,7 +7,10 @@ name: CI
 #
 # The calling job is `plugin`, never `ci`: a called workflow reports its checks as `<caller> / <callee>` (`plugin / ci`),
 # and the organisation's ruleset requires a check named exactly `ci`. The top-level `ci` job below is that check: it runs
-# even when the called workflow failed or was cancelled, and fails unless it succeeded.
+# even when a called workflow failed or was cancelled, and fails unless every job it needs succeeded.
+#
+# The local `docs` and `brand` jobs are the organisation's repository-style checks: the site builds with its own
+# typefaces, and no runtime file names a product brand.
 #
 # It runs locally too: npm ci --ignore-scripts && npm run check.
 
@@ -33,10 +36,52 @@ jobs:
       runner: boxd-public
       install: true
 
+  docs:
+    name: docs
+    runs-on: boxd-public
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned docs tools
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/docs"
+          "$RUNNER_TEMP/docs/bin/pip" install --disable-pip-version-check -r docs/requirements.txt
+          echo "$RUNNER_TEMP/docs/bin" >> "$GITHUB_PATH"
+      - name: Build the site
+        run: mkdocs build --strict --site-dir "$RUNNER_TEMP/site"
+      - name: The site carries its faces and asks no font host
+        env:
+          SITE: ${{ runner.temp }}/site
+        run: |
+          set -euo pipefail
+          for file in OpenMono-Regular.woff2 OpenMono-Italic.woff2 OpenMono-SemiBold.woff2 OpenMono-Bold.woff2; do
+            test -f "$SITE/fonts/openmono/${file}"
+          done
+          test -f "$SITE/fonts/openmono/OFL.txt"
+          grep -q -- '--md-code-font: "OpenMono"' "$SITE/stylesheets/extra.css"
+          if grep -rIlE 'fonts\.googleapis\.com|fonts\.gstatic\.com' "$SITE"; then
+            echo "the built site asks a font host" >&2
+            exit 1
+          fi
+
+  brand:
+    name: brand
+    runs-on: boxd-public
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: No runtime file names a product brand
+        run: node scripts/brand-guard.ts
+
   ci:
     name: ci
     if: always()
-    needs: [plugin]
+    needs: [plugin, docs, brand]
     runs-on: boxd-public
     timeout-minutes: 5
     steps:

@@ -1,0 +1,4 @@
+{
+  "note": "Every runtime file in this repository is brand-neutral, so the guard holds no exception. A file that must keep an alias adds it here with the release that removes it; the guard fails on an entry the tree no longer writes.",
+  "allowed": {}
+}

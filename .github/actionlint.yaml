@@ -1,6 +1,6 @@
-# Labels this repository's workflows name that GitHub does not host. `ci.yml` asks for the org's public runner,
-# `boxd-public` (decision 0025), and `docs.yml` does so through the reusable workflow. The reusable plugin CI writes
-# its own config for actionlint; this file keeps the labels known to a local actionlint run too.
+# Labels this repository's workflows name that GitHub does not host. `ci.yml` and `docs.yml` ask for the org's public
+# runner, `boxd-public` (decision 0025). The reusable plugin CI writes its own config for actionlint; this file keeps the
+# labels known to a local actionlint run too.
 self-hosted-runner:
   labels:
     - boxd

@@ -23,8 +23,9 @@ function docPages(dir = "docs"): string[] {
   const pages: string[] = []
   for (const entry of readdirSync(join(root, dir), { withFileTypes: true })) {
     const path = `${dir}/${entry.name}`
-    if (entry.isDirectory()) pages.push(...docPages(path))
-    else if (entry.name.endsWith(".md")) pages.push(path)
+    // The typefaces' attributions are not site pages; they live beside the faces they pin.
+    if (entry.isDirectory() && path !== "docs/fonts") pages.push(...docPages(path))
+    else if (entry.isFile() && entry.name.endsWith(".md")) pages.push(path)
   }
   return pages.sort()
 }
@@ -57,7 +58,7 @@ interface Workflow {
 
 test("the README has the standard's sections, in this order", () => {
   const readme = prose(read("README.md"))
-  assert.equal(/^# (.+)$/m.exec(readme)?.[1], "Catalog")
+  assert.equal(/^# (.+)$/m.exec(readme)?.[1], "Catalogue")
   const heads = [...readme.matchAll(/^## (.+)$/gm)].map((match) => (match[1] ?? "").trim().toLowerCase())
   let previous = -1
   for (const section of ["what it does", "contract", "highlights", "30-second start", "documentation", "development", "release", "licence"]) {
@@ -107,7 +108,7 @@ test("every relative link in the README and docs resolves", () => {
 
 test("the docs site is Material, pinned and complete", () => {
   const config = parse(read("mkdocs.yml"), { logLevel: "error" }) as { site_name?: string; site_description?: string; theme?: { name?: string }; nav?: unknown }
-  assert.equal(config.site_name, "Catalog")
+  assert.equal(config.site_name, "Catalogue")
   assert.equal(config.theme?.name, "material")
   assert.ok((config.site_description ?? "").length <= 120, "the site description is at most 120 characters")
 
@@ -120,6 +121,35 @@ test("the docs site is Material, pinned and complete", () => {
   for (const page of pages) assert.ok(existsSync(join(root, "docs", page)), `the nav names an existing ${page}`)
   const listed = new Set(pages.map((page) => `docs/${page}`))
   assert.deepEqual(docPages().filter((page) => !listed.has(page)), [], "every docs page is in the nav")
+})
+
+test("the site carries OpenMono and Inter itself, and asks no font host", () => {
+  const config = parse(read("mkdocs.yml"), { logLevel: "error" }) as { theme?: { font?: unknown } }
+  assert.equal(config.theme?.font, false, "the theme's own font loader is off")
+
+  const faces = ["OpenMono-Regular.woff2", "OpenMono-Italic.woff2", "OpenMono-SemiBold.woff2", "OpenMono-Bold.woff2"]
+  for (const face of faces) assert.ok(existsSync(join(root, "docs/fonts/openmono", face)), `docs/fonts/openmono/${face} ships`)
+  for (const face of ["InterVariable.woff2", "InterVariable-Italic.woff2"]) {
+    assert.ok(existsSync(join(root, "docs/fonts/inter", face)), `docs/fonts/inter/${face} ships`)
+  }
+  for (const directory of ["openmono", "inter"]) {
+    assert.ok(existsSync(join(root, "docs/fonts", directory, "OFL.txt")), `docs/fonts/${directory}/OFL.txt ships`)
+    assert.ok(existsSync(join(root, "docs/fonts", directory, "ATTRIBUTION.md")), `docs/fonts/${directory}/ATTRIBUTION.md ships`)
+  }
+
+  const stylesheet = read("docs/stylesheets/extra.css")
+  assert.match(stylesheet, /--md-code-font: "OpenMono"/, "code is set in OpenMono")
+  assert.match(stylesheet, /--md-text-font: "Inter"/, "text is set in Inter")
+  for (const face of faces) {
+    assert.match(stylesheet, new RegExp(`url\\("\\.\\./fonts/openmono/${face.replace(".", "\\.")}"\\)`), `${face} is declared`)
+  }
+  const attribution = read("docs/fonts/openmono/ATTRIBUTION.md")
+  assert.match(attribution, /anomalyco\/openmono/, "the attribution names the release")
+  for (const face of faces) assert.match(attribution, new RegExp(`\\\`${face.replace(".", "\\.")}\\\`[:,]? .*\\\`[0-9a-f]{64}\\\``), `${face} is pinned by SHA-256`)
+
+  for (const page of ["mkdocs.yml", "docs/stylesheets/extra.css"]) {
+    assert.doesNotMatch(read(page), /fonts\.googleapis\.com|fonts\.gstatic\.com|use\.typekit\.net|fonts\.bunny\.net/, `${page} asks no font host`)
+  }
 })
 
 test("ci calls the reusable plugin CI, and the required ci aggregates it", () => {
@@ -145,24 +175,24 @@ test("ci calls the reusable plugin CI, and the required ci aggregates it", () =>
   const ci = workflow.jobs?.ci
   assert.ok(ci, "the ci workflow has the required aggregate")
   assert.equal(ci.if, "always()")
-  assert.deepEqual(ci.needs, ["plugin"])
+  assert.deepEqual(ci.needs, ["plugin", "docs", "brand"])
   const aggregate = (ci.steps ?? []).map((step) => step.run ?? "").join("\n")
   const environment = (ci.steps ?? []).map((step) => step.env?.RESULTS ?? "").join(" ")
   assert.match(environment, /needs\.\*\.result/, "ci reads every needed job's result")
   assert.match(aggregate, /!= "success"/, "ci fails on any result that is not success")
 })
 
-test("a push to master publishes the site through the reusable workflow", () => {
+test("a push to master builds and publishes the site", () => {
   const workflow = parse(read(".github/workflows/docs.yml")) as Workflow
-  const pages = workflow.jobs?.pages
-  assert.ok(pages, "the docs workflow calls the reusable docs publish")
-  assert.equal(
-    pages.uses,
-    "we-the-rebel-alliance/.github/.github/workflows/reusable-docs-publish.yml@494b0603415be54b4028b4c33e4f64b1a3d98266",
-    "the call is pinned to the reviewed commit",
-  )
-  assert.deepEqual(pages.with, { runner: "boxd-public" })
-  assert.deepEqual(pages.permissions, { pages: "write", "id-token": "write" })
+  const build = workflow.jobs?.build
+  assert.ok(build, "the docs workflow builds the site")
+  assert.equal(build["runs-on"], "boxd-public")
+  assert.match((build.steps ?? []).map((step) => step.run ?? "").join("\n"), /mkdocs build --strict/, "the build is strict")
+  const deploy = workflow.jobs?.deploy
+  assert.ok(deploy, "the docs workflow deploys the site")
+  assert.equal(deploy.needs, "build")
+  assert.match(deploy.if ?? "", /github\.event_name == 'push' && github\.ref == 'refs\/heads\/master'/, "the deploy is held to a push to master")
+  assert.deepEqual(deploy.permissions, { pages: "write", "id-token": "write" })
   const trigger = workflow.on as { readonly push?: { readonly branches?: readonly string[] }; readonly workflow_dispatch?: unknown } | undefined
   assert.deepEqual(trigger?.push?.branches, ["master"])
   assert.ok(trigger?.workflow_dispatch !== undefined, "the site can be published by hand")

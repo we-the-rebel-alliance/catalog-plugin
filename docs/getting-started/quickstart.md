@@ -28,7 +28,7 @@ A grant is the person's consent, kept in the plugin's own options. Put one grant
 {
   "plugins": [
     {
-      "package": "github:we-the-rebel-alliance/catalog-plugin#v0.0.2",
+      "package": "github:we-the-rebel-alliance/catalog-plugin#v0.0.0",
       "options": {
         "access": "all",
         "grants": [
@@ -124,7 +124,7 @@ Commit with that `planId` and the host-signed grant for exactly that plan:
 }
 ```
 
-The commit is class `write` with `effect: ask`, so the catalog asks the person before it forwards. The target plugin's
+The commit is class `write` with `effect: ask`, so the catalogue asks the person before it forwards. The target plugin's
 `register` verifies the grant, spends the plan and the grant's `jti`, and runs the write. The answer carries
 `phase: "commit"` and the target's `result`.
 

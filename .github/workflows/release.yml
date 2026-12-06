@@ -5,7 +5,9 @@ name: Release
 # bare-filename SHA256SUMS over the packed package and the conformance report, and creates a non-draft Release from the
 # committed dist/. Nothing is published to npm. Only the owner decides a release; an agent never pushes a tag on its own.
 #
-# The called job needs `contents: write` from this job, or its token cannot create the Release.
+# The called job needs `contents: write` from this job, or its token cannot create the Release. The reusable workflow
+# writes bare-filename SHA256SUMS over the packed package and the conformance report, verifies it with
+# `sha256sum -c SHA256SUMS` in the download folder, and publishes no `.minisig` that the sums do not list.
 
 on:
   push:

@@ -1,10 +1,10 @@
 # Errors
 
 Every refusal has the contract's form: `CODE: What happened. Next step: What to do.` A broker answer carries `code`,
-`message` and `next` in `ok: false`; an input or setup failure is refused before the handler runs. The catalog declares
+`message` and `next` in `ok: false`; an input or setup failure is refused before the handler runs. The catalogue declares
 no code of its own: each one is the contract's, and a target's refusal passes through unchanged.
 
-## The catalog's own refusals
+## The catalogue's own refusals
 
 | Code | What happened | What to do |
 |---|---|---|
@@ -33,10 +33,10 @@ A read or an action runs in the target plugin, so the target's own refusals reac
 ## A plugin in the listing has `status.ok: false`
 
 That plugin's own status failed; the rest of the listing is still valid. Its `nextStep` names what to do for that
-plugin. The catalog does not guess a status it could not read.
+plugin. The catalogue does not guess a status it could not read.
 
 ## Report a fault
 
-A refusal that names no next step, or a code that is not in this list, is a fault in the catalog or in the target. Open
+A refusal that names no next step, or a code that is not in this list, is a fault in the catalogue or in the target. Open
 an issue on [catalog-plugin](https://github.com/we-the-rebel-alliance/catalog-plugin/issues) with the code, the method
 and the request without its grant or any credential.

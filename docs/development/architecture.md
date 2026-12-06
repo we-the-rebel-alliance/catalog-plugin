@@ -14,7 +14,7 @@
 | Watch | `src/watch.ts` | the installed-set signature and the one `changed` nudge |
 | Failures | `src/failure.ts` | a contract failure reported in the contract's form, and a redacted unknown one |
 
-`register` from the contract wires doors 1–3: one agent tool per method in the `catalog` namespace, the same tools in
+`register` from the contract wires doors 1 to 3: one agent tool per method in the `catalog` namespace, the same tools in
 Code Mode, one RPC registration under `catalog`, the permission assertions, and the access rules inserted into every
 agent. This repository never calls `ctx.tool`, `ctx.rpc.register` or `ctx.permission` itself. `src/host/` is the one
 place that opens a session or calls another plugin's RPC.
@@ -64,7 +64,7 @@ same RPC door an app would use; a status that fails is reported as `status.ok: f
 
 ## State and caching
 
-The catalog keeps no content cache and no credential. Per broker call it reads the installed list once (a disk read per
+The catalogue keeps no content cache and no credential. Per broker call it reads the installed list once (a disk read per
 package), and it opens and closes one session per target call, one more for the target's status. It holds no grant, no
 plan and no session after the call returns. The watcher keeps one inventory signature and one event subscription for the
 plugin's lifetime; that subscription is not a per-request hook.
