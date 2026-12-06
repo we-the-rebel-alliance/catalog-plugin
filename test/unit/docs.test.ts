@@ -182,17 +182,17 @@ test("ci calls the reusable plugin CI, and the required ci aggregates it", () =>
   assert.match(aggregate, /!= "success"/, "ci fails on any result that is not success")
 })
 
-test("a push to master builds and publishes the site", () => {
+test("a push to master publishes the site through the reusable workflow", () => {
   const workflow = parse(read(".github/workflows/docs.yml")) as Workflow
-  const build = workflow.jobs?.build
-  assert.ok(build, "the docs workflow builds the site")
-  assert.equal(build["runs-on"], "boxd-public")
-  assert.match((build.steps ?? []).map((step) => step.run ?? "").join("\n"), /mkdocs build --strict/, "the build is strict")
-  const deploy = workflow.jobs?.deploy
-  assert.ok(deploy, "the docs workflow deploys the site")
-  assert.equal(deploy.needs, "build")
-  assert.match(deploy.if ?? "", /github\.event_name == 'push' && github\.ref == 'refs\/heads\/master'/, "the deploy is held to a push to master")
-  assert.deepEqual(deploy.permissions, { pages: "write", "id-token": "write" })
+  const pages = workflow.jobs?.pages
+  assert.ok(pages, "the docs workflow calls the reusable docs publish")
+  assert.equal(
+    pages.uses,
+    "we-the-rebel-alliance/.github/.github/workflows/reusable-docs-publish.yml@494b0603415be54b4028b4c33e4f64b1a3d98266",
+    "the call is pinned to the reviewed commit",
+  )
+  assert.deepEqual(pages.with, { runner: "boxd-public" })
+  assert.deepEqual(pages.permissions, { pages: "write", "id-token": "write" })
   const trigger = workflow.on as { readonly push?: { readonly branches?: readonly string[] }; readonly workflow_dispatch?: unknown } | undefined
   assert.deepEqual(trigger?.push?.branches, ["master"])
   assert.ok(trigger?.workflow_dispatch !== undefined, "the site can be published by hand")

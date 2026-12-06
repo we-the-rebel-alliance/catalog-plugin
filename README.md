@@ -92,9 +92,7 @@ The site is published at <https://we-the-rebel-alliance.github.io/catalog-plugin
 
 ### Actions
 
-| Action | Effect | Preview | Commit |
-|---|---|---|---|
-| `catalog.action` | local | `broker_act` | `broker_act_commit` |
+None.
 
 ### Bus events
 

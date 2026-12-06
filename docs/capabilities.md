@@ -1,10 +1,10 @@
 # Capabilities
 
-The catalogue declares five methods, no source and one action. The action an app offers to a person is the target
+The catalogue declares five methods, no source and no action. The action an app offers to a person is the target
 plugin's own `actions` entry, read from the manifest `catalog.list` returns; the catalogue's `broker_act` and
-`broker_act_commit` are the transport pair that runs that action through the contract's `act` module. The catalogue's
-own `catalog.action` declares that pair as a contract action, so an app can preview and commit it through the same
-door.
+`broker_act_commit` are the transport pair that runs that action through the contract's `act` module. The catalogue
+declares no action of its own: the broker carries the target's plan id and grant inside the request, so it cannot also
+be a contract action without replacing that protocol.
 
 plugin-contract's docs name the broker calls `broker.read` and `broker.act`. A method name is `[a-z][a-z0-9_]*`
 (contract §4), so the dot cannot be part of it: the RPC methods are `broker_read`, `broker_act` and
@@ -29,9 +29,7 @@ plugin-contract's docs name the broker calls `broker.read` and `broker.act`. A m
 
 ### Actions
 
-| Action | Effect | Preview | Commit |
-|---|---|---|---|
-| `catalog.action` | local | `broker_act` | `broker_act_commit` |
+None.
 
 ### Bus events
 
@@ -105,16 +103,6 @@ catalogue nudge. The bus names a capability as `<name>.<segment>` with lowercase
 underscored id (`broker_act_commit`) cannot be named; `catalog.list` is the only declared, bus-legal capability, and the
 installed set it lists did not change. The target plugin's own `register` emits the `changed` for the source the commit
 changed, and that is the nudge an app follows. Pull through the target's read is the truth.
-
-## `catalog.action`
-
-The catalogue's declared action, previewed by `broker_act` and committed by `broker_act_commit`. Its input schema is the
-preview request: the target package, version and manifest hash, the consumer, the target action and its input, and the
-target account where it serves several. Every property carries a `title`, so an app can show the action and its fields
-before anyone commits.
-
-The action is declared `local`: the catalogue forwards to a plugin installed beside OpenCode and holds no provider
-connection of its own. The target's action keeps its own effect, and the target's `register` and grant enforce it.
 
 ## See also
 

@@ -1,12 +1,14 @@
 # CI
 
-Every job runs on the organisation's own runners. This repository is public, so its jobs use `boxd-public`. The release
-workflow calls the organisation's reusable release, pinned to the commit this repository reviewed. The rest of the gate
-runs locally with the same commands: `npm ci --ignore-scripts && npm run check`.
+Every job runs on the organisation's own runners. This repository is public, so its jobs use `boxd-public`. The
+workflows are thin callers of the organisation's reusable workflows in
+[`we-the-rebel-alliance/.github`](https://github.com/we-the-rebel-alliance/.github), each pinned to the commit this
+repository reviewed, except the two repository-style jobs that have no reusable equivalent. They run the same steps
+locally: `npm ci --ignore-scripts && npm run check`.
 
 ## `ci.yml`
 
-One call to `reusable-plugin-ci.yml`, two local repository-style jobs, and the one check the branch rule requires.
+One call to `reusable-plugin-ci.yml`, two local jobs and the one check the branch rule requires.
 
 | Job | What it runs |
 |---|---|
@@ -24,15 +26,15 @@ for approval before its jobs run.
 
 ## `docs.yml`
 
-A push to `master`, or a manual run, builds the site and publishes it with local `build` and `deploy` jobs:
+A push to `master`, or a manual run, calls `reusable-docs-publish.yml`:
 
-1. `build` installs the pinned requirements, runs `mkdocs build --strict`, proves the built site carries its faces and
-   names no font host, then runs the pinned `actions/configure-pages` and `actions/upload-pages-artifact`.
-2. `deploy` needs `build`, carries `pages: write` and `id-token: write`, and publishes the uploaded artefact with the
-   pinned `actions/deploy-pages`.
+1. `mkdocs build --strict` with the pinned requirements.
+2. `actions/configure-pages`, then the site is uploaded as the Pages artefact.
+3. The deploy job publishes it, with `pages: write` and `id-token: write`.
 
-The deploy job carries the push-to-master condition, so a manual run from another branch builds the site and stops.
-Publishing needs Pages turned on for the repository, which is the master's setting.
+The calling job grants those two permissions and names `boxd-public`. The deploy job inside the reusable workflow
+carries the push-to-master condition, so a manual run from another branch builds the site and stops. Publishing needs
+Pages turned on for the repository, which is the master's setting.
 
 ## `release.yml`
 

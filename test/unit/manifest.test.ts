@@ -43,41 +43,11 @@ test("every method takes no account, and only the commit is a change", () => {
   }
 })
 
-test("every write-capable method is declared as an action, with a titled input", () => {
-  const writes = Object.entries(manifest.methods)
-    .filter(([, item]) => item.class !== "read")
-    .map(([method]) => method)
-  for (const method of writes) {
-    assert.ok(
-      manifest.actions.some((action) => action.commit === method),
-      `${method} is declared as an action's commit`,
-    )
-  }
-  const action = manifest.actions.find((item) => item.commit === "broker_act_commit")
-  assert.ok(action, "broker_act_commit is the declared action's commit")
-  assert.equal(action.preview, "broker_act")
-  assert.equal(action.effect, "local")
-
-  const untitled: string[] = []
-  const visit = (schema: unknown, path: string): void => {
-    if (typeof schema !== "object" || schema === null || Array.isArray(schema)) return
-    const record = schema as Record<string, unknown>
-    const properties = record.properties
-    if (typeof properties === "object" && properties !== null && !Array.isArray(properties)) {
-      for (const [name, property] of Object.entries(properties)) {
-        if (typeof property !== "object" || property === null || Array.isArray(property)) continue
-        if (typeof (property as Record<string, unknown>).title !== "string") untitled.push(`${path}.${name}`)
-        visit(property, `${path}.${name}`)
-      }
-    }
-    if (typeof record.items === "object") visit(record.items, `${path}[]`)
-  }
-  visit(action.input, "input")
-  assert.deepEqual(untitled, [], "every property in the action's input schema has a title")
-})
-
-test("the catalogue declares no source, one action and one bus event", () => {
+test("the catalogue declares no source and no action, and one bus event", () => {
+  // `broker_act` forwards the target's own preview and `broker_act_commit` forwards its plan id and grant inside
+  // `input.request`. A section 8 action needs `plans: true`, `commits: "broker_act"` and a `{ planId }` commit input,
+  // which would replace that protocol. The issue records this as waiting on an owner and contract ruling.
   assert.deepEqual(manifest.sources, [])
-  assert.deepEqual(manifest.actions.map((action) => action.id), ["catalog.action"])
+  assert.deepEqual(manifest.actions, [])
   assert.deepEqual(Object.keys(manifest.events), ["changed"])
 })
