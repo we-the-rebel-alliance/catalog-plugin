@@ -1,0 +1,5 @@
+{
+  "note": "Every runtime file in this repository is brand-neutral, so the guard holds no exception. A Task that must keep a name adds its own group with its removeIn release; the guard fails on a group that has reached its release and on an entry the tree no longer writes.",
+  "removeIn": {},
+  "allowed": {}
+}

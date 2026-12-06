@@ -12,7 +12,7 @@ parser are bundled into it. A Git install needs no build step and no runtime dep
 ## Install the release
 
 ```sh
-opencode plugin add github:we-the-rebel-alliance/catalog-plugin#v0.0.2
+opencode plugin add github:we-the-rebel-alliance/catalog-plugin#v0.0.0
 ```
 
 The same spec in `opencode.json`:
@@ -20,7 +20,7 @@ The same spec in `opencode.json`:
 ```json
 {
   "plugins": [
-    { "package": "github:we-the-rebel-alliance/catalog-plugin#v0.0.2", "options": { "access": "all" } }
+    { "package": "github:we-the-rebel-alliance/catalog-plugin#v0.0.0", "options": { "access": "all" } }
   ]
 }
 ```

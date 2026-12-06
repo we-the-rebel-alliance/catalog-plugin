@@ -1,6 +1,6 @@
 # Contract
 
-Catalog is the one trusted door for apps that cannot read the disk. This page states its contract in full: what it is
+Catalogue is the one trusted door for apps that cannot read the disk. This page states its contract in full: what it is
 for, what it is not for, what it publishes, what it consumes and who runs it. The
 [README](https://github.com/we-the-rebel-alliance/catalog-plugin#readme) states the same in brief.
 
@@ -13,7 +13,7 @@ one.
 
 ## Not for
 
-Catalog is not a plugin runtime, a provider connector or a grant verifier. It does not load or install plugins, reach a
+Catalogue is not a plugin runtime, a provider connector or a grant verifier. It does not load or install plugins, reach a
 vendor's API or MCP server, hold a credential, verify a grant or spend a plan on the target's behalf.
 
 [OpenCode](https://github.com/sst/opencode) hosts and loads the plugins and supplies the session, RPC and tool surfaces.
@@ -41,7 +41,7 @@ A consumer pins the tag, `github:we-the-rebel-alliance/catalog-plugin#v<version>
 
 | What | Pin |
 |---|---|
-| [plugin-contract](https://github.com/we-the-rebel-alliance/plugin-contract) v0.1.1 | the tag in `package.json`, and commit `a6d5e94509995a05c24724564a5beebfc176fad0` in `package-lock.json` |
+| [plugin-contract](https://github.com/we-the-rebel-alliance/plugin-contract) v0.3.0 | the tag in `package.json`, and commit `7c0355ac659f09665e3322cc0b4867cc483afd14` in `package-lock.json` |
 | OpenCode's plugin API and SDK 2.4.1 | the version and `sha512` integrity in `package-lock.json`; the runtime host range is `>=2.4.1 <2.5.0`, tested on 2.4.1 |
 
 It reaches no vendor API and no MCP server, and it names no provider endpoint.

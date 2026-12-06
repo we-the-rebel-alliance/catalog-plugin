@@ -60,7 +60,7 @@ test("every install line in the README and the docs pins this version, and none 
 
 test("the changelog's newest section is this version, dated", () => {
   const sections = [...read("CHANGELOG.md").matchAll(/^## (\d+\.\d+\.\d+) \((\d{4}-\d{2}-\d{2})\)$/gm)]
-  assert.ok(sections.length >= 2, "the changelog has a section for each release")
+  assert.ok(sections.length >= 1, "the changelog has a section for the release")
   assert.equal(sections[0]?.[1], version, "the changelog's newest section is the version package.json names")
   assert.ok((sections[0]?.[2] ?? "") <= new Date().toISOString().slice(0, 10), "the newest section is not dated in the future")
   assert.equal(new Set(sections.map((section) => section[1])).size, sections.length, "no version has two sections")

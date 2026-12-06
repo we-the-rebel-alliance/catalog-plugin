@@ -1,6 +1,6 @@
 {
   "name": "@we-the-rebel-alliance/catalog-plugin",
-  "version": "0.0.2",
+  "version": "0.0.0",
   "private": true,
   "description": "One trusted door for apps to the installed OpenCode plugins: their status, a fenced read and a previewed action",
   "license": "MIT",
@@ -27,7 +27,7 @@
     "version": 1,
     "plugin": {
       "name": "catalog",
-      "title": "Catalog",
+      "title": "Catalogue",
       "summary": "One trusted door for apps: list the installed plugins with their status, read a plugin's source for a consumer, and preview then commit a plugin's action under the host-signed grant.",
       "vendor": {
         "id": "we-the-rebel-alliance",
@@ -170,7 +170,7 @@
     "@opencode/plugin": "2.4.1",
     "@opencode/sdk": "2.4.1",
     "@types/node": "24.19.2",
-    "@we-the-rebel-alliance/plugin-contract": "git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.1.1",
+    "@we-the-rebel-alliance/plugin-contract": "git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.3.0",
     "esbuild": "0.28.2",
     "typescript": "5.9.3",
     "yaml": "2.9.1"
@@ -186,6 +186,6 @@
     "opencode",
     "opencode-plugin",
     "plugin-contract",
-    "catalog"
+    "catalogue"
   ]
 }

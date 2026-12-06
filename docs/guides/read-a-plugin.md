@@ -1,7 +1,7 @@
 # Read a plugin
 
 `catalog.broker_read` runs one read of an installed plugin's source for a consumer, through the contract's `read`
-module. The catalog never reads the target's private files itself: it calls the target's declared method in a session
+module. The catalogue never reads the target's private files itself: it calls the target's declared method in a session
 fenced by the person's grant.
 
 ## The request
@@ -64,7 +64,7 @@ A consumer's broker transport can pass that straight through without reading a s
 - The consumer's grant must name the source, the resolved account and the installed hash, and its scope must cover the
   request.
 - The session's rules are exactly the grant's: everything is denied, then the source's method and its declared
-  operations are allowed for the granted account. The catalog adds no operation and substitutes no account.
+  operations are allowed for the granted account. The catalogue adds no operation and substitutes no account.
 - The target plugin's own `access` setting is final on top of this. One known contract issue still lets a target
   method-level `deny` be overridden by a fenced read; the fix belongs to the contract.
 

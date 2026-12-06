@@ -1,6 +1,6 @@
 # Watch the installed set
 
-The catalog has one bus event, `rpc.catalog.changed`, and it fires when the installed set changes. It carries no
+The catalogue has one bus event, `rpc.catalog.changed`, and it fires when the installed set changes. It carries no
 manifest and no content:
 
 ```json
@@ -12,7 +12,7 @@ the answer: treat the listing as the truth, because the event may arrive after a
 
 ## An automation
 
-The catalog has no events source, so it has no timer recipe of its own and no cursor an app must keep. A brokered read
+The catalogue has no events source, so it has no timer recipe of its own and no cursor an app must keep. A brokered read
 belongs to the app's own cadence: call `broker_read` with the target source's cursor exactly as you would read the
 target plugin embedded.
 

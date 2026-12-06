@@ -1,17 +1,17 @@
-# Catalog
+# Catalogue
 
 [![CI](https://github.com/we-the-rebel-alliance/catalog-plugin/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/we-the-rebel-alliance/catalog-plugin/actions/workflows/ci.yml)
 [![Docs](https://img.shields.io/badge/docs-mkdocs%20material-blue.svg?logo=materialformkdocs&logoColor=white)](https://we-the-rebel-alliance.github.io/catalog-plugin/)
 [![Release](https://img.shields.io/github/v/release/we-the-rebel-alliance/catalog-plugin?label=release&logo=github)](https://github.com/we-the-rebel-alliance/catalog-plugin/releases/latest)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-yellow.svg)](LICENSE)
 
-Catalog is one trusted door for apps that cannot read the disk. It is an OpenCode plugin on
+Catalogue is one trusted door for apps that cannot read the disk. It is an OpenCode plugin on
 [plugin-contract](https://github.com/we-the-rebel-alliance/plugin-contract) v0 that lists the plugins installed beside
 OpenCode with their validated manifests and status, reads one plugin's source for a named consumer, and previews and
 commits one plugin's action under the host-signed grant. An app trusts one pinned RPC id instead of every plugin's
 manifest.
 
-Catalog signs in to nothing, names no provider and makes no network call. Every target call runs in a session fenced by
+Catalogue signs in to nothing, names no provider and makes no network call. Every target call runs in a session fenced by
 the person's grant, and the target plugin's own `access` setting stays final.
 
 ## What it does
@@ -33,8 +33,8 @@ the person's grant, and the target plugin's own `access` setting stays final.
   `@we-the-rebel-alliance/catalog-plugin`, the plugin-kit conformance report `conformance.json` and `SHA256SUMS`. The
   tag installs the committed `dist/index.js`, whose manifest is at `capabilities.version` 1 on plugin-contract v0.
   Nothing is published to npm.
-- **Consumes:** plugin-contract at `v0.1.1`, pinned in `package.json` by tag and in `package-lock.json` by commit
-  `a6d5e94509995a05c24724564a5beebfc176fad0`, and OpenCode's plugin API and SDK 2.4.1, pinned by version and `sha512`
+- **Consumes:** plugin-contract at `v0.3.0`, pinned in `package.json` by tag and in `package-lock.json` by commit
+  `7c0355ac659f09665e3322cc0b4867cc483afd14`, and OpenCode's plugin API and SDK 2.4.1, pinned by version and `sha512`
   integrity. It reaches no vendor API and no MCP server.
 - **Run by:** the OpenCode hosts that install it, a person's OpenCode and the host an app builds; not `deploy`.
 
@@ -42,19 +42,19 @@ the person's grant, and the target plugin's own `access` setting stays final.
 
 - **One door, not every manifest.** An app asks for a plugin by its package, version and manifest hash, all read from
   `catalog.list`.
-- **The person's grant is the fence.** Catalog looks the consumer's grant up itself; a request can never supply or widen
+- **The person's grant is the fence.** Catalogue looks the consumer's grant up itself; a request can never supply or widen
   one.
 - **The target's rules stay final.** The target plugin's own `access` setting and its method rules apply on top of the
-  catalog's, with one known contract limit on a read whose method-level rule is `deny`.
+  catalogue's, with one known contract limit on a read whose method-level rule is `deny`.
 - **Preview, then commit.** A preview writes nothing, and the commit carries the grant signed for exactly that plan.
-- **No accounts, no credentials, no network.** The catalog signs in to nothing and names no URL.
+- **No accounts, no credentials, no network.** The catalogue signs in to nothing and names no URL.
 - **Nothing kept beyond a call.** No grant, plan or session survives the call that used it.
 
 ## 30-second start
 
 ```sh
 # Install the published tag, then start OpenCode and ask the session: "List the installed plugins with catalog."
-opencode plugin add github:we-the-rebel-alliance/catalog-plugin#v0.0.2
+opencode plugin add github:we-the-rebel-alliance/catalog-plugin#v0.0.0
 opencode
 ```
 

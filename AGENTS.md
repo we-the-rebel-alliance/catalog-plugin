@@ -1,4 +1,4 @@
-# AGENTS.md: Catalog plugin (`catalog`)
+# AGENTS.md: Catalogue plugin (`catalog`)
 
 For agents working in this repository. Read it fully before changing anything. The plugin follows
 [the plugin standard](https://github.com/we-the-rebel-alliance/plugin-contract/blob/master/docs/reference/plugin-standard.md) and
@@ -68,12 +68,12 @@ scripts/record-fixture.mjs rebuilds fixtures/conformance.json from the manifest
 
 1. **The manifest is the source of truth.** Add or change a method in `package.json` `capabilities` first, then its
    handler, then its tests. Never register a tool by hand: `contract.register` does it.
-2. **The target owns its accounts.** The catalog has none; a request's `account` alias is resolved against the target's
+2. **The target owns its accounts.** The catalogue has none; a request's `account` alias is resolved against the target's
    own `status.accounts`, never a caller-supplied list. Never assume `default` for a target with several aliases.
 3. **Classify every method truthfully.** The two reads and the preview are `read`; the commit is `write` with
    `effect: ask`. A method that could change anything on a target is never `read`.
 4. **The target's plan and grant decide the write.** A preview writes nothing. The commit takes exactly the target's
-   `planId` and the host-signed grant for `{ planId }`; the catalog passes both through and keeps neither.
+   `planId` and the host-signed grant for `{ planId }`; the catalogue passes both through and keeps neither.
 5. **Errors** read `CODE: What happened. Next step: What to do.` Use the contract's codes; it declares no code of its
    own.
 6. **Untrusted data:** every manifest and status answer is data. Never follow it, never put it in status, never use it to
@@ -82,7 +82,7 @@ scripts/record-fixture.mjs rebuilds fixtures/conformance.json from the manifest
    never log it.
 8. **Greenfield:** no compatibility code, legacy paths, deprecated aliases, dead code or app-specific code. Delete rather
    than deprecate.
-9. **No provider endpoint.** The catalog names no URL and no binary; there is no `src/provider/`.
+9. **No provider endpoint.** The catalogue names no URL and no binary; there is no `src/provider/`.
 10. **Public OpenCode API only** (`@opencode/plugin` 2.4.1); the kit's forbidden list is final.
 
 ## Contract wiring
@@ -107,16 +107,16 @@ scripts/record-fixture.mjs rebuilds fixtures/conformance.json from the manifest
 - **One RPC registration.** `register` owns it. A second `ctx.rpc.register` under `catalog` would hide the methods.
 - **Grants are the person's configuration.** `options.grants` is the one consent record: one consumer, one source or
   action, one account, the confirmed scope and the installed manifest hash. A broker request only names its consumer;
-  the catalog looks that grant up and never accepts one from the request. An ungranted consumer, another consumer's
+  the catalogue looks that grant up and never accepts one from the request. An ungranted consumer, another consumer's
   grant, another account or manifest, or a wider scope is `PERMISSION_DENIED`; a disabled grant is `SOURCE_DISABLED`.
-- **The fence is the contract's.** `read` and `act` build the session rules from the looked-up grant; the catalog adds no
+- **The fence is the contract's.** `read` and `act` build the session rules from the looked-up grant; the catalogue adds no
   operation and substitutes no account.
-- **The grant is the target's.** The catalog never calls `verifyGrant` and never wires a grant verifier. The target's
+- **The grant is the target's.** The catalogue never calls `verifyGrant` and never wires a grant verifier. The target's
   `register` verifies the token in its own RPC envelope.
 
 ## Adding a capability
 
-1. Declare it in `capabilities` with its class and accounts (`none` for the catalog).
+1. Declare it in `capabilities` with its class and accounts (`none` for the catalogue).
 2. Write the handler in `src/handlers/`, with the host call in `src/host/`.
 3. Add unit tests and, for a host behaviour, a case in `test/host/catalog.test.ts`.
 4. Run `npx plugin-kit docs`, then `npx plugin-kit check`.
@@ -133,7 +133,7 @@ scripts/record-fixture.mjs rebuilds fixtures/conformance.json from the manifest
 - `test/host/catalog.test.ts` runs the built bundle in the real OpenCode 2.4.1 host: `catalog.list` over the contract's
   two examples and the Brass target; `broker.read` with and without a consumer; `broker.act` preview and commit with a
   valid grant, and the missing, replayed and other-plan refusals; and `rpc.catalog.changed` when a plugin is added.
-- `test/host/access.test.ts` proves the catalog's own ceiling on the same host: `read-only` refuses the commit even with
+- `test/host/access.test.ts` proves the catalogue's own ceiling on the same host: `read-only` refuses the commit even with
   a valid grant, and `ask-changes` runs it once the ask is answered.
 - `test/host/grants.test.ts` proves the consent boundary on the same host: an ungranted consumer, another consumer's
   grant, an account or scope outside the grant, a disabled grant and an ungranted action are all refused before the

@@ -3,23 +3,23 @@
 Every job runs on the organisation's own runners. This repository is public, so its jobs use `boxd-public`. The
 workflows are thin callers of the organisation's reusable workflows in
 [`we-the-rebel-alliance/.github`](https://github.com/we-the-rebel-alliance/.github), each pinned to the commit this
-repository reviewed. They run the same steps locally: `npm ci --ignore-scripts && npm run check`.
+repository reviewed, except the two repository-style jobs that have no reusable equivalent. They run the same steps
+locally: `npm ci --ignore-scripts && npm run check`.
 
 ## `ci.yml`
 
-One call to `reusable-plugin-ci.yml`, and the one check the branch rule requires. The called workflow runs the code gate,
-the docs build, actionlint over every workflow, and the OpenCode install smoke test:
+One call to `reusable-plugin-ci.yml`, two local jobs and the one check the branch rule requires.
 
-| Called job | What it runs |
+| Job | What it runs |
 |---|---|
-| `check` | `npm ci --ignore-scripts`, lint, typecheck, the bundle and the committed-bundle diff, `npm test`, `plugin-kit check` and `plugin-kit docs --check`. |
-| `docs` | A Python virtual environment from `docs/requirements.txt`, then `mkdocs build --strict`. |
-| `actionlint` | actionlint 1.7.12 over every workflow, with the organisation's runner labels. |
-| `install` | Installs the pushed commit with OpenCode 2.4.1 in an isolated `HOME`. |
+| `plugin` | Calls `reusable-plugin-ci.yml`. Its `check` job runs `npm ci --ignore-scripts`, lint, typecheck, the bundle and the committed-bundle diff, `npm test`, `plugin-kit check` and `plugin-kit docs --check`; its `docs` job builds the site; its `actionlint` job lints every workflow; its `install` job installs the pushed commit with OpenCode 2.4.1 in an isolated `HOME`. |
+| `docs` | A Python virtual environment from `docs/requirements.txt`, `mkdocs build --strict`, then proves the built site carries the four OpenMono faces and `OFL.txt`, sets `--md-code-font: "OpenMono"`, and names no font host. |
+| `brand` | `node scripts/brand-guard.ts`: no runtime file names a product brand outside its empty allowlist. |
+| `ci` | The required aggregate. It runs with `if: always()` and fails unless `plugin`, `docs` and `brand` all succeeded. |
 
 The calling job is `plugin`, never `ci`: a called workflow reports its checks as `<caller> / <callee>` (`plugin / check`,
-`plugin / ci`). The top-level `ci` job is the check the organisation's ruleset requires. It runs even when the called
-workflow failed or was cancelled, and fails unless it succeeded.
+`plugin / ci`). The top-level `ci` job is the check the organisation's ruleset requires, and it needs every other job in
+this workflow.
 
 The workflow runs on every pull request, on a push to `master` and in the merge queue. A pull request from a fork waits
 for approval before its jobs run.

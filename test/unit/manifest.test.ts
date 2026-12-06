@@ -43,7 +43,10 @@ test("every method takes no account, and only the commit is a change", () => {
   }
 })
 
-test("the catalog declares no source and no action: the action an app offers is the target plugin's", () => {
+test("the catalogue declares no source and no action, and one bus event", () => {
+  // `broker_act` forwards the target's own preview and `broker_act_commit` forwards its plan id and grant inside
+  // `input.request`. A section 8 action needs `plans: true`, `commits: "broker_act"` and a `{ planId }` commit input,
+  // which would replace that protocol. The issue records this as waiting on an owner and contract ruling.
   assert.deepEqual(manifest.sources, [])
   assert.deepEqual(manifest.actions, [])
   assert.deepEqual(Object.keys(manifest.events), ["changed"])

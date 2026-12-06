@@ -1,10 +1,10 @@
 # Automations
 
-The catalog has no events source, so it has no timer recipe of its own and no cursor an app must keep. A brokered read
+The catalogue has no events source, so it has no timer recipe of its own and no cursor an app must keep. A brokered read
 belongs to the app's own cadence: it calls `broker_read` with the target source's cursor, exactly as it would read the
 target plugin embedded.
 
-The one nudge the catalog sends is `rpc.catalog.changed`, emitted when the installed set changes:
+The one nudge the catalogue sends is `rpc.catalog.changed`, emitted when the installed set changes:
 
 ```json
 { "capability": "catalog.list", "account": "default", "reason": "installed" }
