@@ -2,7 +2,7 @@
 
 ## 0.0.0 (2026-12-06)
 
-The first release: one trusted door for apps on plugin-contract v0.4.0, with a fenced broker, self-hosted typefaces
+The first release: one trusted door for apps on plugin-contract v0.4.1, with a fenced broker, self-hosted typefaces
 and a release checked by its sums.
 
 - `catalog.list`: the installed plugins' validated manifests, their `sha256` hashes and each plugin's own status.
@@ -16,6 +16,6 @@ and a release checked by its sums.
 - The docs site carries OpenMono 1.001 for code and Inter 4.1 for text, both self-hosted in `docs/fonts/` and pinned by
   SHA-256.
 - The release workflow calls the organisation's reusable plugin release, and `SHA256SUMS` names its files by bare name.
-- The contract pin moves to `plugin-contract` v0.4.0, with the action metadata and the release checks, and the plugin
+- The contract pin moves to `plugin-contract` v0.4.1, with the action metadata and the release checks, and the plugin
   declares no action, so its manifest is unchanged. `package.json`, the lockfile and the contract pages name the tag and
-  commit `842ab9885458dc39c6264066802e19542062bbd2`.
+  commit `ae5b758c92cc6652d8738ce130b766026cfbbabd`.
