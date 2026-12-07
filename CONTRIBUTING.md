@@ -36,7 +36,7 @@ and start the embedded `@opencode/sdk` 2.4.1 host. They need no network and no a
 ## The contract pin
 
 `package.json` pins the contract to its release tag,
-`git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.3.0`, and moves the pin with the contract's
+`git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.4.0`, and moves the pin with the contract's
 release. Never copy a contract module into this repository.
 
 The committed `package-lock.json` records the contract's repository over `git+https`, so a fresh `npm ci` needs no SSH
