@@ -54,7 +54,7 @@ the person's grant, and the target plugin's own `access` setting stays final.
 
 ```sh
 # Install the published tag, then start OpenCode and ask the session: "List the installed plugins with catalog."
-opencode plugin add github:we-the-rebel-alliance/catalog-plugin#v0.0.0
+opencode plugin add github:we-the-rebel-alliance/catalog-plugin#v0.0.3
 opencode
 ```
 

@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.0.3 (2026-12-07)
+
+The first release above the `v0.0.0` wave, cut from the merged wave work.
+
+- The package resets to `0.0.3`, so the release tag sits above the `v0.0.2` line while the wave work, which landed
+  on `0.0.0`, publishes for the first time.
+- `catalog.list`: the installed plugins' validated manifests, their `sha256` hashes and each plugin's own status.
+- `broker_read`: a consumer's read of a named plugin's source, through the contract's `read` module and a session fenced
+  by exactly the grant's rules. The request is keyed on `consumer`.
+- `broker_act` and `broker_act_commit`: the preview and the commit of a named plugin's action, through the contract's
+  `act` module. The commit carries the target plugin's plan id and the host-signed grant for `{ planId }`; the target's
+  `register` verifies it and the catalogue never does.
+- `rpc.catalog.changed`: one nudge when the installed set changes.
+- No accounts, no source, no action and no provider of its own; the catalogue signs in to nothing and makes no network
+  call.
+- The docs site carries OpenMono 1.001 for code and Inter 4.1 for text, both self-hosted in `docs/fonts/` and pinned by
+  SHA-256. The theme's font loader is off, so no page asks a font host.
+- The release workflow calls the organisation's reusable plugin release, and `SHA256SUMS` names its files by bare name.
+- The contract pin moves to `plugin-contract` v0.4.1, with the action metadata and the release checks, and the plugin
+  declares no action, so its manifest is unchanged. `package.json`, the lockfile and the contract pages name the tag and
+  commit `ae5b758c92cc6652d8738ce130b766026cfbbabd`.
+
 ## 0.0.0 (2026-12-06)
 
 The first release: one trusted door for apps on plugin-contract v0.4.1, with a fenced broker, self-hosted typefaces
