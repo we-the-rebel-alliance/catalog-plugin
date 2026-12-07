@@ -192,7 +192,9 @@ test("a push to master publishes the site through the reusable workflow", () => 
     "the call is pinned to the reviewed commit",
   )
   assert.deepEqual(pages.with, { runner: "boxd-public" })
-  assert.deepEqual(pages.permissions, { pages: "write", "id-token": "write" })
+  // A job-level permissions block sets every scope it does not name to none, so the called workflow needs contents:
+  // read named here or its token carries contents: none and the run fails at startup.
+  assert.deepEqual(pages.permissions, { contents: "read", pages: "write", "id-token": "write" })
   const trigger = workflow.on as { readonly push?: { readonly branches?: readonly string[] }; readonly workflow_dispatch?: unknown } | undefined
   assert.deepEqual(trigger?.push?.branches, ["master"])
   assert.ok(trigger?.workflow_dispatch !== undefined, "the site can be published by hand")
