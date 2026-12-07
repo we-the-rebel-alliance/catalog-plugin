@@ -7370,14 +7370,14 @@ var require_dist = __commonJS({
 // src/index.ts
 import { Plugin } from "@opencode/plugin";
 
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-JIGSGUXG.js
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-DL5S7ICK.js
 var __defProp2 = Object.defineProperty;
 var __export = (target, all) => {
   for (var name in all)
     __defProp2(target, name, { get: all[name], enumerable: true });
 };
 
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-6AMC5SO3.js
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-JDJYIB3A.js
 var schemas_exports2 = {};
 __export(schemas_exports2, {
   ZodAny: () => ZodAny,
@@ -16756,7 +16756,7 @@ function fromJSONSchema(schema, params) {
   return convertSchema(normalized, ctx);
 }
 
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-62TWRN4B.js
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-ZLROGXFB.js
 function pathText(path) {
   if (path.length === 0) return "the value";
   return path.map((part, index) => typeof part === "number" ? `[${part}]` : index === 0 ? String(part) : `.${String(part)}`).join("");
@@ -16786,7 +16786,7 @@ function validator(name, schema) {
   };
 }
 
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-YHVRME6O.js
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-2NZIV6XM.js
 var PRIVATE_KEY_BLOCK = /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----|$)/g;
 var SHAPED = Object.freeze([
   // At a word start, with a key-like tail: 20 or more key characters, letters and digits.
@@ -16903,7 +16903,7 @@ function secretKinds(text7) {
   return [...new Set(secretFindings(text7).map((finding) => finding.kind))];
 }
 
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-HZVH6PKQ.js
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-NUAOVA2P.js
 import { randomUUID } from "node:crypto";
 import { closeSync, existsSync, fchmodSync, fstatSync, fsyncSync, ftruncateSync, mkdirSync, openSync, readFileSync, readSync, writeSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -17341,48 +17341,11 @@ function createEventLog(options) {
   };
 }
 
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-LGF7MWG5.js
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-6SGGT6ZK.js
 import { hostname as hostname3, userInfo } from "node:os";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
-var TOQAN_BRAND = Object.freeze({
-  name: "toqan",
-  markLight: `<svg width="677" height="167" viewBox="0 0 677 167" fill="none" xmlns="http://www.w3.org/2000/svg">
-<g>
-<g>
-<g>
-<path d="M0 71.2373L24.4406 24.3855C46.8143 8.03559 69.9957 3.10318 100.57 0L143.686 50.3413L127.389 103.084C105.446 121.638 88.0581 126.883 57.4088 136.608C29.6789 113.217 16.416 99.1845 0 71.2373Z" fill="#FF4D4D"/>
-<path d="M116.516 73.128C101.029 91.0842 84.5566 101.809 62.7337 104.537C46.5882 95.3604 30.8943 62.8018 30.8943 62.8018C42.1187 39.5911 58.3983 33.0644 85.1073 24.5084C85.1073 24.5084 121.249 64.9531 116.516 73.128Z" fill="#C20000"/>
-</g>
-<g>
-<path d="M226.257 130.923C211.457 130.923 200.857 122.523 200.857 104.123V34.1231H181.657V26.9231C199.057 25.5231 205.257 21.9231 207.057 0.723145H215.257V25.1231L242.657 23.9231L243.257 34.1231H215.257V104.723C215.257 116.523 221.657 120.923 229.657 120.923C233.857 120.923 237.857 120.323 241.457 117.723L242.257 125.123C239.257 127.923 233.657 130.923 226.257 130.923Z" fill="#211D1D"/>
-<path d="M297.423 130.923C268.423 130.923 247.423 108.123 247.423 76.9231C247.423 45.9231 268.423 23.1231 297.423 23.1231C326.623 23.1231 347.623 45.9231 347.623 76.9231C347.623 108.123 326.623 130.923 297.423 130.923ZM297.423 121.923C317.423 121.923 332.223 103.123 332.223 76.9231C332.223 50.5231 317.423 31.9231 297.423 31.9231C277.623 31.9231 262.823 50.7231 262.823 76.9231C262.823 103.323 277.623 121.923 297.423 121.923Z" fill="#211D1D"/>
-<path d="M441.909 166.323V107.723C435.709 122.523 421.509 130.923 406.909 130.923C379.509 130.923 360.509 108.523 360.509 76.9231C360.509 45.7232 381.709 23.1231 409.909 23.1231C423.109 23.1231 436.109 28.7231 443.109 37.7231L449.109 24.1231H456.309V155.323L463.309 164.723V166.323H441.909ZM409.509 120.123C426.109 120.123 439.709 107.523 441.909 87.9231V57.1231C439.109 41.9231 426.509 31.9231 410.909 31.9231C390.109 31.9231 376.109 51.1231 376.109 76.7232C376.109 101.723 389.109 120.123 409.509 120.123Z" fill="#211D1D"/>
-<path d="M507.743 130.923C488.343 130.923 475.343 119.923 475.343 103.123C475.343 85.7231 488.143 75.7232 510.743 71.1232L543.143 64.9231V57.5231C543.143 40.5231 532.943 31.7231 518.743 31.7231C503.943 31.7231 492.543 41.1231 492.143 58.3231L477.743 54.3231C479.943 36.7231 495.343 23.1231 518.943 23.1231C542.343 23.1231 557.343 36.1231 557.343 58.9231V118.123L564.343 127.323V128.923H543.143V107.723C536.343 122.323 524.143 130.923 507.743 130.923ZM543.143 92.7232V73.1231L515.143 78.7231C499.143 82.3231 490.543 89.7232 490.543 102.123C490.543 113.323 498.543 120.523 511.343 120.523C528.543 120.523 539.543 107.923 543.143 92.7232Z" fill="#211D1D"/>
-<path d="M578.715 128.923V127.323L585.715 118.323V39.1231L578.715 29.3231V27.7231L599.915 24.1231V46.3231C606.115 32.1231 618.715 23.1231 634.115 23.1231C654.515 23.1231 669.115 35.7231 669.115 58.3231V118.323L676.115 127.323V128.923H647.715V127.323L654.715 118.323V60.1231C654.715 42.7231 645.115 34.3231 631.115 34.3231C616.315 34.3231 603.515 45.9231 599.915 64.1231V118.323L606.915 127.323V128.923H578.715Z" fill="#211D1D"/>
-</g>
-</g>
-</g>
-</svg>`,
-  markDark: `<svg width="677" height="167" viewBox="0 0 677 167" fill="none" xmlns="http://www.w3.org/2000/svg">
-<g>
-<g>
-<g>
-<path d="M0 71.2373L24.4406 24.3855C46.8143 8.03559 69.9957 3.10318 100.57 0L143.686 50.3413L127.389 103.084C105.446 121.638 88.0581 126.883 57.4088 136.608C29.6789 113.217 16.416 99.1845 0 71.2373Z" fill="#FF4D4D"/>
-<path d="M116.516 73.128C101.029 91.0842 84.5566 101.809 62.7337 104.537C46.5882 95.3604 30.8943 62.8018 30.8943 62.8018C42.1187 39.5911 58.3983 33.0644 85.1073 24.5084C85.1073 24.5084 121.249 64.9531 116.516 73.128Z" fill="#C20000"/>
-</g>
-<g>
-<path d="M226.257 130.923C211.457 130.923 200.857 122.523 200.857 104.123V34.1231H181.657V26.9231C199.057 25.5231 205.257 21.9231 207.057 0.723145H215.257V25.1231L242.657 23.9231L243.257 34.1231H215.257V104.723C215.257 116.523 221.657 120.923 229.657 120.923C233.857 120.923 237.857 120.323 241.457 117.723L242.257 125.123C239.257 127.923 233.657 130.923 226.257 130.923Z" fill="#F4F1EC"/>
-<path d="M297.423 130.923C268.423 130.923 247.423 108.123 247.423 76.9231C247.423 45.9231 268.423 23.1231 297.423 23.1231C326.623 23.1231 347.623 45.9231 347.623 76.9231C347.623 108.123 326.623 130.923 297.423 130.923ZM297.423 121.923C317.423 121.923 332.223 103.123 332.223 76.9231C332.223 50.5231 317.423 31.9231 297.423 31.9231C277.623 31.9231 262.823 50.7231 262.823 76.9231C262.823 103.323 277.623 121.923 297.423 121.923Z" fill="#F4F1EC"/>
-<path d="M441.909 166.323V107.723C435.709 122.523 421.509 130.923 406.909 130.923C379.509 130.923 360.509 108.523 360.509 76.9231C360.509 45.7232 381.709 23.1231 409.909 23.1231C423.109 23.1231 436.109 28.7231 443.109 37.7231L449.109 24.1231H456.309V155.323L463.309 164.723V166.323H441.909ZM409.509 120.123C426.109 120.123 439.709 107.523 441.909 87.9231V57.1231C439.109 41.9231 426.509 31.9231 410.909 31.9231C390.109 31.9231 376.109 51.1231 376.109 76.7232C376.109 101.723 389.109 120.123 409.509 120.123Z" fill="#F4F1EC"/>
-<path d="M507.743 130.923C488.343 130.923 475.343 119.923 475.343 103.123C475.343 85.7231 488.143 75.7232 510.743 71.1232L543.143 64.9231V57.5231C543.143 40.5231 532.943 31.7231 518.743 31.7231C503.943 31.7231 492.543 41.1231 492.143 58.3231L477.743 54.3231C479.943 36.7231 495.343 23.1231 518.943 23.1231C542.343 23.1231 557.343 36.1231 557.343 58.9231V118.123L564.343 127.323V128.923H543.143V107.723C536.343 122.323 524.143 130.923 507.743 130.923ZM543.143 92.7232V73.1231L515.143 78.7231C499.143 82.3231 490.543 89.7232 490.543 102.123C490.543 113.323 498.543 120.523 511.343 120.523C528.543 120.523 539.543 107.923 543.143 92.7232Z" fill="#F4F1EC"/>
-<path d="M578.715 128.923V127.323L585.715 118.323V39.1231L578.715 29.3231V27.7231L599.915 24.1231V46.3231C606.115 32.1231 618.715 23.1231 634.115 23.1231C654.515 23.1231 669.115 35.7231 669.115 58.3231V118.323L676.115 127.323V128.923H647.715V127.323L654.715 118.323V60.1231C654.715 42.7231 645.115 34.3231 631.115 34.3231C616.315 34.3231 603.515 45.9231 599.915 64.1231V118.323L606.915 127.323V128.923H578.715Z" fill="#F4F1EC"/>
-</g>
-</g>
-</g>
-</svg>`
-});
 var DEFAULT_ALIAS = "default";
 var ALIAS_PATTERN = /^[a-z][a-z0-9]{0,31}$/;
 function isAlias(value) {
@@ -17604,7 +17567,7 @@ function pseudonym(kind, value) {
   return `${kind}_${createHash("sha256").update(`${kind}\0${text7}`).digest("hex").slice(0, 32)}`;
 }
 
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-PHHBRB4E.js
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-XVN4GSDU.js
 var BUS_EVENTS = ["changed", "status", "account"];
 var BUS_STATES = ["ready", "needs_sign_in", "error"];
 var REASON_MAX2 = 160;
@@ -17681,7 +17644,7 @@ function checkBusData(name, event, value) {
   return checked2.ok ? { ok: true, value: checked2.value } : checked2;
 }
 
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-7QBLD5ZR.js
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-GI324UNY.js
 import { createHash as createHash2 } from "node:crypto";
 var GRANT_TYP = "plugin-contract-act+jwt";
 var GRANT_ALG = "Ed25519";
@@ -17872,7 +17835,7 @@ function canonicalScope(scope2) {
   return out;
 }
 
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-FBX2F2OK.js
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-47PWTUDC.js
 import { createPrivateKey, createPublicKey, sign } from "node:crypto";
 import { TextDecoder } from "node:util";
 import { verify as verifySignature } from "node:crypto";
@@ -18295,7 +18258,7 @@ async function verifyGrant(request) {
   return { ok: true, kid, claims: verified };
 }
 
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-SQ2NN2WP.js
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-6D6GHXBF.js
 var plain2 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 function shortfallOf(value) {
   if (!plain2(value)) return void 0;
@@ -18307,7 +18270,7 @@ function shortfallOf(value) {
   return { what: redactReason(what), fix, ...signIn === void 0 ? {} : { signIn } };
 }
 
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-FNGZLAFR.js
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-3JYN2K7M.js
 var MAX_CURSOR_LENGTH = 1024;
 var plainObject = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 function canonicalScope2(scope2) {
@@ -18323,7 +18286,7 @@ function canonicalScope2(scope2) {
   return out;
 }
 
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-DP3PTNRD.js
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-FS3ENH24.js
 import { createHash as createHash3 } from "node:crypto";
 var MANIFEST_VERSION = 1;
 var OPENCODE_RANGE = ">=2.4.1 <2.5.0";
@@ -18492,6 +18455,219 @@ function ownerShapeProblems(owner, what) {
 var REFUSAL_REASONS = ["instruction", "secret", "owner"];
 var REMOVAL_REASONS = ["deleted", "withheld", "expired"];
 var GAP_REASONS = ["expired", "window-truncated"];
+var EVENT_SCHEMA = {
+  type: "object",
+  properties: {
+    source: { type: "string", minLength: 1, maxLength: EVENT_LIMITS.source, pattern: "^[a-z][a-z0-9-]*$" },
+    account: { type: "string", minLength: 1, maxLength: EVENT_LIMITS.account },
+    external_id: { type: "string", minLength: 1, maxLength: EVENT_LIMITS.externalId },
+    kind: {
+      type: "string",
+      pattern: `^(?:${EVENT_KINDS.join("|")}|x-[a-z][a-z0-9-]{0,${EXTENSION_SEGMENT_MAX - 1}}/[a-z][a-z0-9-]{0,${EXTENSION_SEGMENT_MAX - 1}})$`
+    },
+    occurred_at: { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{3})?Z$" },
+    thread: { type: ["string", "null"], maxLength: EVENT_LIMITS.thread },
+    actors: {
+      type: "array",
+      maxItems: EVENT_LIMITS.actors,
+      items: {
+        type: "object",
+        properties: {
+          role: { type: "string", minLength: 1, maxLength: EVENT_LIMITS.actorRole, pattern: "^[a-z][a-z0-9_-]*$" },
+          id: { type: "string", minLength: 1, maxLength: EVENT_LIMITS.actorId, pattern: "^[a-z][a-z0-9+.-]*:\\S+$" },
+          name: { type: "string", minLength: 1, maxLength: EVENT_LIMITS.actorName },
+          kind: { type: "string", enum: [...ACTOR_KINDS] },
+          identities: {
+            type: "array",
+            maxItems: EVENT_LIMITS.identities,
+            items: {
+              type: "object",
+              properties: {
+                id: { type: "string", minLength: 1, maxLength: EVENT_LIMITS.actorId, pattern: "^[a-z][a-z0-9+.-]*:\\S+$" },
+                strength: { type: "string", enum: [...IDENTITY_STRENGTHS] },
+                basis: { type: "string", minLength: 1, maxLength: EVENT_LIMITS.identityBasis }
+              },
+              required: ["id", "strength", "basis"],
+              additionalProperties: true
+            }
+          },
+          self: { type: "boolean" }
+        },
+        required: ["role", "id"],
+        additionalProperties: true
+      }
+    },
+    title: { type: "string", maxLength: EVENT_LIMITS.title },
+    text: { type: "string", maxLength: EVENT_LIMITS.text },
+    url: { type: ["string", "null"], maxLength: EVENT_LIMITS.url, pattern: "^https:\\/\\/\\S+$" },
+    labels: { type: "array", maxItems: EVENT_LIMITS.labels, uniqueItems: true, items: { type: "string", minLength: 1, maxLength: EVENT_LIMITS.label, pattern: "^\\S+$" } },
+    hash: { type: "string", pattern: "^sha256:[0-9a-f]{64}$" },
+    reply_to: { type: "string", minLength: 1, maxLength: EVENT_LIMITS.replyTo },
+    audience: { type: "string", enum: [...AUDIENCES] },
+    domains: {
+      type: "array",
+      maxItems: EVENT_LIMITS.domains,
+      items: { type: "string", minLength: 1, maxLength: EVENT_LIMITS.domain, pattern: "^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$" }
+    },
+    sections: {
+      type: "array",
+      maxItems: EVENT_LIMITS.sections,
+      items: {
+        type: "object",
+        properties: {
+          heading: { type: "string", minLength: 1, maxLength: EVENT_LIMITS.sectionHeading },
+          text: { type: "string", maxLength: EVENT_LIMITS.text }
+        },
+        required: ["heading", "text"],
+        additionalProperties: true
+      }
+    },
+    parts: {
+      type: "array",
+      maxItems: EVENT_LIMITS.parts,
+      items: {
+        type: "object",
+        properties: {
+          id: { type: "string", minLength: 1, maxLength: EVENT_LIMITS.partId },
+          text: { type: "string", maxLength: EVENT_LIMITS.text },
+          actor: { type: "string", minLength: 1, maxLength: EVENT_LIMITS.actorId }
+        },
+        required: ["id", "text"],
+        additionalProperties: true
+      }
+    },
+    facts: {
+      type: "array",
+      maxItems: EVENT_LIMITS.facts,
+      items: {
+        type: "object",
+        properties: { type: { type: "string", enum: [...FACT_TYPES] } },
+        required: ["type"],
+        additionalProperties: true
+      }
+    },
+    thumbnail: { type: "string", minLength: 1, maxLength: THUMBNAIL_URL_MAX, pattern: "^https:\\/\\/\\S+$" }
+  },
+  required: ["source", "account", "external_id", "kind", "occurred_at", "thread", "actors", "title", "text", "url", "labels", "hash"],
+  additionalProperties: true
+};
+var REMOVAL_SCHEMA = {
+  type: "object",
+  properties: {
+    external_id: { type: "string", minLength: 1, maxLength: EVENT_LIMITS.externalId },
+    at: { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{3})?Z$" },
+    reason: { type: "string", enum: [...REMOVAL_REASONS] }
+  },
+  required: ["external_id", "at", "reason"],
+  additionalProperties: true
+};
+var pageOwnerSchema = {
+  type: "object",
+  properties: {
+    id: { type: "string", minLength: 1, maxLength: EVENT_LIMITS.ownerId, pattern: "^[a-z][a-z0-9+.-]*:\\S+$" },
+    label: { type: "string", minLength: 1, maxLength: EVENT_LIMITS.ownerLabel },
+    verified: { const: false },
+    orgs: {
+      type: "array",
+      maxItems: OWNER_ORGS_LIMIT,
+      items: {
+        type: "object",
+        properties: {
+          id: { type: "string", minLength: 1, maxLength: EVENT_LIMITS.ownerId, pattern: "^[a-z][a-z0-9+.-]*:\\S+$" },
+          label: { type: "string", minLength: 1, maxLength: EVENT_LIMITS.ownerLabel }
+        },
+        required: ["id", "label"],
+        additionalProperties: true
+      }
+    }
+  },
+  required: ["id", "label"],
+  additionalProperties: true
+};
+var scopeValueSchema = { type: "string", minLength: 1, maxLength: EVENT_LIMITS.scopeValue };
+var PAGE_SCHEMA = {
+  type: "object",
+  properties: {
+    source: { type: "string", minLength: 1, maxLength: EVENT_LIMITS.source, pattern: "^[a-z][a-z0-9-]*$" },
+    account: { type: "string", minLength: 1, maxLength: EVENT_LIMITS.account },
+    owner: pageOwnerSchema,
+    events: { type: "array", items: EVENT_SCHEMA },
+    cursor: { type: "string", minLength: 1, maxLength: EVENT_LIMITS.cursor },
+    more: { type: "boolean" },
+    trust: { const: TRUST },
+    scope: {
+      type: "object",
+      maxProperties: EVENT_LIMITS.scopeKeys,
+      propertyNames: { pattern: "^[a-z][A-Za-z0-9_-]*$", maxLength: EVENT_LIMITS.scopeKey },
+      additionalProperties: {
+        anyOf: [scopeValueSchema, { type: "array", maxItems: EVENT_LIMITS.scopeValues, uniqueItems: true, items: scopeValueSchema }]
+      }
+    },
+    refused: {
+      type: "array",
+      maxItems: EVENT_LIMITS.refused,
+      items: {
+        type: "object",
+        properties: {
+          external_id: { type: "string", minLength: 1, maxLength: EVENT_LIMITS.externalId },
+          reason: { type: "string", enum: [...REFUSAL_REASONS] },
+          detail: { type: "string", minLength: 1, maxLength: EVENT_LIMITS.detail }
+        },
+        required: ["external_id", "reason"],
+        additionalProperties: true
+      }
+    },
+    failed: {
+      type: "array",
+      maxItems: EVENT_LIMITS.failed,
+      items: {
+        type: "object",
+        properties: {
+          external_id: { type: "string", minLength: 1, maxLength: EVENT_LIMITS.externalId },
+          code: { type: "string", pattern: "^[A-Z][A-Z0-9_]*$" },
+          retryAfterSec: { type: "integer", minimum: 0 }
+        },
+        required: ["external_id", "code"],
+        additionalProperties: true
+      }
+    },
+    removals: { type: "array", maxItems: EVENT_LIMITS.refused, items: REMOVAL_SCHEMA },
+    gap: {
+      type: "object",
+      properties: {
+        reason: { type: "string", enum: [...GAP_REASONS] },
+        since: { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{3})?Z$" }
+      },
+      required: ["reason", "since"],
+      additionalProperties: true
+    },
+    cost: {
+      type: "object",
+      properties: {
+        units: {
+          type: "array",
+          maxItems: EVENT_LIMITS.costUnits,
+          items: {
+            type: "object",
+            properties: {
+              per: { type: "string", minLength: 1, pattern: "^[a-z][a-z0-9_-]*$" },
+              count: { type: "integer", minimum: 0 }
+            },
+            required: ["per", "count"],
+            additionalProperties: true
+          }
+        },
+        usd: { type: "number", minimum: 0 }
+      },
+      required: ["units"],
+      additionalProperties: true
+    },
+    plugin: { type: "string", minLength: 1, maxLength: 214 },
+    asOf: { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{3})?Z$" }
+  },
+  required: ["source", "account", "owner", "events", "cursor", "more", "trust"],
+  additionalProperties: true
+};
 var EVENTS_LIST_INPUT_SCHEMA = {
   type: "object",
   properties: {
@@ -18943,7 +19119,7 @@ function resultProblems(result, limit = PAGE.max, maxBytes = MAX_PAGE_BYTES, opt
   return problems;
 }
 
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-JVAL4FF7.js
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-4HSQ6CYT.js
 var text4 = (max) => string2().max(max);
 var httpsUrl = string2().max(2048).refine((value) => {
   try {
@@ -19087,18 +19263,34 @@ function outputValidator(name) {
 function isExtensionOutput(name) {
   return typeof name === "string" && EXTENSION_NAME.test(name);
 }
+function inlineOutputSchema(schema) {
+  if (typeof schema !== "object" || schema === null || Array.isArray(schema)) return { problem: "must be a JSON Schema object" };
+  let codec2;
+  try {
+    codec2 = fromJSONSchema(schema);
+  } catch (error2) {
+    const reason = error2 instanceof Error ? error2.message.replace(/\s+/g, " ").slice(0, 200) : "it cannot be read";
+    return { problem: `must be a JSON Schema 2020-12 object this package compiles: ${reason}` };
+  }
+  return {
+    check: (data) => {
+      const checked2 = codec2.safeParse(data);
+      return checked2.success ? { ok: true, value: checked2.data } : { ok: false, problems: problemsOf(checked2.error) };
+    }
+  };
+}
 function checkOutput(name, data, schema) {
   const found = outputValidator(name);
   if (found) return found.check(data);
   if (isExtensionOutput(name)) {
     if (schema === void 0) return { ok: false, problems: [`"${name}" is an extension output and its source states no outputSchema`] };
-    const checked2 = fromJSONSchema(schema).safeParse(data);
-    return checked2.success ? { ok: true, value: checked2.data } : { ok: false, problems: problemsOf(checked2.error) };
+    const inline = inlineOutputSchema(schema);
+    return inline.check === void 0 ? { ok: false, problems: [`"${name}" ${inline.problem}`] } : inline.check(data);
   }
   return { ok: false, problems: [`"${name}" is not a registered output (${OUTPUT_NAMES.join(", ")})`] };
 }
 
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-NQDEQYWC.js
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-2Y2SAKPR.js
 var plain3 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 function paramSchemaOf(spec) {
   if (!plain3(spec)) return void 0;
@@ -19127,7 +19319,7 @@ function paramSchemaProblems(spec, what) {
   return [];
 }
 
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-MZI5YKRX.js
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-4UPL5KKJ.js
 import { createHash as createHash4 } from "node:crypto";
 import { existsSync as existsSync2, readFileSync as readFileSync2 } from "node:fs";
 import { dirname as dirname2, join as join2 } from "node:path";
@@ -19175,6 +19367,7 @@ var plain4 = (value) => typeof value === "object" && value !== null && !Array.is
 var METHOD_NAME = /^[a-z][a-z0-9_]*$/;
 var MCP_METHOD_NAME = /^mcp:(?:[A-Za-z0-9][A-Za-z0-9_.-]{0,99}|\*)$/;
 var SOURCE_ID = /^[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)+$/;
+var SOURCE_PREFIX = /^[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)*$/;
 var SCOPE_KEY = /^[a-z][a-z0-9_]{0,31}$/;
 var OPERATION = /^[A-Za-z][A-Za-z0-9._-]{0,199}$/;
 var HOST2 = /^(?:\*\.)?[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
@@ -19320,16 +19513,41 @@ var snapshotSource = strictObject({
   ...sourceBase,
   kind: literal("snapshot"),
   output: string2().describe("A registry output name such as agenda, or x-<namespace>/<name>."),
+  outputSchema: record(string2(), unknown()).optional().describe("The output's JSON Schema 2020-12 on an x- output, which the registry does not hold. A registry output keeps the registry's schema and refuses the key."),
   params: record(string2().min(1), paramSpec).optional().describe("The params a consumer supplies at read time, each with a JSON Schema. Absent: the source takes none.")
 }).superRefine((value, context) => {
   const output = value.output;
   if (!isOutputName(output) && !isExtensionOutput(output)) context.addIssue({ code: "custom", path: ["output"], message: `"${output}" is not a registered output and not an x-<namespace>/<name>` });
+  if (isOutputName(output) && value.outputSchema !== void 0) {
+    context.addIssue({ code: "custom", path: ["outputSchema"], message: `"${output}" is a registry output, so it keeps the registry's schema and the source does not state one` });
+  }
+  if (isExtensionOutput(output) && value.outputSchema !== void 0) {
+    for (const problem of inlineProblems(value.outputSchema)) context.addIssue({ code: "custom", path: ["outputSchema"], message: problem });
+  }
   if (value.signals !== void 0 && new Set(value.signals).size !== value.signals.length) context.addIssue({ code: "custom", path: ["signals"], message: "must not repeat a signal" });
   if (value.details !== void 0) context.addIssue({ code: "custom", path: ["details"], message: "only an events source has detail reads" });
 }).describe("A snapshot source: the latest state, read on demand.");
 var source = discriminatedUnion("kind", [eventsSource, snapshotSource]).describe("A source: an events feed or a snapshot.");
+var actionEventBinding = strictObject({
+  kind: string2().refine((value) => EVENT_KINDS.includes(value) || /^x-[a-z][a-z0-9-]{0,31}\/[a-z][a-z0-9-]{0,31}$/.test(value), {
+    error: `must be one of ${EVENT_KINDS.join(", ")}, or x-<plugin>/<kind>`
+  }).describe("The event kind that fills the action's input."),
+  input: record(string2().min(1).max(128), _enum(DETAIL_FIELDS)).refine((value) => Object.keys(value).length > 0, { error: "must name at least one input field" }).describe("The action input's fields, each mapped to the event field it comes from.")
+}).describe("An event kind and the action input fields it fills.");
+var actionAppliesTo = strictObject({
+  sources: array(
+    string2().max(128).regex(SOURCE_PREFIX, { error: "must be a dotted, lowercase source prefix such as gws.gmail" })
+  ).min(1).describe("The source prefixes the action writes to."),
+  events: array(actionEventBinding).min(1).optional().describe("The event kinds that fill the action's input.")
+}).superRefine((value, context) => {
+  if (new Set(value.sources).size !== value.sources.length) context.addIssue({ code: "custom", path: ["sources"], message: "must not repeat a source prefix" });
+}).describe("What an action acts on: source prefixes, and optionally how an event fills its input.");
 var action = strictObject({
   id: string2().regex(SOURCE_ID, { error: "must be a dotted, lowercase action id such as gws.gmail.send" }),
+  title: nonEmpty(80).optional().describe("The name a person reads, such as Send reply."),
+  description: nonEmpty(500).optional().describe("What the action does, in one sentence."),
+  reversible: boolean2().optional().describe("True when the action can be undone. Independent of effect."),
+  appliesTo: actionAppliesTo.optional(),
   effect: _enum(ACTION_EFFECTS),
   preview: methodName.describe("The declared method that previews the action. It writes nothing."),
   commit: methodName.describe("The declared method that commits the action. A different method from preview."),
@@ -19352,14 +19570,12 @@ var errorsField = record(string2(), errorItem).superRefine((codes, context) => {
   }
 }).describe("The plugin's own error codes, beyond the contract's table (\xA712). Absent: the plugin uses only the contract's.");
 function jsonSchemaProblems(schema, what) {
-  if (!plain4(schema)) return [`${what} must be a JSON Schema object`];
-  try {
-    fromJSONSchema(schema);
-  } catch (error2) {
-    const reason = error2 instanceof Error ? error2.message.replace(/\s+/g, " ").slice(0, 200) : "it cannot be read";
-    return [`${what} must be a JSON Schema 2020-12 object: ${reason}`];
-  }
-  return [];
+  const inline = inlineOutputSchema(schema);
+  return inline.check === void 0 ? [`${what} ${inline.problem}`] : [];
+}
+function inlineProblems(schema) {
+  const inline = inlineOutputSchema(schema);
+  return inline.check === void 0 ? [inline.problem ?? "must be a JSON Schema object"] : [];
 }
 function optionProblems(schema) {
   if (!plain4(schema)) return [{ path: [], message: "options must be a JSON Schema object" }];
@@ -19571,6 +19787,19 @@ function crossProblems(value, parsed) {
     if (typeof commit2 === "string" && methods[commit2] === void 0) issue2(["actions", index, "commit"], `"${commit2}" is not a declared method`);
     if (item2["input"] !== void 0) for (const problem of jsonSchemaProblems(item2["input"], "input")) issue2(["actions", index, "input"], problem.replace(/^input: /, ""));
     if (item2["output"] !== void 0) for (const problem of jsonSchemaProblems(item2["output"], "output")) issue2(["actions", index, "output"], problem.replace(/^output: /, ""));
+    const appliesTo = asObject(item2["appliesTo"]);
+    if (appliesTo !== void 0) {
+      const declared2 = objectList(value["sources"]).flatMap((source2) => typeof source2["id"] === "string" ? [source2["id"]] : []);
+      const prefixes = appliesTo["sources"];
+      if (Array.isArray(prefixes)) {
+        for (const [sourceIndex, prefix] of prefixes.entries()) {
+          if (typeof prefix !== "string") continue;
+          if (!declared2.some((source2) => source2 === prefix || source2.startsWith(`${prefix}.`))) {
+            issue2(["actions", index, "appliesTo", "sources", sourceIndex], `"${prefix}" is not a declared source or a prefix of one`);
+          }
+        }
+      }
+    }
   }
   return problems;
 }
@@ -19644,7 +19873,7 @@ function maxBytesOf(source2) {
   return source2.maxBytes ?? MAX_BYTES_DEFAULT;
 }
 
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-VHYZVMK7.js
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-ZHJZQUR2.js
 var ACCESS_LEVELS = ["all", "ask-changes", "read-only"];
 var DEFAULT_ACCESS = "all";
 function accessLevel(options = {}) {
@@ -20302,8 +20531,23 @@ var FAILED = {
   additionalProperties: false
 };
 var plain42 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+function trustedSchema(source2) {
+  const schema = { ...source2 };
+  Object.defineProperty(schema, "~standard", {
+    enumerable: false,
+    value: {
+      version: 1,
+      vendor: "plugin-contract",
+      validate(value) {
+        const checked2 = validate2(source2, value);
+        return checked2.ok ? { value: checked2.value } : { issues: checked2.problems.map((message2) => ({ message: message2 })) };
+      }
+    }
+  });
+  return schema;
+}
 function strictEnvelope(input) {
-  const schema = {
+  return trustedSchema({
     type: "object",
     properties: {
       sessionID: { type: "string", minLength: 1 },
@@ -20313,19 +20557,7 @@ function strictEnvelope(input) {
     },
     required: ["sessionID", "input"],
     additionalProperties: false
-  };
-  Object.defineProperty(schema, "~standard", {
-    enumerable: false,
-    value: {
-      version: 1,
-      vendor: "plugin-contract",
-      validate(value) {
-        const checked2 = validate2(schema, value);
-        return checked2.ok ? { value: checked2.value } : { issues: checked2.problems.map((message2) => ({ message: message2 })) };
-      }
-    }
   });
-  return schema;
 }
 function grantAct(environment, entry) {
   return environment.manifest.actions.find((action2) => action2.commit === entry.name)?.id ?? methodAction(environment.name, entry.name);
@@ -20474,7 +20706,7 @@ async function installRpc(context, environment, level, wiring, bus) {
   const methods = {};
   const handlers = {};
   for (const entry of environment.entries) {
-    methods[entry.name] = { input: strictEnvelope(entry.input), output: entry.output, errors: { failed: FAILED } };
+    methods[entry.name] = { input: strictEnvelope(entry.input), output: trustedSchema(entry.output), errors: { failed: FAILED } };
     handlers[entry.name] = (raw, call) => invoke(context, environment, level, entry, wiring, raw, call, freshAsks, bus);
   }
   const events2 = Object.fromEntries(Object.entries(busEvents(environment.name)).filter(([event]) => Object.hasOwn(environment.manifest.events, event)));
@@ -20505,6 +20737,19 @@ function textOf(value) {
   } catch {
     return String(value);
   }
+}
+function textAnswerOf(value) {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return void 0;
+  const answer = value;
+  const keys = Object.keys(answer);
+  if (!keys.includes("content") || typeof answer["content"] !== "string") return void 0;
+  const content = answer["content"];
+  if (keys.length === 1) return { content };
+  if (keys.length !== 2 || !keys.includes("metadata")) return void 0;
+  const metadata = answer["metadata"];
+  if (metadata === void 0) return { content };
+  if (typeof metadata !== "object" || metadata === null || Array.isArray(metadata)) return void 0;
+  return { content, metadata };
 }
 function codemodeFor(entry) {
   return entry.item.pinned === true ? { pinned: true } : true;
@@ -20543,7 +20788,8 @@ function toolRegistrations(environment, context, bus) {
         trace.allowedBy = effect === "ask" ? "ask" : "rule";
         const value = await execute(environment, entry, prepared, toolCall(callContext, door), bus);
         environment.telemetry.record({ entry, door, trace, outcome: "ok", durationMs: performance.now() - started, value });
-        return { output: value, content: textOf(value) };
+        const text7 = textAnswerOf(value);
+        return text7 === void 0 ? { output: value, content: textOf(value) } : { output: value, content: text7.content, ...text7.metadata === void 0 ? {} : { metadata: text7.metadata } };
       } catch (error2) {
         if (prepared?.reservation !== void 0) environment.plans.release(prepared.reservation);
         const failure4 = error2 instanceof RegisterError ? error2.refusal : permissionRefusal(error2, `${environment.name}.${entry.name}`);
@@ -20822,7 +21068,7 @@ function actGrant(grants, request) {
   return { consumer: request.consumer, action: request.action, account: request.account, manifestHash: request.manifestHash };
 }
 
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-L4N7UPGJ.js
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-YTYWK3YC.js
 var MAX_PICK_PATHS = 50;
 var MAX_PICK_PATH_LENGTH = 200;
 var SEGMENT = "[A-Za-z0-9_$-]+(?:\\[\\])?";
@@ -20975,12 +21221,14 @@ function pickProblemsForOutput(output, paths, schema) {
   if (found) return pickProblems(paths, found.jsonSchema());
   if (isExtensionOutput(output)) {
     if (schema === void 0) return [`"${output}" is an extension output and its source states no outputSchema`];
+    const inline = inlineOutputSchema(schema);
+    if (inline.check === void 0) return [`"${output}"'s outputSchema ${inline.problem}`];
     return pickProblems(paths, schema);
   }
   return [`"${output}" is not a registered output`];
 }
 
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-6TM7CVQG.js
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-V2KHCBBR.js
 var MAX_RELATIVE_DAYS = 366;
 var WINDOWS = ["today", "yesterday", "tomorrow"];
 var ME = "$me";
@@ -21170,7 +21418,10 @@ function resolveSince(since, context) {
   return time3(since, "since", context);
 }
 
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-32S7XLDX.js
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-IH2T2RXX.js
+function accountInput(installed, account) {
+  return installed.manifest.accounts === void 0 ? {} : { account };
+}
 var FAILURE_CODES = ERROR_CODES;
 function failure3(code, what, next, retryAfterSec) {
   return {
@@ -21225,8 +21476,8 @@ function checkReadRequest(request) {
     if (request.cursor !== void 0 || request.since !== void 0 || request.limit !== void 0 || request.thumbnails !== void 0) {
       return refused("SCHEMA_VIOLATION", "cursor, since, limit and thumbnails are for an events source", "Pass params and pick to a snapshot source.");
     }
-    if (request.pick !== void 0) {
-      const problems = isOutputName(source2.output) ? pickProblemsForOutput(source2.output, request.pick) : [];
+    if (request.pick !== void 0 && (isOutputName(source2.output) || source2.outputSchema !== void 0)) {
+      const problems = pickProblemsForOutput(source2.output, request.pick, source2.outputSchema);
       if (problems.length > 0) return refused("SCHEMA_VIOLATION", problems.join("; "), "Pick only paths of the source's output schema.");
     }
   }
@@ -21236,7 +21487,7 @@ function prepare2(request) {
   const checked2 = checkReadRequest(request);
   if ("ok" in checked2) return checked2;
   const { source: source2, scope: scope2 } = checked2;
-  const input = { ...source2.input ?? {}, account: request.grant.account };
+  const input = { ...source2.input ?? {}, ...accountInput(request.installed, request.grant.account) };
   if (scope2 !== void 0) input["scope"] = scope2;
   if (source2.kind === "events") {
     if (request.since !== void 0) {
@@ -21334,8 +21585,8 @@ function acceptAnswer(source2, account, answer, options = {}) {
     }
     return { ok: true, kind: "events", page: value };
   }
-  if (isOutputName(source2.output)) {
-    const checked2 = checkOutput(source2.output, value["data"]);
+  if (isOutputName(source2.output) || source2.outputSchema !== void 0) {
+    const checked2 = checkOutput(source2.output, value["data"], source2.outputSchema);
     if (!checked2.ok) return { ok: false, failure: failure3("SCHEMA_VIOLATION", `${source2.id}'s data breaks the ${source2.output} schema: ${checked2.problems.slice(0, 3).join("; ")}`, "Report it to the plugin's maintainers.") };
   }
   if (typeof value["asOf"] !== "string" || !Number.isFinite(Date.parse(value["asOf"]))) {
@@ -21523,7 +21774,8 @@ async function act(host2, request) {
     {
       package: installed.package,
       method: declared2.preview,
-      input: { ...request.input ?? {}, ...preview.accounts === "optional" ? { account: grant.account } : {} },
+      // A plugin that declares no accounts is sent no `account` (#154); one that takes an account gets the granted one.
+      input: { ...request.input ?? {}, ...preview.accounts === "optional" ? accountInput(installed, grant.account) : {} },
       ...request.signal ? { signal: request.signal } : {}
     },
     `${request.consumer} previews ${declared2.id}`

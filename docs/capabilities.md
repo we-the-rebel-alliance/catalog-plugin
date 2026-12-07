@@ -16,11 +16,11 @@ plugin-contract's docs name the broker calls `broker.read` and `broker.act`. A m
 
 | Method | Class | Accounts | Operations |
 |---|---|---|---|
-| `status` | read | none | — |
-| `list` | read | none | — |
-| `broker_read` | read | none | — |
-| `broker_act` | read | none | — |
-| `broker_act_commit` | write | none | — |
+| `status` | read | none | none |
+| `list` | read | none | none |
+| `broker_read` | read | none | none |
+| `broker_act` | read | none | none |
+| `broker_act_commit` | write | none | none |
 
 ### Sources
 
