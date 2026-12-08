@@ -167,7 +167,7 @@ test("ci calls the reusable plugin CI, and the required ci aggregates it", () =>
   assert.ok(plugin, "the ci workflow calls the reusable plugin CI")
   assert.equal(
     plugin.uses,
-    "we-the-rebel-alliance/.github/.github/workflows/reusable-plugin-ci.yml@494b0603415be54b4028b4c33e4f64b1a3d98266",
+    "we-the-rebel-alliance/.github/.github/workflows/reusable-plugin-ci.yml@9845d9676dc7424f09171cec82ebefa97e77b88a",
     "the call is pinned to the reviewed commit",
   )
   assert.deepEqual(plugin.with, { runner: "boxd-public", install: true })
@@ -188,13 +188,16 @@ test("a push to master publishes the site through the reusable workflow", () => 
   assert.ok(pages, "the docs workflow calls the reusable docs publish")
   assert.equal(
     pages.uses,
-    "we-the-rebel-alliance/.github/.github/workflows/reusable-docs-publish.yml@494b0603415be54b4028b4c33e4f64b1a3d98266",
+    "we-the-rebel-alliance/.github/.github/workflows/reusable-docs-publish.yml@9845d9676dc7424f09171cec82ebefa97e77b88a",
     "the call is pinned to the reviewed commit",
   )
   assert.deepEqual(pages.with, { runner: "boxd-public" })
   // A job-level permissions block sets every scope it does not name to none, so the called workflow needs contents:
   // read named here or its token carries contents: none and the run fails at startup.
   assert.deepEqual(pages.permissions, { contents: "read", pages: "write", "id-token": "write" })
+  // The called workflow holds the `pages` concurrency group. A caller that holds it too is cancelled at startup, as a
+  // deadlock between the top level workflow and the `pages` job, so the caller names no group.
+  assert.equal(workflow.concurrency, undefined, "the docs workflow leaves the pages group to the called workflow")
   const trigger = workflow.on as { readonly push?: { readonly branches?: readonly string[] }; readonly workflow_dispatch?: unknown } | undefined
   assert.deepEqual(trigger?.push?.branches, ["master"])
   assert.ok(trigger?.workflow_dispatch !== undefined, "the site can be published by hand")
@@ -206,7 +209,7 @@ test("a tag creates the Release through the reusable workflow", () => {
   assert.ok(release, "the release workflow calls the reusable plugin release")
   assert.equal(
     release.uses,
-    "we-the-rebel-alliance/.github/.github/workflows/reusable-plugin-release.yml@494b0603415be54b4028b4c33e4f64b1a3d98266",
+    "we-the-rebel-alliance/.github/.github/workflows/reusable-plugin-release.yml@9845d9676dc7424f09171cec82ebefa97e77b88a",
     "the call is pinned to the reviewed commit",
   )
   assert.deepEqual(release.with, { runner: "boxd-public" })

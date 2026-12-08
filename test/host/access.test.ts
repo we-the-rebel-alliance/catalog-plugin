@@ -1,5 +1,5 @@
 /**
- * The catalog's own access ceiling, on the real OpenCode 2.4.1 host.
+ * The catalog's own access ceiling, on the real OpenCode 2.4.5 host.
  *
  * T1 proves the rules the catalog generates for each level. These tests prove the ceiling itself, on a running catalog:
  * at `read-only` the commit is refused before any target call even with a valid grant, and at `ask-changes` the same

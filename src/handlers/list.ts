@@ -2,7 +2,7 @@
  * `list`: the installed plugins, their validated manifests, their hashes, and each plugin's own status.
  *
  * The manifests come from the contract's `catalog` module, which reads `ctx.plugin.list()`, finds each package through
- * the OpenCode 2.4.1 cache, validates `capabilities` and hashes it (contract §14). A package that cannot be read is
+ * the OpenCode 2.4.5 cache, validates `capabilities` and hashes it (contract §14). A package that cannot be read is
  * reported in `problems`; every other plugin is still listed.
  *
  * The per-plugin status is the plugin's own `status` answer (contract §11), read through the same door an app would use.

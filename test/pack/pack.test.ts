@@ -2,10 +2,10 @@
  * The packed tarball installs and starts.
  *
  * `npm pack` produces exactly the files a tag installs. The test extracts it, makes a local Git package from those
- * files, installs it with the real `opencode plugin add` (OpenCode 2.4.1 accepts npm and Git specs; a local Git package
+ * files, installs it with the real `opencode plugin add` (OpenCode 2.4.5 accepts npm and Git specs; a local Git package
  * is the local-path form it supports), starts the real `opencode serve` from the installed CLI, and reads the server's
  * `/api/plugin` and `/api/skill`: the catalog must be active and its skill registered from the tarball's own `dist/`,
- * not from the repository. The CLI must be OpenCode 2.4.1 on `PATH`; CI installs it.
+ * not from the repository. The CLI must be OpenCode 2.4.5 on `PATH`; CI installs it.
  */
 import assert from "node:assert/strict"
 import { execFileSync, spawn, type ChildProcess } from "node:child_process"

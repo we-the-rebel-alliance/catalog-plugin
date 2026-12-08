@@ -28,7 +28,7 @@ A grant is the person's consent, kept in the plugin's own options. Put one grant
 {
   "plugins": [
     {
-      "package": "github:we-the-rebel-alliance/catalog-plugin#v0.0.3",
+      "package": "github:we-the-rebel-alliance/catalog-plugin#v0.0.4",
       "options": {
         "access": "all",
         "grants": [

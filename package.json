@@ -1,6 +1,6 @@
 {
   "name": "@we-the-rebel-alliance/catalog-plugin",
-  "version": "0.0.3",
+  "version": "0.0.4",
   "private": true,
   "description": "One trusted door for apps to the installed OpenCode plugins: their status, a fenced read and a previewed action",
   "license": "MIT",
@@ -51,7 +51,7 @@
       "host": {
         "opencode": ">=2.4.1 <2.5.0",
         "tested": [
-          "2.4.1"
+          "2.4.5"
         ]
       }
     },
@@ -167,10 +167,10 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.9",
-    "@opencode/plugin": "2.4.1",
-    "@opencode/sdk": "2.4.1",
+    "@opencode/plugin": "2.4.5",
+    "@opencode/sdk": "2.4.5",
     "@types/node": "24.19.2",
-    "@we-the-rebel-alliance/plugin-contract": "git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.4.1",
+    "@we-the-rebel-alliance/plugin-contract": "git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.4.3",
     "esbuild": "0.28.2",
     "typescript": "5.9.3",
     "yaml": "2.9.1"

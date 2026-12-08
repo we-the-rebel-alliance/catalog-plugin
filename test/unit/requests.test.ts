@@ -65,7 +65,7 @@ test("a status answer is relayed only when it keeps contract §11's shape", () =
   const status = {
     name: "harbour",
     version: "0.0.0",
-    host: { version: "2.4.1", range: ">=2.4.1 <2.5.0", tested: ["2.4.1"] },
+    host: { version: "2.4.5", range: ">=2.4.1 <2.5.0", tested: ["2.4.5"] },
     state: "ready",
     accounts: [{ alias: "work", state: "ready" }],
     unguardedAgents: [],
@@ -74,7 +74,7 @@ test("a status answer is relayed only when it keeps contract §11's shape", () =
   assert.equal(checkStatus(status).ok, true)
   assert.equal(checkStatus({ ...status, state: "fine" }).ok, false)
   assert.equal(checkStatus({ ...status, accounts: "work" }).ok, false)
-  assert.equal(checkStatus({ ...status, host: { version: "2.4.1" } }).ok, false)
+  assert.equal(checkStatus({ ...status, host: { version: "2.4.5" } }).ok, false)
   assert.equal(checkStatus({ ...status, nextStep: 3 }).ok, false)
   assert.equal(checkStatus("ready").ok, false)
 })

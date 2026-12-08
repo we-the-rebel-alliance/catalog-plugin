@@ -1,5 +1,5 @@
 /**
- * The real OpenCode 2.4.1 host for the catalog's host tests.
+ * The real OpenCode 2.4.5 host for the catalog's host tests.
  *
  * The harness lays three real plugins into a temporary OpenCode cache — the contract's Harbour and Glyph examples, and
  * the Brass test target — starts the embedded `@opencode/sdk` host with them in its config, and loads the built catalog
@@ -78,7 +78,7 @@ const contractDist = join(here, "node_modules", "@we-the-rebel-alliance", "plugi
 const examples = join(here, "test", "fixtures", "contract-examples")
 
 /**
- * Install one package into the OpenCode 2.4.1 cache, with the contract's dist beside it as the examples expect.
+ * Install one package into the OpenCode 2.4.5 cache, with the contract's dist beside it as the examples expect.
  *
  * The contract's examples import `../../dist/<module>.js`, the layout of the contract's own repository, where an example
  * sits at `<root>/examples/<name>`. A scoped package sits at `<generation>/node_modules/@scope/<name>`, one level deeper,
@@ -195,7 +195,7 @@ export async function startHost(options: {
     const host = await sdk.OpenCode.create({
       plugins: [wrapper],
       config: { directory, content: JSON.stringify(config) },
-      app: { name: "opencode", version: "2.4.1" },
+      app: { name: "opencode", version: "2.4.5" },
       // Host logs are off unless the test run asks for them, so a failure can be read without changing the harness.
       log: {
         level: process.env.CATALOG_HOST_LOG === "1" ? "debug" : "error",
