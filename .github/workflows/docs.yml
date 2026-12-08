@@ -5,6 +5,9 @@ name: docs
 # and stops. Turning Pages on is a repository setting, and the master's.
 #
 # This repository is public, so the job asks for the org's public runner, `boxd-public`.
+#
+# This workflow sets no concurrency group of its own. The called workflow holds the `pages` group, and a caller that
+# holds it too is cancelled at startup: GitHub reports a deadlock between the top level workflow and the `pages` job.
 
 on:
   push:
@@ -14,10 +17,6 @@ on:
 
 permissions:
   contents: read
-
-concurrency:
-  group: pages
-  cancel-in-progress: false
 
 jobs:
   pages:

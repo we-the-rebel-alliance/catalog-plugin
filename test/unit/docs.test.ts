@@ -195,6 +195,9 @@ test("a push to master publishes the site through the reusable workflow", () => 
   // A job-level permissions block sets every scope it does not name to none, so the called workflow needs contents:
   // read named here or its token carries contents: none and the run fails at startup.
   assert.deepEqual(pages.permissions, { contents: "read", pages: "write", "id-token": "write" })
+  // The called workflow holds the `pages` concurrency group. A caller that holds it too is cancelled at startup, as a
+  // deadlock between the top level workflow and the `pages` job, so the caller names no group.
+  assert.equal(workflow.concurrency, undefined, "the docs workflow leaves the pages group to the called workflow")
   const trigger = workflow.on as { readonly push?: { readonly branches?: readonly string[] }; readonly workflow_dispatch?: unknown } | undefined
   assert.deepEqual(trigger?.push?.branches, ["master"])
   assert.ok(trigger?.workflow_dispatch !== undefined, "the site can be published by hand")

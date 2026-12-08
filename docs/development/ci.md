@@ -36,6 +36,9 @@ The calling job grants those two permissions and names `boxd-public`. The deploy
 carries the push-to-master condition, so a manual run from another branch builds the site and stops. Publishing needs
 Pages turned on for the repository, which is the master's setting.
 
+`docs.yml` sets no concurrency group of its own. The called workflow holds the `pages` group, and a caller that holds it
+too is cancelled at startup as a deadlock, with no job run.
+
 ## `release.yml`
 
 A tag `v*` calls `reusable-plugin-release.yml` with `contents: write`. It checks that the tag is on the default branch
