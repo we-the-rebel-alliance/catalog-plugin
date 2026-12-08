@@ -2,7 +2,7 @@
 
 ## What you need
 
-- OpenCode 2.4.1. The tested range is `>=2.4.1 <2.5.0`; another release refuses to start the plugin with
+- OpenCode 2.4.5. The tested range is `>=2.4.1 <2.5.0`; another release refuses to start the plugin with
   `HOST_UNTESTED`, unless you set `allowUntestedHost`.
 - At least one other plugin installed beside OpenCode, if you want to read or act on a target.
 
@@ -12,7 +12,7 @@ parser are bundled into it. A Git install needs no build step and no runtime dep
 ## Install the release
 
 ```sh
-opencode plugin add github:we-the-rebel-alliance/catalog-plugin#v0.0.3
+opencode plugin add github:we-the-rebel-alliance/catalog-plugin#v0.0.4
 ```
 
 The same spec in `opencode.json`:
@@ -20,7 +20,7 @@ The same spec in `opencode.json`:
 ```json
 {
   "plugins": [
-    { "package": "github:we-the-rebel-alliance/catalog-plugin#v0.0.3", "options": { "access": "all" } }
+    { "package": "github:we-the-rebel-alliance/catalog-plugin#v0.0.4", "options": { "access": "all" } }
   ]
 }
 ```

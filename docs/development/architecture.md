@@ -42,7 +42,7 @@ place that opens a session or calls another plugin's RPC.
 
 ## The host
 
-`src/host/broker.ts` implements the contract's three `ReadHost` calls over `@opencode/plugin` 2.4.1:
+`src/host/broker.ts` implements the contract's three `ReadHost` calls over `@opencode/plugin` 2.4.5:
 
 | `ReadHost` call | OpenCode call |
 |---|---|
@@ -58,7 +58,7 @@ account alias against the target's own `status.accounts` through the contract's 
 
 ## `catalog.list`
 
-`listInstalledPlugins(ctx)` reads `ctx.plugin.list()`, resolves each package through the OpenCode 2.4.1 cache, and reads,
+`listInstalledPlugins(ctx)` reads `ctx.plugin.list()`, resolves each package through the OpenCode 2.4.5 cache, and reads,
 validates and hashes its manifest with the contract's `manifest` module. Each listed plugin's status is read through the
 same RPC door an app would use; a status that fails is reported as `status.ok: false`, and the list still answers.
 

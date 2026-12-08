@@ -33,8 +33,8 @@ the person's grant, and the target plugin's own `access` setting stays final.
   `@we-the-rebel-alliance/catalog-plugin`, the plugin-kit conformance report `conformance.json` and `SHA256SUMS`. The
   tag installs the committed `dist/index.js`, whose manifest is at `capabilities.version` 1 on plugin-contract v0.
   Nothing is published to npm.
-- **Consumes:** plugin-contract at `v0.4.1`, pinned in `package.json` by tag and in `package-lock.json` by commit
-  `ae5b758c92cc6652d8738ce130b766026cfbbabd`, and OpenCode's plugin API and SDK 2.4.1, pinned by version and `sha512`
+- **Consumes:** plugin-contract at `v0.4.3`, pinned in `package.json` by tag and in `package-lock.json` by commit
+  `a1c2ddc6f4337d061285081cb70a884ce8891f90`, and OpenCode's plugin API and SDK 2.4.5, pinned by version and `sha512`
   integrity. It reaches no vendor API and no MCP server.
 - **Run by:** the OpenCode hosts that install it, a person's OpenCode and the host an app builds; not `deploy`.
 
@@ -54,7 +54,7 @@ the person's grant, and the target plugin's own `access` setting stays final.
 
 ```sh
 # Install the published tag, then start OpenCode and ask the session: "List the installed plugins with catalog."
-opencode plugin add github:we-the-rebel-alliance/catalog-plugin#v0.0.3
+opencode plugin add github:we-the-rebel-alliance/catalog-plugin#v0.0.4
 opencode
 ```
 
@@ -118,7 +118,7 @@ None.
 | `INPUT_INVALID` | the input does not match the method's schema |
 | `SOURCE_UNKNOWN` | the plugin declares no such source |
 | `SCHEMA_VIOLATION` | an answer does not keep the contract's shape |
-| `PERMISSION_DENIED` | the person's grant does not cover the call |
+| `PERMISSION_DENIED` | the person's grant does not cover the call, or the person declined the change |
 | `PLAN_INVALID` | the plan is missing, or belongs to another method |
 | `PLAN_USED` | the plan was already used by an earlier commit |
 | `GRANT_INVALID` | the action grant did not verify, or was already spent |

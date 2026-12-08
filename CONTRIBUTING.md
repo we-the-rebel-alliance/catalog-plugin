@@ -31,12 +31,12 @@ committed `dist/` differs from a fresh `npm run bundle`. The required check is t
 that call.
 
 The host tests install the contract's two example packages and the Brass test target into a temporary `XDG_CACHE_HOME`
-and start the embedded `@opencode/sdk` 2.4.1 host. They need no network and no account.
+and start the embedded `@opencode/sdk` 2.4.5 host. They need no network and no account.
 
 ## The contract pin
 
 `package.json` pins the contract to its release tag,
-`git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.4.1`, and moves the pin with the contract's
+`git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.4.3`, and moves the pin with the contract's
 release. Never copy a contract module into this repository.
 
 The committed `package-lock.json` records the contract's repository over `git+https`, so a fresh `npm ci` needs no SSH

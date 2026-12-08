@@ -28,5 +28,11 @@ have the same bug). In this test copy only:
 `test/host/catalog.test.ts` pages the work source with `since` and `limit: 1` to the end and asserts every matching
 event appears exactly once.
 
+## The tested host
+
+The contract at `v0.4.3` refuses a manifest whose `capabilities.plugin.host.tested` does not include the release it is
+tested on, so both copies, their recorded `fixtures/conformance.json` and the Brass target name `2.4.5` there. The
+supported range is unchanged.
+
 The Brass test target in `../brass-plugin/` is this repository's own: the contract's examples have no action, so the
 action-broker tests need a target with a preview, a commit and the host-signed grant verified by its own register.

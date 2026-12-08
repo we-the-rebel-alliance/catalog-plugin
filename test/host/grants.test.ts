@@ -1,5 +1,5 @@
 /**
- * The catalog's consent boundary, on the real OpenCode 2.4.1 host.
+ * The catalog's consent boundary, on the real OpenCode 2.4.5 host.
  *
  * A grant is the person's configuration (`options.grants`); a broker request only names a consumer. These tests prove
  * the lookup refuses an ungranted consumer, another consumer's grant, an account or scope outside the grant, a disabled

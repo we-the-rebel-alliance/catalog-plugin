@@ -15,7 +15,7 @@ const fixture = {
     status: {
       name: manifest.plugin.name,
       version,
-      host: { version: "2.4.1", range: manifest.plugin.host.opencode, tested: manifest.plugin.host.tested },
+      host: { version: "2.4.5", range: manifest.plugin.host.opencode, tested: manifest.plugin.host.tested },
       state: "ready",
       accounts: [],
       unguardedAgents: [],

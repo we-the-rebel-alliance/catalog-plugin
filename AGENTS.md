@@ -28,7 +28,7 @@ verifies a grant, never widens the person's grant, and keeps no grant, plan or s
 | Command | Does |
 |---|---|
 | `npm ci --ignore-scripts` | installs dev tooling only; there are no runtime dependencies |
-| `npm run test:pack` | installs the packed tarball with `opencode plugin add` and starts it; the OpenCode 2.4.1 CLI must be on `PATH` |
+| `npm run test:pack` | installs the packed tarball with `opencode plugin add` and starts it; the OpenCode 2.4.5 CLI must be on `PATH` |
 | `npm run check` | lint, typecheck, bundle, the committed bundle's freshness, unit and host tests, the pack test, `plugin-kit check` and `plugin-kit docs --check` |
 | `npm run bundle` | builds `dist/index.js` with esbuild; commit the result with the source it bundles |
 | `npm run lint` | `biome check .`: the lint gate |
@@ -54,7 +54,7 @@ src/grants.ts             the person's consumer grants from options, and the loo
 src/skills.ts             reads skills/*/SKILL.md, parses the YAML frontmatter and registers each with ctx.skill.transform
 src/failure.ts            a contract failure reported in the contract's form, redacted
 test/unit/                the manifest, the requests, the failures, the fixture, the notices, the skills and the repository's docs
-test/host/                the built bundle on the real OpenCode 2.4.1 host, over the real RPC door
+test/host/                the built bundle on the real OpenCode 2.4.5 host, over the real RPC door
 test/fixtures/            the contract's two examples and the Brass action target, laid into a temp cache
 skills/catalog/SKILL.md   the agent guide
 docs/                     the MkDocs site: getting started, guides, reference and development, with the four plugin-kit
@@ -83,7 +83,7 @@ scripts/record-fixture.mjs rebuilds fixtures/conformance.json from the manifest
 8. **Greenfield:** no compatibility code, legacy paths, deprecated aliases, dead code or app-specific code. Delete rather
    than deprecate.
 9. **No provider endpoint.** The catalogue names no URL and no binary; there is no `src/provider/`.
-10. **Public OpenCode API only** (`@opencode/plugin` 2.4.1); the kit's forbidden list is final.
+10. **Public OpenCode API only** (`@opencode/plugin` 2.4.5); the kit's forbidden list is final.
 
 ## Contract wiring
 
@@ -130,7 +130,7 @@ scripts/record-fixture.mjs rebuilds fixtures/conformance.json from the manifest
 - `test/unit/fixture.test.ts` replays the fixture through the status handler and the act parser, so it cannot drift.
 - `test/unit/docs.test.ts` proves the README's sections, every relative link, the MkDocs site and its pinned requirements,
   and the `ci` aggregate that fails unless every job passed.
-- `test/host/catalog.test.ts` runs the built bundle in the real OpenCode 2.4.1 host: `catalog.list` over the contract's
+- `test/host/catalog.test.ts` runs the built bundle in the real OpenCode 2.4.5 host: `catalog.list` over the contract's
   two examples and the Brass target; `broker.read` with and without a consumer; `broker.act` preview and commit with a
   valid grant, and the missing, replayed and other-plan refusals; and `rpc.catalog.changed` when a plugin is added.
 - `test/host/access.test.ts` proves the catalogue's own ceiling on the same host: `read-only` refuses the commit even with

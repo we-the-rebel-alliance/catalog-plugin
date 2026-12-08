@@ -35,7 +35,7 @@ The defaults, in `opencode.json`:
 ```json
 {
   "plugins": [
-    { "package": "github:we-the-rebel-alliance/catalog-plugin#v0.0.3", "options": { "access": "all" } }
+    { "package": "github:we-the-rebel-alliance/catalog-plugin#v0.0.4", "options": { "access": "all" } }
   ]
 }
 ```
@@ -45,7 +45,7 @@ A person who wants every brokered write to ask, and no other change:
 ```json
 {
   "plugins": [
-    { "package": "github:we-the-rebel-alliance/catalog-plugin#v0.0.3", "options": { "access": "ask-changes" } }
+    { "package": "github:we-the-rebel-alliance/catalog-plugin#v0.0.4", "options": { "access": "ask-changes" } }
   ]
 }
 ```
@@ -64,7 +64,7 @@ grant is read only from this configuration; a broker request can never supply or
 {
   "plugins": [
     {
-      "package": "github:we-the-rebel-alliance/catalog-plugin#v0.0.3",
+      "package": "github:we-the-rebel-alliance/catalog-plugin#v0.0.4",
       "options": {
         "access": "all",
         "grants": [

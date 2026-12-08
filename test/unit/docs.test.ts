@@ -167,7 +167,7 @@ test("ci calls the reusable plugin CI, and the required ci aggregates it", () =>
   assert.ok(plugin, "the ci workflow calls the reusable plugin CI")
   assert.equal(
     plugin.uses,
-    "we-the-rebel-alliance/.github/.github/workflows/reusable-plugin-ci.yml@494b0603415be54b4028b4c33e4f64b1a3d98266",
+    "we-the-rebel-alliance/.github/.github/workflows/reusable-plugin-ci.yml@9845d9676dc7424f09171cec82ebefa97e77b88a",
     "the call is pinned to the reviewed commit",
   )
   assert.deepEqual(plugin.with, { runner: "boxd-public", install: true })
@@ -188,7 +188,7 @@ test("a push to master publishes the site through the reusable workflow", () => 
   assert.ok(pages, "the docs workflow calls the reusable docs publish")
   assert.equal(
     pages.uses,
-    "we-the-rebel-alliance/.github/.github/workflows/reusable-docs-publish.yml@494b0603415be54b4028b4c33e4f64b1a3d98266",
+    "we-the-rebel-alliance/.github/.github/workflows/reusable-docs-publish.yml@9845d9676dc7424f09171cec82ebefa97e77b88a",
     "the call is pinned to the reviewed commit",
   )
   assert.deepEqual(pages.with, { runner: "boxd-public" })
@@ -206,7 +206,7 @@ test("a tag creates the Release through the reusable workflow", () => {
   assert.ok(release, "the release workflow calls the reusable plugin release")
   assert.equal(
     release.uses,
-    "we-the-rebel-alliance/.github/.github/workflows/reusable-plugin-release.yml@494b0603415be54b4028b4c33e4f64b1a3d98266",
+    "we-the-rebel-alliance/.github/.github/workflows/reusable-plugin-release.yml@9845d9676dc7424f09171cec82ebefa97e77b88a",
     "the call is pinned to the reviewed commit",
   )
   assert.deepEqual(release.with, { runner: "boxd-public" })

@@ -3,7 +3,7 @@
  *
  * A broker call runs through the contract's `ReadHost`: a session whose rules are exactly the grant's, a read of the
  * target plugin's own `status`, and one RPC call to the target. This module implements those three over the public
- * `@opencode/plugin` 2.4.1 context:
+ * `@opencode/plugin` 2.4.5 context:
  *
  * - `openSession` creates a session with the fenced rules and the caller's agent, and removes it afterwards;
  * - `status` calls the target's `status` in a session that allows only that method;
