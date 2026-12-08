@@ -56,9 +56,6 @@ export function brokerActCommitHandler(runtime: HandlerRuntime): MethodHandler {
       if (outcome.phase !== "commit") {
         throw new SourceError({ code: "UNAVAILABLE", what: "the commit answered a preview", next: "Try again; if it keeps failing, report it to the plugin's maintainers." })
       }
-      // The target's own register emits the `changed` for the source this write changed; the catalog cannot name this
-      // method as a bus capability (the bus allows hyphens, the method id has underscores), and its own listing did not
-      // change. See the module comment; pull through the target's read is the truth.
       return { phase: "commit", result: outcome.result }
     },
   }

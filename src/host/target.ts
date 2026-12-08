@@ -1,7 +1,7 @@
 /**
  * One broker request's target and account, checked before anything runs.
  *
- * `package`, `version` and `manifestHash` describe the source's manifest (contract §14, issue #8). The installed copy
+ * `package`, `version` and `manifestHash` describe the source's manifest (contract §14). The installed copy
  * decides: a request for another version or another manifest hash is refused, so a consumer never reads under a
  * declaration the person did not consent to. The target's id and manifest always come from the package on disk.
  *
@@ -17,7 +17,7 @@ import { refuseFailure } from "../failure.ts"
 import type { CallHost } from "./broker.ts"
 
 /** The request's three references to the source's installed manifest. */
-export interface TargetRef {
+interface TargetRef {
   readonly package: string
   readonly version: string
   readonly manifestHash: string

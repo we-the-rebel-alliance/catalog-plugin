@@ -1,10 +1,11 @@
 # CI
 
-Every job runs on the organisation's own runners. This repository is public, so its jobs use `boxd-public`. The
-workflows are thin callers of the organisation's reusable workflows in
+Every job runs on the organisation's own runners. This repository is public, so its jobs use `boxd-public`. The CI and
+release workflows are thin callers of the organisation's reusable workflows in
 [`we-the-rebel-alliance/.github`](https://github.com/we-the-rebel-alliance/.github), each pinned to the commit this
-repository reviewed, except the two repository-style jobs that have no reusable equivalent. They run the same steps
-locally: `npm ci --ignore-scripts && npm run check`.
+repository reviewed. The site build and the jobs that publish it are written here, because the organisation's
+repository check reads the deploy job's own condition. They run the same steps locally:
+`npm ci --ignore-scripts && npm run check`.
 
 ## `ci.yml`
 
@@ -26,18 +27,19 @@ for approval before its jobs run.
 
 ## `docs.yml`
 
-A push to `master`, or a manual run, calls `reusable-docs-publish.yml`:
+A push to `master`, or a manual run, builds the site and publishes it:
 
 1. `mkdocs build --strict` with the pinned requirements.
 2. `actions/configure-pages`, then the site is uploaded as the Pages artefact.
 3. The deploy job publishes it, with `pages: write` and `id-token: write`.
 
-The calling job grants those two permissions and names `boxd-public`. The deploy job inside the reusable workflow
-carries the push-to-master condition, so a manual run from another branch builds the site and stops. Publishing needs
-Pages turned on for the repository, which is the master's setting.
+The deploy job carries `if: github.event_name == 'push' && github.ref == 'refs/heads/master'`, so a manual run from
+another branch builds the site and stops. Publishing needs Pages turned on for the repository, which is the master's
+setting.
 
-`docs.yml` sets no concurrency group of its own. The called workflow holds the `pages` group, and a caller that holds it
-too is cancelled at startup as a deadlock, with no job run.
+The workflow holds the `pages` concurrency group with `cancel-in-progress: false`, so one deploy runs at a time and a
+queued one waits rather than cancelling the run in flight. It sets `NODE_EXTRA_CA_CERTS` to the runner's CA bundle,
+because the `boxd-public` runner intercepts TLS and the Pages actions are Node actions.
 
 ## `release.yml`
 

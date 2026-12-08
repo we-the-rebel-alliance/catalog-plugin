@@ -35,7 +35,7 @@ function pinnedHeading(name: string, version: string): RegExp {
 }
 
 /** The packages a NOTICE does not name, in the order they were found. */
-export function missingNoticeSections(notice: string, packages: readonly string[]): string[] {
+function missingNoticeSections(notice: string, packages: readonly string[]): string[] {
   return packages.filter((name) => !heading(name).test(notice))
 }
 

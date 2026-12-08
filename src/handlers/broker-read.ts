@@ -1,7 +1,7 @@
 /**
  * `broker_read`: one read of a named plugin's source, for a consumer.
  *
- * The request is the contract's one `BrokerRequest` (contract §14, issue #8): `consumer` is the grant key, and
+ * The request is the contract's one `BrokerRequest` (contract §14): `consumer` is the grant key, and
  * `package`, `version` and `manifestHash` describe the source's installed manifest. The read runs through the
  * contract's `read` module: the source is declared, the person's grant (looked up by consumer in `options.grants`)
  * covers the source, account and scope, and the call runs in a session fenced by exactly that grant's rules. The

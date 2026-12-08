@@ -25,13 +25,13 @@ export const PACKAGES = {
 } as const
 
 /** The host public key the Brass test target verifies action grants with. */
-export interface GrantKey {
+interface GrantKey {
   readonly kid: string
   readonly publicKey: string
 }
 
 /** One RPC answer, or the contract code the host reported. */
-export type RpcResult = { readonly ok: true; readonly output: unknown } | { readonly ok: false; readonly code: string; readonly message: string }
+type RpcResult = { readonly ok: true; readonly output: unknown } | { readonly ok: false; readonly code: string; readonly message: string }
 
 /** A test's handle on the running host. */
 export interface Harness {
