@@ -4,7 +4,7 @@
  * The commit runs through the contract's `act` module. It takes the plan id the target's preview answered and the
  * host-signed grant for that plan; the target's `register` verifies the grant and spends the plan, and the catalog never
  * verifies a grant, never widens the grant's account or scope, and never holds either beyond this call. The grant travels
- * in the target's RPC envelope as `{ sessionID, input: { planId }, grant, consumer }` (docs/consumers.md §4 and §5).
+ * in the target's RPC envelope as `{ sessionID, input: { planId }, grant, consumer }` (docs/guides/consumers.md §4 and §5).
  *
  * The method itself is class `write` with `effect: ask`, so the catalog's own door asks the person before it forwards;
  * an app answers that ask and signs the target grant for the same confirmation. Under `access: read-only` the commit is

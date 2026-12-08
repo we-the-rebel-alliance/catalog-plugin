@@ -18,6 +18,16 @@ function prose(text: string): string {
     .replace(/`[^`\n]*`/g, "")
 }
 
+/**
+ * The prose with each link's target and each bare URL removed: an address and a heading anchor such as `#readme` are
+ * identifiers, not a reference to an issue. The label stays, since it is what a person reads.
+ */
+function proseWithoutLinks(text: string): string {
+  return prose(text)
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/\b[a-z][a-z0-9+.-]*:\/\/[^\s)>\]]+/g, " ")
+}
+
 /** Every markdown file under docs/, relative to the repository root. */
 function docPages(dir = "docs"): string[] {
   const pages: string[] = []
@@ -153,13 +163,14 @@ test("the site carries OpenMono and Inter itself, and asks no font host", () => 
 })
 
 test("no page a person reads names an issue, a decision or a history", () => {
-  // The organisation's repository style: prose says what is true today. A code span, a path and a link's target are
-  // identifiers, so `prose` drops them before the page is read.
+  // The organisation's repository style: prose says what is true today. `prose` drops fenced code, HTML comments and
+  // inline code, and `proseWithoutLinks` drops a link's target and a bare URL, since those are identifiers.
   const pages = ["README.md", ...docPages()]
   const found: string[] = []
   for (const page of pages) {
-    for (const [index, line] of prose(read(page)).split("\n").entries()) {
-      const hit = /(?<![\w/])#\d+|\bD\d{3,4}\b/i.exec(line)
+    for (const [index, line] of proseWithoutLinks(read(page)).split("\n").entries()) {
+      // A bare `#123` and a `<repository>#123` are both a reference to an issue, as the organisation's check reads them.
+      const hit = /#\d+|\bD\d{3,4}\b/i.exec(line)
       if (hit !== null) found.push(`${page}:${index + 1}: ${hit[0]}`)
     }
   }
