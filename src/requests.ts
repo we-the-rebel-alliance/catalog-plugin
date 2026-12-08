@@ -1,7 +1,7 @@
 /**
  * The two wire requests the catalog accepts, and the status answer it relays.
  *
- * A read request is the contract's own `BrokerRequest` (contract §14, issue #8): `consumer` is the grant key, and
+ * A read request is the contract's own `BrokerRequest` (contract §14): `consumer` is the grant key, and
  * `package`, `version` and `manifestHash` describe the source's installed manifest. `isBrokerRequest` checks it,
  * refusing unknown keys and a request without a consumer.
  *
@@ -13,7 +13,7 @@
 import { isBrokerRequest } from "@we-the-rebel-alliance/plugin-contract/catalog"
 
 /** A value checked, or every problem with it. */
-export type Parsed<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly problems: readonly string[] }
+type Parsed<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly problems: readonly string[] }
 
 /** The fields every act request carries, beside the action. */
 interface ActBase {
@@ -29,12 +29,12 @@ interface ActBase {
 }
 
 /** A preview request: the action's input, checked by the target plugin. */
-export interface ActPreviewRequest extends ActBase {
+interface ActPreviewRequest extends ActBase {
   readonly input?: Readonly<Record<string, unknown>>
 }
 
 /** A commit request: the plan the target's preview answered, and the host-signed grant for it. */
-export interface ActCommitRequest extends ActBase {
+interface ActCommitRequest extends ActBase {
   readonly planId: string
   /** The target's grant; absent is refused by the contract's `act` before any target call. */
   readonly grant?: string

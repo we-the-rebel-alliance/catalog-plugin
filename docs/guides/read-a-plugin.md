@@ -65,8 +65,8 @@ A consumer's broker transport can pass that straight through without reading a s
   request.
 - The session's rules are exactly the grant's: everything is denied, then the source's method and its declared
   operations are allowed for the granted account. The catalogue adds no operation and substitutes no account.
-- The target plugin's own `access` setting is final on top of this. One known contract issue still lets a target
-  method-level `deny` be overridden by a fenced read; the fix belongs to the contract.
+- The target plugin's own `access` setting is final on top of this. A method the target turned off is refused with
+  `PERMISSION_DENIED`, a read included, even though the fence allows it.
 
 ## Next
 

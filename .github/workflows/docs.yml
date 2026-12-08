@@ -1,13 +1,15 @@
 name: docs
 
-# A push to master builds the MkDocs site and publishes it to GitHub Pages through the organisation's reusable
-# workflow. The deploy job inside it carries the push-to-master condition, so a manual run from another branch builds
-# and stops. Turning Pages on is a repository setting, and the master's.
+# Builds the MkDocs site on every push to master and every manual run, and publishes it to GitHub Pages only from a
+# push to master. The deploy job carries the condition, so a manual run from another branch builds the site and stops.
+# Turning Pages on is a repository setting, and the master's.
 #
-# This repository is public, so the job asks for the org's public runner, `boxd-public`.
+# The build and deploy are the organisation's reusable docs publish workflow's steps, held here so that the deploy's
+# condition is a job in this repository: `principles/scripts/repository-check` reads the deploying job's own `if:` and
+# cannot see one that lives in another workflow.
 #
-# This workflow sets no concurrency group of its own. The called workflow holds the `pages` group, and a caller that
-# holds it too is cancelled at startup: GitHub reports a deadlock between the top level workflow and the `pages` job.
+# This repository is public, so every job asks for the org's public runner, `boxd-public`, and every action is pinned
+# by a commit.
 
 on:
   push:
@@ -18,13 +20,58 @@ on:
 permissions:
   contents: read
 
+# One deploy at a time. A queued run waits for the one in flight and never cancels it, because a cancelled deploy can
+# leave the site half published.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+# The `boxd-public` runner intercepts outbound TLS with its own CA, which the OS bundle trusts at
+# `/etc/ssl/certs/ca-certificates.crt`. The Pages actions are Node actions, and Node reads that bundle only when this
+# variable names it; without it they fail with `self-signed certificate in certificate chain`.
+env:
+  NODE_EXTRA_CA_CERTS: /etc/ssl/certs/ca-certificates.crt
+
 jobs:
-  pages:
-    name: pages
+  build:
+    name: build
+    runs-on: boxd-public
+    timeout-minutes: 15
+    # `configure-pages` reads the repository's Pages configuration with the token, so this job names both scopes: a
+    # job-level block sets every scope it does not name to `none`.
     permissions:
       contents: read
       pages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the pinned docs tools
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/docs"
+          "$RUNNER_TEMP/docs/bin/pip" install --disable-pip-version-check -r docs/requirements.txt
+          echo "$RUNNER_TEMP/docs/bin" >> "$GITHUB_PATH"
+      - name: Build the site
+        run: mkdocs build --strict
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: site
+
+  deploy:
+    name: deploy
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    runs-on: boxd-public
+    timeout-minutes: 15
+    permissions:
+      pages: write
       id-token: write
-    uses: we-the-rebel-alliance/.github/.github/workflows/reusable-docs-publish.yml@9845d9676dc7424f09171cec82ebefa97e77b88a
-    with:
-      runner: boxd-public
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

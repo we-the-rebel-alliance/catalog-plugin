@@ -36,7 +36,7 @@ verifies a grant, never widens the person's grant, and keeps no grant, plan or s
 | `npx plugin-kit docs` | regenerates the generated doc sections from the manifest |
 | `npm run fixtures` | rebuilds `fixtures/conformance.json` from the manifest |
 | `npx plugin-kit release <version>` | cuts a release; CI publishes it |
-| `.venv/bin/mkdocs build --strict` | builds the docs site; CI runs it in the `docs` job |
+| `/tmp/catalog-docs/bin/mkdocs build --strict --site-dir /tmp/catalog-site` | builds the docs site outside the tree, so `plugin-kit check` reads only committed files; CI runs it in the `docs` job |
 
 The tests use Node 24's own test runner. `npm run check` runs the lint gate, then bundles `dist/` and fails when the committed bundle differs from a fresh one.
 

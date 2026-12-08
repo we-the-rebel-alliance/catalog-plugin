@@ -18,6 +18,16 @@ function prose(text: string): string {
     .replace(/`[^`\n]*`/g, "")
 }
 
+/**
+ * The prose with each link's target and each bare URL removed: an address and a heading anchor such as `#readme` are
+ * identifiers, not a reference to an issue. The label stays, since it is what a person reads.
+ */
+function proseWithoutLinks(text: string): string {
+  return prose(text)
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/\b[a-z][a-z0-9+.-]*:\/\/[^\s)>\]]+/g, " ")
+}
+
 /** Every markdown file under docs/, relative to the repository root. */
 function docPages(dir = "docs"): string[] {
   const pages: string[] = []
@@ -152,6 +162,27 @@ test("the site carries OpenMono and Inter itself, and asks no font host", () => 
   }
 })
 
+test("no page a person reads names an issue, a decision or a history", () => {
+  // The organisation's repository style: prose says what is true today. `prose` drops fenced code, HTML comments and
+  // inline code, and `proseWithoutLinks` drops a link's target and a bare URL, since those are identifiers.
+  const pages = ["README.md", ...docPages()]
+  const found: string[] = []
+  for (const page of pages) {
+    for (const [index, line] of proseWithoutLinks(read(page)).split("\n").entries()) {
+      // A bare `#123` and a `<repository>#123` are both a reference to an issue, as the organisation's check reads them.
+      const hit = /#\d+|\bD\d{3,4}\b/i.exec(line)
+      if (hit !== null) found.push(`${page}:${index + 1}: ${hit[0]}`)
+    }
+  }
+  assert.deepEqual(found, [])
+})
+
+test("the target's own access setting is stated as final, with no open contract limit", () => {
+  for (const page of ["README.md", "docs/development/security.md", "docs/guides/read-a-plugin.md"]) {
+    assert.doesNotMatch(read(page), /method-level `deny`|known contract (?:limit|issue)/, `${page} states the target's rule as final`)
+  }
+})
+
 test("ci calls the reusable plugin CI, and the required ci aggregates it", () => {
   const workflow = parse(read(".github/workflows/ci.yml")) as Workflow
   const trigger = workflow.on as
@@ -182,25 +213,31 @@ test("ci calls the reusable plugin CI, and the required ci aggregates it", () =>
   assert.match(aggregate, /!= "success"/, "ci fails on any result that is not success")
 })
 
-test("a push to master publishes the site through the reusable workflow", () => {
+test("a push to master builds the site and publishes it to Pages", () => {
   const workflow = parse(read(".github/workflows/docs.yml")) as Workflow
-  const pages = workflow.jobs?.pages
-  assert.ok(pages, "the docs workflow calls the reusable docs publish")
-  assert.equal(
-    pages.uses,
-    "we-the-rebel-alliance/.github/.github/workflows/reusable-docs-publish.yml@9845d9676dc7424f09171cec82ebefa97e77b88a",
-    "the call is pinned to the reviewed commit",
-  )
-  assert.deepEqual(pages.with, { runner: "boxd-public" })
-  // A job-level permissions block sets every scope it does not name to none, so the called workflow needs contents:
-  // read named here or its token carries contents: none and the run fails at startup.
-  assert.deepEqual(pages.permissions, { contents: "read", pages: "write", "id-token": "write" })
-  // The called workflow holds the `pages` concurrency group. A caller that holds it too is cancelled at startup, as a
-  // deadlock between the top level workflow and the `pages` job, so the caller names no group.
-  assert.equal(workflow.concurrency, undefined, "the docs workflow leaves the pages group to the called workflow")
   const trigger = workflow.on as { readonly push?: { readonly branches?: readonly string[] }; readonly workflow_dispatch?: unknown } | undefined
-  assert.deepEqual(trigger?.push?.branches, ["master"])
-  assert.ok(trigger?.workflow_dispatch !== undefined, "the site can be published by hand")
+  assert.deepEqual(trigger?.push?.branches, ["master"], "the site is published from a push to master")
+  assert.ok(trigger?.workflow_dispatch !== undefined, "the site can be built by hand")
+  // The deploy's condition is a job here, not inside the reusable workflow, so the organisation's repository check can
+  // read it: a manual run from another branch builds the site and stops.
+  assert.deepEqual(workflow.concurrency, { group: "pages", "cancel-in-progress": false })
+
+  const build = workflow.jobs?.build
+  assert.ok(build, "the docs workflow has the build job")
+  assert.equal(build["runs-on"], "boxd-public")
+  assert.deepEqual(build.permissions, { contents: "read", pages: "write" })
+  const buildSteps = (build.steps ?? []).map((step) => `${step.uses ?? ""} ${step.run ?? ""}`).join("\n")
+  assert.match(buildSteps, /mkdocs build --strict/, "the build runs the strict site build")
+  assert.match(buildSteps, /actions\/configure-pages@[0-9a-f]{40} /, "the build configures Pages, pinned by commit")
+  assert.match(buildSteps, /actions\/upload-pages-artifact@[0-9a-f]{40} /, "the build uploads the site, pinned by commit")
+
+  const deploy = workflow.jobs?.deploy
+  assert.ok(deploy, "the docs workflow has the deploy job")
+  assert.equal(deploy.if, "github.event_name == 'push' && github.ref == 'refs/heads/master'", "the deploy is held to a push to master")
+  assert.equal(deploy["runs-on"], "boxd-public")
+  assert.deepEqual(deploy.permissions, { pages: "write", "id-token": "write" })
+  const deploySteps = (deploy.steps ?? []).map((step) => step.uses ?? "").join("\n")
+  assert.match(deploySteps, /actions\/deploy-pages@[0-9a-f]{40}$/, "the deploy publishes, pinned by commit")
 })
 
 test("a tag creates the Release through the reusable workflow", () => {

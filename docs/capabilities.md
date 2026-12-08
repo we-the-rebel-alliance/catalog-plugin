@@ -54,7 +54,7 @@ again before it reads or acts under the new one.
 ## `broker_read`
 
 One read of a named plugin's source for a consumer, through the contract's `read` module. The request is the contract's
-`BrokerRequest` (issue #8): `consumer` is the grant key, and `package`, `version` and `manifestHash` describe the
+`BrokerRequest` (contract §14): `consumer` is the grant key, and `package`, `version` and `manifestHash` describe the
 source's installed manifest. The catalogue compares them with the installed copy and refuses another declaration with
 `PERMISSION_DENIED`.
 

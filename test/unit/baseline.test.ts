@@ -51,6 +51,30 @@ test("the agent guide points at the contract's reference pages", () => {
   assert.equal(guide.includes("plugin-contract/blob/master/docs/contract.md"), false, "the old contract link is gone")
 })
 
+test("every page links the contract's reference pages, not the paths it moved from", () => {
+  // Both old paths return 404 on the contract's default branch, and a reader who follows one finds nothing.
+  for (const page of ["README.md", "AGENTS.md", "CONTRIBUTING.md"]) {
+    const text = read(page)
+    assert.equal(text.includes("plugin-contract/blob/master/docs/contract.md"), false, `${page} links no moved contract page`)
+    assert.equal(text.includes("plugin-contract/blob/master/docs/plugin-standard.md"), false, `${page} links no moved standard page`)
+    for (const link of text.matchAll(/plugin-contract\/blob\/master\/(docs\/[^)\s]+)/g)) {
+      assert.match(link[1] ?? "", /^docs\/(?:reference|guides|getting-started)\//, `${page}: ${link[0]} is a page the contract keeps`)
+    }
+  }
+})
+
+test("every docs command builds the site outside the tree", () => {
+  // `plugin-kit check` reads the tracked files, and a `.venv/` or `site/` inside the tree is a file it would read. The
+  // pages below give a person the local command, so each names `/tmp/catalog-docs` and writes its site to `/tmp`.
+  for (const page of ["AGENTS.md", "README.md", "CONTRIBUTING.md", "docs/development/ci.md", "docs/development/testing.md"]) {
+    const text = read(page)
+    assert.equal(text.includes(".venv/bin/mkdocs"), false, `${page} runs no mkdocs from a virtual environment in the tree`)
+    for (const command of text.matchAll(/[^\s`]*catalog-docs\/bin\/mkdocs build[^\n`]*/g)) {
+      assert.match(command[0], /--site-dir \/tmp\/catalog-site/, `${page}: \`${command[0]}\` writes its site outside the tree`)
+    }
+  }
+})
+
 test("CODEOWNERS keeps the template's teams", () => {
   const owners = read(".github/CODEOWNERS")
   for (const rule of [

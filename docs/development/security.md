@@ -29,9 +29,8 @@ something a request supplies: the catalogue looks the consumer's grant up, and t
 - the account alias must be one the target's own status lists;
 - `broker_act_commit` is class `write` with `effect: ask`, so it always asks the person before it forwards, and under
   `access: read-only` it is off even with a valid grant;
-- the target plugin's own `access` setting is final on top of all of this, with one known contract issue: a target
-  method-level `deny` on a read is overridden by a fenced read until plugin-contract#76 is fixed. These docs state that
-  limit; the fix belongs to the contract.
+- the target plugin's own `access` setting is final on top of all of this: a method the target turned off is refused
+  with `PERMISSION_DENIED`, a read included, even in a session whose fence allows it.
 
 An `allow` rule in the caller's session is not a confirmation: a non-read RPC call without an answered ask is refused
 with `PERMISSION_DENIED` by the contract's `register`. The catalogue's commit asks in the calling session; an app answers

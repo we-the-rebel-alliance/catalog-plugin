@@ -82,7 +82,7 @@ export function grantsOf(options: Readonly<Record<string, unknown>>): readonly G
 }
 
 /** True when every requested scope value is in the grant's scope; an absent grant scope is the whole source. */
-export function scopeCovers(grant: GrantSpec, scope: Readonly<Record<string, readonly string[]>> | undefined): boolean {
+function scopeCovers(grant: GrantSpec, scope: Readonly<Record<string, readonly string[]>> | undefined): boolean {
   if (grant.scope === undefined) return true
   for (const [key, values] of Object.entries(scope ?? {})) {
     const granted = grant.scope[key]

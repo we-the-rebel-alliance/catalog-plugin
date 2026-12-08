@@ -28,7 +28,7 @@ export function refuseFailure(failure: ReadFailure): never {
 }
 
 /** An error's contract code and one-line message, for a status the catalog relays rather than throws. */
-export interface DescribedError {
+interface DescribedError {
   readonly code: string
   readonly message: string
 }

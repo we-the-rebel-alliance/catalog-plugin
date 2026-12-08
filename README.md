@@ -45,7 +45,7 @@ the person's grant, and the target plugin's own `access` setting stays final.
 - **The person's grant is the fence.** Catalogue looks the consumer's grant up itself; a request can never supply or widen
   one.
 - **The target's rules stay final.** The target plugin's own `access` setting and its method rules apply on top of the
-  catalogue's, with one known contract limit on a read whose method-level rule is `deny`.
+  catalogue's, so a method the target turned off is refused even in a fenced read or an ask.
 - **Preview, then commit.** A preview writes nothing, and the commit carries the grant signed for exactly that plan.
 - **No accounts, no credentials, no network.** The catalogue signs in to nothing and names no URL.
 - **Nothing kept beyond a call.** No grant, plan or session survives the call that used it.

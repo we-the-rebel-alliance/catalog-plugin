@@ -13,7 +13,7 @@ import type { Plugin } from "@opencode/plugin"
 import type { Bus } from "@we-the-rebel-alliance/plugin-contract/bus"
 
 /** What the watcher reads from the host: its plugin inventory and its event stream. */
-export type WatchContext = Pick<Plugin.Context, "plugin" | "event">
+type WatchContext = Pick<Plugin.Context, "plugin" | "event">
 
 /** One inventory entry as the signature reads it: identity, source and state, never content. */
 function entryOf(plugin: Awaited<ReturnType<WatchContext["plugin"]["list"]>>["data"][number]): string {
