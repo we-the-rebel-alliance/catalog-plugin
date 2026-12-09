@@ -30,7 +30,7 @@ then runs `plugin-kit check` and `plugin-kit docs --check`.
 
 | Suite | Proves |
 |---|---|
-| `test/unit/` | The manifest, the package and the handler table name the same methods; the two wire requests and the relayed status shape; a failure keeps its contract code; the fixture replays; the notices are current; the skill loader parses YAML; the repository's docs read clean. |
+| `test/unit/` | The manifest, the package and the handler table name the same methods; the two wire requests and the relayed status shape; a failure keeps its contract code; the fixture replays; the notices are current; the skill loader parses YAML; the lockfile resolves past its advisory; one version runs through every install line and the changelog; the brand guard finds a planted name; the template baseline holds; the repository's docs read clean. |
 | `test/host/` | The built bundle runs on the real OpenCode 2.4.5 host, over the real RPC door: the listing, a brokered read with and without a consumer, a preview and a commit with a valid grant and its refusals, the access ceiling, the grants boundary, the skills, and `rpc.catalog.changed` when a plugin is added. |
 | `test/pack/` | The packed tarball installs with `opencode plugin add` and starts. |
 

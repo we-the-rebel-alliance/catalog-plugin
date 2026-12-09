@@ -57,9 +57,9 @@ provider, so its recording is its declaration: the status answer, the one bus ev
 non-read input for the RPC confirmation. `npm run fixtures` rebuilds it from the manifest; `test/unit/fixture.test.ts`
 replays it so it cannot drift.
 
-The two directories under `test/fixtures/contract-examples/` are the contract's own example plugins, copied verbatim
-from the contract at the pinned commit and used only as host-test packages. They are never bundled or published, and
-`plugin-kit check` does not read them as this plugin's docs.
+The two directories under `test/fixtures/contract-examples/` are the contract's own example plugins, copied from its
+`v0.0.0` release with the fixes their own README records, and used only as host-test packages. They are never bundled or
+published, and `plugin-kit check` does not read them as this plugin's docs.
 
 ## Releases
 

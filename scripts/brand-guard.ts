@@ -179,7 +179,7 @@ function stripHashOrDash(text: string, marker: "#" | "--"): string {
 }
 
 /** Drop comments from one file, leaving strings alone. */
-export function withoutComments(file: string, text: string): string {
+function withoutComments(file: string, text: string): string {
   const extension = path.extname(file)
   if (extension === ".html") return text.replace(/<!--[\s\S]*?-->/gu, " ")
   if (extension === ".yml" || extension === ".yaml" || extension === ".sh") return stripHashOrDash(text, "#")
@@ -197,7 +197,7 @@ export function namesIn(file: string, text: string): Set<string> {
 }
 
 /** The allowlist: its groups, and each group's removal release. */
-export interface Allowlist {
+interface Allowlist {
   readonly allowed: ReadonlyMap<string, ReadonlySet<string>>
   readonly removeIn: Readonly<Record<string, string>>
 }

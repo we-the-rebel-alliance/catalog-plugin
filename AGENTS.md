@@ -53,7 +53,8 @@ src/watch.ts              the installed-set signature and its `rpc.catalog.chang
 src/grants.ts             the person's consumer grants from options, and the lookup a broker call runs before a fence
 src/skills.ts             reads skills/*/SKILL.md, parses the YAML frontmatter and registers each with ctx.skill.transform
 src/failure.ts            a contract failure reported in the contract's form, redacted
-test/unit/                the manifest, the requests, the failures, the fixture, the notices, the skills and the repository's docs
+test/unit/                the manifest, the requests, the failures, the fixture, the skills, the notices, the lockfile,
+                          the release, the brand guard, the baseline and the repository's docs
 test/host/                the built bundle on the real OpenCode 2.4.5 host, over the real RPC door
 test/fixtures/            the contract's two examples and the Brass action target, laid into a temp cache
 skills/catalog/SKILL.md   the agent guide
@@ -130,6 +131,12 @@ scripts/record-fixture.mjs rebuilds fixtures/conformance.json from the manifest
 - `test/unit/fixture.test.ts` replays the fixture through the status handler and the act parser, so it cannot drift.
 - `test/unit/docs.test.ts` proves the README's sections, every relative link, the MkDocs site and its pinned requirements,
   and the `ci` aggregate that fails unless every job passed.
+- `test/unit/baseline.test.ts` proves the template baseline: the private package, the lint gate, the MkDocs name, the
+  organisation defaults it does not copy, the contract links and the docs commands that build outside the tree.
+- `test/unit/brand.test.ts` proves the brand guard finds a planted name, a regex body and a stale removal release.
+- `test/unit/lockfile.test.ts` proves cross-spawn resolves past its advisory and the contract is fetched over HTTPS.
+- `test/unit/notice.test.ts` proves every package inlined into `dist/` has its licence text in `NOTICE`.
+- `test/unit/release.test.ts` proves one version across `package.json`, the lockfile, every install line and the changelog.
 - `test/host/catalog.test.ts` runs the built bundle in the real OpenCode 2.4.5 host: `catalog.list` over the contract's
   two examples and the Brass target; `broker.read` with and without a consumer; `broker.act` preview and commit with a
   valid grant, and the missing, replayed and other-plan refusals; and `rpc.catalog.changed` when a plugin is added.
@@ -159,6 +166,6 @@ manifest, not the section. Hand-written text is plain English: short sentences, 
 - Adding runtime dependencies, peer dependencies or lifecycle scripts.
 - Naming any app in code, manifest or docs, except in an `x-<app>` key.
 - Copying contract code into this repository; the two example packages under `test/fixtures/contract-examples/` are test
-  data copied verbatim from the contract at the pinned commit, never bundled, and they exist only so the host test can
-  install the contract's own examples.
+  data copied from the contract's `v0.0.0` release with the fixes its own README records, never bundled, and they exist
+  only so the host test can install the contract's own examples.
 - Pushing to `master` or merging a branch: pull requests only.
