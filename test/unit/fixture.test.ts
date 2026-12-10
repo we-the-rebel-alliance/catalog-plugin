@@ -1,9 +1,9 @@
 /**
  * `fixtures/conformance.json` is the plugin's own evidence to the kit, and it may not drift from the manifest.
  *
- * The fixture is rebuilt with `npm run fixtures` from the manifest; this test replays the values it records — the status
+ * The fixture is rebuilt with `npm run fixtures` from the manifest. This test replays the values it records: the status
  * answer through the status handler, the namespace line against the summary, the bus event against the declaration, and
- * the recorded non-read input through the act parser — so a changed handler fails here instead of in CI's T1.
+ * the recorded non-read input through the act parser. So a changed handler fails here instead of in CI's T1.
  */
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"

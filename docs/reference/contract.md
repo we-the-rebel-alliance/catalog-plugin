@@ -16,7 +16,7 @@ one.
 Catalogue is not a plugin runtime, a provider connector or a grant verifier. It does not load or install plugins, reach a
 vendor's API or MCP server, hold a credential, verify a grant or spend a plan on the target's behalf.
 
-[OpenCode](https://github.com/sst/opencode) hosts and loads the plugins and supplies the session, RPC and tool surfaces.
+[OpenCode](https://github.com/anomalyco/opencode) hosts and loads the plugins and supplies the session, RPC and tool surfaces.
 [plugin-contract](https://github.com/we-the-rebel-alliance/plugin-contract) holds the protocol, the conformance suite
 and the fence that binds a call to the grant. Each provider's plugin holds its own integration with its vendor's API or
 MCP server.

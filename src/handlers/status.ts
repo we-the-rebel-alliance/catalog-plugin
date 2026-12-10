@@ -2,7 +2,7 @@
  * `status`: what a person and an app read before anything else. It carries no content and no credential.
  *
  * `statusAnswer` from the contract assembles the whole answer: the manifest's identity and host range, the installed and
- * host versions, the empty account list, and what `call.unguardedAgents()` answered — the agents whose rules no longer
+ * host versions, the empty account list, and what `call.unguardedAgents()` answered: the agents whose rules no longer
  * give the generated access rules their effect, or the one line why the list could not be read. The status builder turns
  * a failed list into an `error` state with a redacted next step, so the handler keeps no state between `register` and
  * the call and catches nothing itself.

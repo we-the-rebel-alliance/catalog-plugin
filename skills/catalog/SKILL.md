@@ -28,7 +28,7 @@ the broker request. A target with several aliases and no `account` is `ACCOUNT_R
 
 ## Access levels
 
-`catalog.list`, `broker.read` and `broker.act` are reads and run at every level. `broker.act_commit` is a write with
+`catalog.list`, `broker_read` and `broker_act` are reads and run at every level. `broker_act_commit` is a write with
 `effect: ask`: it asks at `all` and `ask-changes`, and is off at `read-only`. The target plugin's own access setting is
 final on top.
 

@@ -2,7 +2,7 @@
  * The plugin's one entry: `Plugin.define({ id, setup })`, the host gate, the skills, one `register` call and the
  * installed-set watcher.
  *
- * `register` wires doors 1–3 from `handlers`, generates the access rules and builds the typed bus from its one RPC
+ * `register` wires doors 1 to 3 from `handlers`, generates the access rules and builds the typed bus from its one RPC
  * registration; this file never calls `ctx.tool`, `ctx.rpc.register` or `ctx.permission` itself. `src/host/` is the one
  * place the catalog opens a session or calls a target plugin's RPC.
  */

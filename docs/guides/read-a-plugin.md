@@ -19,14 +19,16 @@ Put the contract's `BrokerRequest` inside `request`:
       "manifestHash": "sha256:…",
       "source": "acme.notes",
       "account": "work",
-      "cursor": "<optional cursor>",
+      "scope": { "spaces": ["space-research"] },
       "since": "<optional instant>",
-      "limit": 20,
-      "pick": { "spaces": ["space-research"] }
+      "limit": 20
     }
   }
 }
 ```
+
+An events read takes `cursor`, `since` and `limit`. A snapshot read takes `params` and `pick` instead. The read checks
+the inputs against the source's kind.
 
 | Field | Required | Meaning |
 |---|---|---|
@@ -37,7 +39,9 @@ Put the contract's `BrokerRequest` inside `request`:
 | `source` | yes | The target source, such as `acme.notes`. |
 | `account` | for several | One alias the target's own status lists. One alias may be omitted. |
 | `scope` | no | The part of the source to read. It must stay inside the grant. |
-| `cursor`, `since`, `limit`, `pick` | no | The read's own options, passed through to the target. |
+| `cursor`, `since`, `limit` | no | The read's own options, passed through to the target. |
+| `pick` | no | The paths to keep in a snapshot's answer. |
+| `params` | no | A snapshot read's declared params, passed through to the target. |
 
 No key outside the request is allowed. A typo is `INPUT_INVALID`, not a silently ignored field.
 
@@ -46,7 +50,7 @@ No key outside the request is allowed. A typo is `INPUT_INVALID`, not a silently
 The answer is the contract's `BrokerAnswer`:
 
 ```json
-{ "offered": true, "ok": true, "value": { "items": [], "cursor": null } }
+{ "offered": true, "ok": true, "value": { "events": [], "cursor": "…", "more": false } }
 ```
 
 The `value` is the target's page or snapshot, untransformed. A refusal keeps the contract's shape:

@@ -6,8 +6,8 @@ plugin's own `actions` entry, read from the manifest `catalog.list` returns; the
 declares no action of its own: the broker carries the target's plan id and grant inside the request, so it cannot also
 be a contract action without replacing that protocol.
 
-plugin-contract's docs name the broker calls `broker.read` and `broker.act`. A method name is `[a-z][a-z0-9_]*`
-(contract §4), so the dot cannot be part of it: the RPC methods are `broker_read`, `broker_act` and
+plugin-contract's docs name the broker calls `broker.read` and `broker.act`. A method name holds only lowercase letters,
+digits and underscores, so the dot cannot be part of it: the RPC methods are `broker_read`, `broker_act` and
 `broker_act_commit`, at `/api/rpc/catalog/broker_read`, `/api/rpc/catalog/broker_act` and
 `/api/rpc/catalog/broker_act_commit`.
 

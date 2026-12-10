@@ -1,8 +1,8 @@
 /**
  * The real OpenCode 2.4.5 host for the catalog's host tests.
  *
- * The harness lays three real plugins into a temporary OpenCode cache — the contract's Harbour and Glyph examples, and
- * the Brass test target — starts the embedded `@opencode/sdk` host with them in its config, and loads the built catalog
+ * The harness lays three real plugins into a temporary OpenCode cache: the contract's Harbour and Glyph examples, and
+ * the Brass test target. It starts the embedded `@opencode/sdk` host with them in its config, and loads the built catalog
  * (`dist/index.js`) as an SDK plugin. It then drives the catalog over the real RPC door, answers a permission ask where
  * an app would, and records the events the catalog emits.
  *
@@ -35,10 +35,6 @@ type RpcResult = { readonly ok: true; readonly output: unknown } | { readonly ok
 
 /** A test's handle on the running host. */
 export interface Harness {
-  /** The project directory the host runs in. */
-  readonly directory: string
-  /** The temporary OpenCode cache the packages are installed in. */
-  readonly cache: string
   /** A fresh session; the default names the `build` agent, and `{}` names none. */
   session(options?: { readonly agent?: string }): Promise<string>
   /** Call one catalog RPC method; `answerAsk` answers the confirmation ask an app would answer. */
@@ -247,8 +243,6 @@ export async function startHost(options: {
     }
 
     return {
-      directory,
-      cache,
       session,
       call,
       async addPlugin() {

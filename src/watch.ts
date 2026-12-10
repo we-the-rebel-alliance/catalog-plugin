@@ -5,8 +5,8 @@
  * signature, and on a change emits its `changed` nudge: `{ capability: "catalog.list", account: "default", reason:
  * "installed" }`. The nudge carries no content; an app re-reads `catalog.list` through the RPC door.
  *
- * The signature covers every plugin the host lists — package targets and versions, local paths, and a failed plugin's
- * error — so an install, an update, a removal and a load failure each count. The watcher is one subscription for the
+ * The signature covers every plugin the host lists: package targets and versions, local paths, and a failed plugin's
+ * error. So an install, an update, a removal and a load failure each count. The watcher is one subscription for the
  * plugin's lifetime; it is not a per-request hook.
  */
 import type { Plugin } from "@opencode/plugin"

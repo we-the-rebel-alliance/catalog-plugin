@@ -33,8 +33,8 @@ Start OpenCode and ask the session to list the installed plugins with `catalog`.
 the answer names every installed package with its manifest hash and its own status. The plugin's own `status` method
 also reports its version, the OpenCode release and range, and the agents that still lack the generated access rules.
 
-A plugin whose `status` is `ok: false` failed on its own; the listing is still valid, and its `nextStep` names what to
-do for that plugin.
+A plugin whose `status` is `ok: false` failed on its own; the listing is still valid, and its `code` and `message` name
+the fault and its next step.
 
 ## The host gate
 

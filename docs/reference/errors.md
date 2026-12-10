@@ -32,8 +32,8 @@ A read or an action runs in the target plugin, so the target's own refusals reac
 
 ## A plugin in the listing has `status.ok: false`
 
-That plugin's own status failed; the rest of the listing is still valid. Its `nextStep` names what to do for that
-plugin. The catalogue does not guess a status it could not read.
+That plugin's own status failed; the rest of the listing is still valid. Its `code` and `message` name the fault and
+its next step. The catalogue does not guess a status it could not read.
 
 ## Report a fault
 
