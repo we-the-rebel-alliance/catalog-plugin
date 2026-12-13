@@ -18,6 +18,7 @@ import { DENY_ALL, type PermissionRule } from "@we-the-rebel-alliance/plugin-con
 import { listInstalledPlugins, type CatalogListing, type CatalogPlugin } from "@we-the-rebel-alliance/plugin-contract/catalog"
 import { SourceError } from "@we-the-rebel-alliance/plugin-contract/events"
 import type { ReadHost } from "@we-the-rebel-alliance/plugin-contract/read"
+import type { MethodCall as ContractMethodCall } from "@we-the-rebel-alliance/plugin-contract/register"
 
 /** One RPC method of a target plugin, called with the envelope OpenCode's RPC door takes. */
 type MethodCall = (envelope: unknown, options?: { readonly signal?: AbortSignal }) => Promise<unknown>
@@ -41,8 +42,11 @@ function statusRules(pluginID: string): readonly PermissionRule[] {
   return [DENY_ALL, { action: `${pluginID}.status`, resource: "*", effect: "allow" }]
 }
 
-/** A call host over the real plugin context, for the agent of the session that asked. */
-export function callHost(context: Plugin.Context, agent: string): CallHost {
+/** A call host over the real plugin context, for the calling handler's agent and trace context. */
+export function callHost(context: Plugin.Context, caller: string | Pick<ContractMethodCall, "agent" | "traceparent" | "tracestate">): CallHost {
+  const agent = typeof caller === "string" ? caller : caller.agent
+  const traceparent = typeof caller === "string" ? undefined : caller.traceparent
+  const tracestate = typeof caller === "string" ? undefined : caller.tracestate
   let cached: Promise<CatalogListing> | undefined
   const listing = (): Promise<CatalogListing> => (cached ??= listInstalledPlugins(context))
 
@@ -78,7 +82,14 @@ export function callHost(context: Plugin.Context, agent: string): CallHost {
       throw new SourceError({ code: "UNAVAILABLE", what: `${id} has no RPC method ${method}`, next: "Check the installed plugin's manifest against the source it declares." })
     }
     return send(
-      { sessionID, input, ...(grant === undefined ? {} : { grant }), ...(consumer === undefined ? {} : { consumer }) },
+      {
+        sessionID,
+        input,
+        ...(grant === undefined ? {} : { grant }),
+        ...(consumer === undefined ? {} : { consumer }),
+        ...(traceparent === undefined ? {} : { traceparent }),
+        ...(tracestate === undefined ? {} : { tracestate }),
+      },
       signal === undefined ? undefined : { signal },
     )
   }

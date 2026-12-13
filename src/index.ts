@@ -40,10 +40,10 @@ export default Plugin.define({
       clock: Date.now,
       timeZone: timeZone(),
       grants,
-      host: (call) => callHost(context, call.agent),
+      host: (call) => callHost(context, call),
     }
 
-    const registration = await register(context, manifest, handlersFor(runtime))
+    const registration = await register(context, manifest, handlersFor(runtime), { telemetry: { version } })
     // `register` wires methods, not skills: a skill file nothing adds is a file no agent ever sees.
     const skillRegistration = await registerSkills(context, skills)
     const stopWatching = await watchInstalledSet({ context, bus: registration.bus })
