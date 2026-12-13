@@ -30,7 +30,7 @@ event appears exactly once.
 
 ## The tested host
 
-The contract at `v0.4.3` refuses a manifest whose `capabilities.plugin.host.tested` does not include the release it is
+The contract at `v0.5.0` refuses a manifest whose `capabilities.plugin.host.tested` does not include the release it is
 tested on, so both copies, their recorded `fixtures/conformance.json` and the Brass target name `2.4.5` there. The
 supported range is unchanged.
 
