@@ -1,9 +1,40 @@
 # Catalogue
 
-[![CI](https://github.com/we-the-rebel-alliance/catalog-plugin/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/we-the-rebel-alliance/catalog-plugin/actions/workflows/ci.yml)
-[![Docs](https://img.shields.io/badge/docs-mkdocs%20material-blue.svg?logo=materialformkdocs&logoColor=white)](https://we-the-rebel-alliance.github.io/catalog-plugin/)
-[![Release](https://img.shields.io/github/v/release/we-the-rebel-alliance/catalog-plugin?label=release&logo=github)](https://github.com/we-the-rebel-alliance/catalog-plugin/releases/latest)
-[![Licence: MIT](https://img.shields.io/badge/licence-MIT-yellow.svg)](LICENSE)
+<!-- header:start -->
+<!-- header:meta {"title":"Catalog Plugin","tagline_1":"One trusted door for apps to installed OpenCode plugins.","tagline_2":"Validated manifests, fenced source reads and host-signed commits.","strip":"`catalog.list` \u00b7 `broker_read` \u00b7 `broker_act` \u00b7 `broker_act_commit`","licence":"MIT","lang":"TypeScript","has_release":true} -->
+
+<div align="center">
+
+[![ci](https://github.com/we-the-rebel-alliance/catalog-plugin/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/we-the-rebel-alliance/catalog-plugin/actions/workflows/ci.yml)
+[![docs](https://img.shields.io/badge/docs-mkdocs%20material-blue.svg)](https://we-the-rebel-alliance.github.io/catalog-plugin/)
+[![release](https://img.shields.io/github/v/release/we-the-rebel-alliance/catalog-plugin?include_prereleases&label=release&logo=github)](https://github.com/we-the-rebel-alliance/catalog-plugin/releases)
+[![licence](https://img.shields.io/badge/licence-MIT-yellow.svg)](LICENSE)
+[![runtime](https://img.shields.io/badge/runtime-TypeScript-orange.svg)](#development)
+
+</div>
+
+```text
+  ____      _        _               ____  _             _
+ / ___|__ _| |_ __ _| | ___   __ _  |  _ \| |_   _  __ _(_)_ __
+| |   / _` | __/ _` | |/ _ \ / _` | | |_) | | | | |/ _` | | '_ \
+| |__| (_| | || (_| | | (_) | (_| | |  __/| | |_| | (_| | | | | |
+ \____\__,_|\__\__,_|_|\___/ \__, | |_|   |_|\__,_|\__, |_|_| |_|
+                             |___/                 |___/
+
+   One trusted door for apps to installed OpenCode plugins.
+   Validated manifests, fenced source reads and host-signed commits.
+```
+
+<div align="center">
+
+**One trusted door for apps to installed OpenCode plugins. Validated manifests, fenced source reads and host-signed commits.**
+`catalog.list` · `broker_read` · `broker_act` · `broker_act_commit`
+
+[Docs](https://we-the-rebel-alliance.github.io/catalog-plugin/) · [Quickstart](#30-second-start) · [Contract](docs/reference/contract.md) · [Development](#development) · [Security](https://github.com/we-the-rebel-alliance/catalog-plugin/security/policy)
+
+</div>
+
+<!-- header:end -->
 
 Catalogue is one trusted door for apps that cannot read the disk. It is an OpenCode plugin on
 [plugin-contract](https://github.com/we-the-rebel-alliance/plugin-contract) v0 that lists the plugins installed beside
@@ -33,8 +64,8 @@ the person's grant, and the target plugin's own `access` setting stays final.
   `@we-the-rebel-alliance/catalog-plugin`, the plugin-kit conformance report `conformance.json` and `SHA256SUMS`. The
   tag installs the committed `dist/index.js`, whose manifest is at `capabilities.version` 1 on plugin-contract v0.
   Nothing is published to npm.
-- **Consumes:** plugin-contract at `v0.5.0`, pinned in `package.json` by tag and in `package-lock.json` by commit
-  `998140ecede77730e394dbde4dbdbc5fdb253557`, and OpenCode's plugin API and SDK 2.4.5, pinned by version and `sha512`
+- **Consumes:** plugin-contract at `v0.6.0`, pinned in `package.json` by tag and in `package-lock.json` by commit
+  `b3af392c48abf670a85706b13230af0db119d63e`, and OpenCode's plugin API and SDK 2.5.1, pinned by version and `sha512`
   integrity. It reaches no vendor API and no MCP server.
 - **Run by:** the OpenCode hosts that install it, a person's OpenCode and the host an app builds; not `deploy`.
 
@@ -54,7 +85,7 @@ the person's grant, and the target plugin's own `access` setting stays final.
 
 ```sh
 # Install the published tag, then start OpenCode and ask the session: "List the installed plugins with catalog."
-opencode plugin add github:we-the-rebel-alliance/catalog-plugin#v0.0.4
+opencode plugin add github:we-the-rebel-alliance/catalog-plugin#v0.0.5
 opencode
 ```
 
@@ -120,7 +151,7 @@ None.
 | `SCHEMA_VIOLATION` | an answer does not keep the contract's shape |
 | `PERMISSION_DENIED` | the person's grant does not cover the call, or the person declined the change |
 | `PLAN_INVALID` | the plan is missing, or belongs to another method |
-| `PLAN_USED` | the plan was already used by an earlier commit |
+| `PLAN_USED` | the plan is already in flight or failed after starting |
 | `GRANT_INVALID` | the action grant did not verify, or was already spent |
 | `HOST_UNTESTED` | OpenCode is outside the plugin's tested range |
 | `OPTIONS_INVALID` | the plugin's options do not match their schema |

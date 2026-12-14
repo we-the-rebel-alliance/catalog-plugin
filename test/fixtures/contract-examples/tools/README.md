@@ -36,9 +36,9 @@ under `ask-changes`, and is off under `read-only`. A write is planned with `plan
 
 | Method | Class | Accounts | Operations |
 |---|---|---|---|
-| `status` | read | none | — |
-| `word_count` | read | none | — |
-| `read_note` | read | none | — |
+| `status` | read | none | none |
+| `word_count` | read | none | none |
+| `read_note` | read | none | none |
 | `plan_write_note` | read | none | `glyph.notes.write` |
 | `write_note` | write | none | `glyph.notes.write` |
 
@@ -75,9 +75,9 @@ None.
 | `INPUT_INVALID` | the input does not match the method's schema |
 | `SOURCE_UNKNOWN` | the plugin declares no such source |
 | `SCHEMA_VIOLATION` | an answer does not keep the contract's shape |
-| `PERMISSION_DENIED` | the person's grant does not cover the call |
+| `PERMISSION_DENIED` | the person's grant does not cover the call, or the person declined the change |
 | `PLAN_INVALID` | the plan is missing, or belongs to another method |
-| `PLAN_USED` | the plan was already used by an earlier commit |
+| `PLAN_USED` | the plan is already in flight or failed after starting |
 | `GRANT_INVALID` | the action grant did not verify, or was already spent |
 | `HOST_UNTESTED` | OpenCode is outside the plugin's tested range |
 | `OPTIONS_INVALID` | the plugin's options do not match their schema |

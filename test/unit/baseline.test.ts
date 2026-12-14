@@ -75,14 +75,16 @@ test("every docs command builds the site outside the tree", () => {
   }
 })
 
-test("CODEOWNERS keeps the template's teams", () => {
+test("CODEOWNERS keeps the organisation's teams", () => {
+  // The organisation's repository check owns this file, so the test reads each rule and not its column alignment.
   const owners = read(".github/CODEOWNERS")
-  for (const rule of [
-    "*                         @we-the-rebel-alliance/plugin-maintainers",
-    "/package.json             @we-the-rebel-alliance/contract-maintainers",
-    "/AGENTS.md                @we-the-rebel-alliance/contract-maintainers",
-    "/docs/                    @we-the-rebel-alliance/contract-maintainers",
-  ]) {
-    assert.ok(owners.includes(rule), `CODEOWNERS keeps \`${rule}\``)
+  for (const [path, team] of [
+    ["*", "@we-the-rebel-alliance/plugin-maintainers"],
+    ["/package.json", "@we-the-rebel-alliance/contract-maintainers"],
+    ["/AGENTS.md", "@we-the-rebel-alliance/contract-maintainers"],
+    ["/docs/", "@we-the-rebel-alliance/contract-maintainers"],
+  ] as const) {
+    const rule = new RegExp(`^${path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s+${team.replaceAll("/", "\\/")}$`, "m")
+    assert.match(owners, rule, `CODEOWNERS keeps \`${path} ${team}\``)
   }
 })

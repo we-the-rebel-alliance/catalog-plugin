@@ -73,7 +73,9 @@ the target's result.
 The catalogue does not verify the grant, read its claims or keep a copy. The target plugin's `register` verifies the
 audience, consumer, capability, action, account, manifest hash, input digest, lifetime, confirmation and single use,
 and spends the plan and the grant's `jti`. A commit without a grant is `PERMISSION_DENIED`; a replayed grant and a
-grant signed for another plan are `GRANT_INVALID` from the target.
+grant signed for another plan are `GRANT_INVALID` from the target. A commit of a plan that already finished is
+replay-safe: the target answers the first result without re-executing, so retrying a commit whose answer was lost cannot
+write twice.
 
 ## The ask
 
