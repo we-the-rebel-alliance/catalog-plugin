@@ -14,7 +14,7 @@ no code of its own: each one is the contract's, and a target's refusal passes th
 | `ACCOUNT_REQUIRED` | The target serves several accounts and the request names none. | Pass `account` as one of the aliases the target's status lists. |
 | `ACCOUNT_UNKNOWN` | The request names an alias the target does not serve. | Read the target's status and pass one of its aliases. |
 | `UNAVAILABLE` | The named package is not installed, the target has no such method, or its status cannot be read. | Re-read `catalog.list` and check that plugin's status. |
-| `HOST_UNTESTED` | OpenCode is outside `>=2.4.1 <2.5.0`. | Install a tested release, or set `allowUntestedHost` for a test. It does not make the release tested. |
+| `HOST_UNTESTED` | OpenCode is outside `>=2.4.5 <2.6.0`. | Install a tested release, or set `allowUntestedHost` for a test. It does not make the release tested. |
 | `OPTIONS_INVALID` | The plugin's options do not match their schema, or a grant is malformed. | Fix `opencode.json`; a grant names exactly one of `source` and `action`, a `sha256:…` hash and an account. |
 
 ## Refusals from the target
@@ -25,7 +25,7 @@ A read or an action runs in the target plugin, so the target's own refusals reac
 |---|---|---|
 | `GRANT_INVALID` | The target refused the action grant: replayed, expired, for another plan, account or manifest. | Preview again and confirm a fresh grant. |
 | `PLAN_INVALID` | The plan is missing or belongs to another method. | Preview the action again and use the new `planId`. |
-| `PLAN_USED` | An earlier commit spent the plan. | Preview again. |
+| `PLAN_USED` | The plan is in flight from an earlier commit, or that commit failed after starting. | Wait for the commit in flight, then preview again. A commit that finished answers its first result, so a retry is safe. |
 | `SCHEMA_VIOLATION` | The target's answer does not keep the contract's shape. | Report it to the target plugin's maintainers. |
 | `NEEDS_SIGN_IN`, `SCOPE_MISSING` | The target's own account is not signed in, or the person has not confirmed its scope. | Follow the target's `next`, then retry. |
 | `CURSOR_INVALID`, `CURSOR_EXPIRED`, `RATE_LIMITED`, `BUDGET_EXCEEDED`, `TOO_LARGE`, `SOURCE_UNKNOWN`, `ACCOUNT_MISMATCH` | The target's read refused its input or its cost. | Follow the target's `next`, or read within its limits. |

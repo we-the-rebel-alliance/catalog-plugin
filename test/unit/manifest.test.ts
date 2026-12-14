@@ -9,7 +9,7 @@ import { manifest, packageName } from "../../src/manifest.ts"
 const runtime: HandlerRuntime = {
   manifest,
   version: "0.0.0",
-  hostVersion: "2.4.5",
+  hostVersion: "2.5.1",
   clock: () => 0,
   timeZone: "UTC",
   grants: [],
@@ -21,8 +21,8 @@ const runtime: HandlerRuntime = {
 test("one name everywhere: package, plugin, RPC id, capability ids", () => {
   assert.equal(packageName, "@we-the-rebel-alliance/catalog-plugin")
   assert.equal(manifest.plugin.name, "catalog")
-  assert.equal(manifest.plugin.host.opencode, ">=2.4.1 <2.5.0")
-  assert.deepEqual(manifest.plugin.host.tested, ["2.4.5"])
+  assert.equal(manifest.plugin.host.opencode, ">=2.4.5 <2.6.0")
+  assert.deepEqual(manifest.plugin.host.tested, ["2.5.1"])
   assert.ok(manifest.plugin.summary.length <= 300)
 })
 

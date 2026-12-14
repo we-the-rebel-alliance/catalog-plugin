@@ -89,7 +89,9 @@ host-signed grant for exactly `{ planId }`, and passes them to the target's comm
 The catalogue does not verify the grant, does not read its claims and keeps no copy. The target plugin's `register`
 verifies the audience, consumer, capability, action, account, manifest hash, input digest, lifetime, confirmation and
 single use, and spends the plan. A commit without a grant is refused before any target call; a replayed grant and a
-grant signed for another plan are `GRANT_INVALID` from the target.
+grant signed for another plan are `GRANT_INVALID` from the target. A plan that already committed answers its first
+result without re-executing, so a repeated commit is replay-safe; `PLAN_USED` covers only a commit in flight or one that
+failed after starting.
 
 The method is class `write` with `effect: ask`: it changes the target, and it always asks the person before forwarding.
 Under `access: read-only` it is off even with a valid grant. The call needs a session whose agent exists: the

@@ -1,22 +1,24 @@
 # CI
 
-Every job runs on the organisation's own runners. This repository is public, so its jobs use `boxd-public`. The CI and
-release workflows are thin callers of the organisation's reusable workflows in
-[`we-the-rebel-alliance/.github`](https://github.com/we-the-rebel-alliance/.github), each pinned to the commit this
-repository reviewed. The site build and the jobs that publish it are written here, because the organisation's
-repository check reads the deploy job's own condition. They run the same steps locally:
-`npm ci --ignore-scripts && npm run check`.
+Every job runs on the organisation's own runners. This repository is public, so its jobs use `boxd-public`. The CI,
+docs and release workflows are thin callers of the organisation's reusable workflows in
+[`we-the-rebel-alliance/.github`](https://github.com/we-the-rebel-alliance/.github); the CI and docs workflows follow
+its reviewed `master`, and the release workflow is pinned to the commit this repository reviewed. They run the same
+steps locally: `npm ci --ignore-scripts && npm run check`.
 
 ## `ci.yml`
 
-One call to `reusable-plugin-ci.yml`, two local jobs and the one check the branch rule requires.
+Four calls to the organisation's reusable workflows, the repository's own `brand` job and the one check the branch
+rule requires.
 
 | Job | What it runs |
 |---|---|
-| `plugin` | Calls `reusable-plugin-ci.yml`. Its `check` job runs `npm ci --ignore-scripts`, lint, typecheck, the bundle and the committed-bundle diff, `npm test`, `plugin-kit check` and `plugin-kit docs --check`; its `docs` job builds the site; its `actionlint` job lints every workflow; its `install` job installs the pushed commit with OpenCode 2.4.5 in an isolated `HOME`. |
-| `docs` | A Python virtual environment from `docs/requirements.txt`, `mkdocs build --strict`, then proves the built site carries the four OpenMono faces and `OFL.txt`, sets `--md-code-font: "OpenMono"`, and names no font host. |
+| `plugin` | Calls `reusable-plugin-ci.yml` with `install: true` and `opencode-version: "2.5.1"`. Its `check` job runs `npm ci --ignore-scripts`, lint, typecheck, the bundle and the committed-bundle diff, `npm test`, `plugin-kit check` and `plugin-kit docs --check`; its `docs` job builds the site; its `actionlint` job lints every workflow; its `install` job installs the pushed commit with OpenCode 2.5.1 in an isolated `HOME`. |
+| `docs` | Calls `reusable-docs.yml`: a Python virtual environment from `docs/requirements.txt`, `mkdocs build --strict`, then proves the built site carries the four OpenMono faces and `OFL.txt` and names no font host. |
+| `actionlint` | Calls `reusable-actionlint.yml`: every workflow, with the organisation's runner labels. |
+| `repo-check` | Calls `reusable-repository-check.yml` with `kind: plugin`: the organisation's repository standards. |
 | `brand` | `node scripts/brand-guard.ts`: no runtime file names a product brand outside its empty allowlist. |
-| `ci` | The required aggregate. It runs with `if: always()` and fails unless `plugin`, `docs` and `brand` all succeeded. |
+| `ci` | The required aggregate. It runs with `if: always()` and fails unless `plugin`, `docs`, `actionlint`, `repo-check` and `brand` all succeeded. |
 
 The calling job is `plugin`, never `ci`: a called workflow reports its checks as `<caller> / <callee>` (`plugin / check`,
 `plugin / ci`). The top-level `ci` job is the check the organisation's ruleset requires, and it needs every other job in
@@ -27,19 +29,14 @@ for approval before its jobs run.
 
 ## `docs.yml`
 
-A push to `master`, or a manual run, builds the site and publishes it:
+A push to `master`, or a manual run, calls `reusable-docs-publish.yml` with `runner: boxd-public` and the `pages` and
+`id-token` scopes. The called workflow builds the site with `mkdocs build --strict`, uploads it as the Pages artefact and
+publishes it from a push to `master` only, so a manual run from another branch builds the site and stops.
 
-1. `mkdocs build --strict` with the pinned requirements.
-2. `actions/configure-pages`, then the site is uploaded as the Pages artefact.
-3. The deploy job publishes it, with `pages: write` and `id-token: write`.
-
-The deploy job carries `if: github.event_name == 'push' && github.ref == 'refs/heads/master'`, so a manual run from
-another branch builds the site and stops. Publishing needs Pages turned on for the repository, which is the master's
-setting.
-
-The workflow holds the `pages` concurrency group with `cancel-in-progress: false`, so one deploy runs at a time and a
-queued one waits rather than cancelling the run in flight. It sets `NODE_EXTRA_CA_CERTS` to the runner's CA bundle,
-because the `boxd-public` runner intercepts TLS and the Pages actions are Node actions.
+The called workflow holds the `pages` concurrency group with `cancel-in-progress: false`, so one deploy runs at a time
+and a queued one waits rather than cancelling the run in flight. The caller holds no group of its own: two workflows that
+hold the same group cancel each other as a deadlock. Publishing needs Pages turned on for the repository, which is the
+master's setting.
 
 ## `release.yml`
 
@@ -58,4 +55,6 @@ python3 -m venv /tmp/catalog-docs
 /tmp/catalog-docs/bin/mkdocs build --strict --site-dir /tmp/catalog-site
 ```
 
-The pack test needs `opencode` 2.4.5 on `PATH`; [Testing](testing.md) shows the install command CI uses.
+The pack test needs `opencode` 2.5.1 on `PATH`; [Testing](testing.md) shows the install command CI uses. The
+organisation's repository check runs locally too: `python3 scripts/repo-check --local --root . --kind plugin`, from a
+checkout of `we-the-rebel-alliance/.github`.

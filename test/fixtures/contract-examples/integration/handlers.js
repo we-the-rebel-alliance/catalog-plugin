@@ -2,7 +2,7 @@
 //
 // `index.js` passes this table to `register` once. Every method is written here as a schema pair and a `run`; the
 // register owns the tool, Code Mode, RPC and permission doors, and the provider module owns the fake Harbour API.
-import { accountStatuses, accountsOf, STATUS_SCHEMA, statusAnswer } from "../../dist/accounts.js"
+import { accountStatuses, accountsOf, createAccountTelemetry, STATUS_SCHEMA, statusAnswer } from "../../dist/accounts.js"
 import { decodeBoundCursor, encodeBoundCursor } from "../../dist/cursor.js"
 import { eventsListResult, EVENTS_LIST_INPUT_SCHEMA, fitPage, LIST_OPTIONS_SCHEMA, makeEvent, MAX_PAGE_BYTES, PAGE_SCHEMA, parseEventsListInput, PROBE_SCHEMA, probeResult } from "../../dist/events.js"
 import { findSource, maxBytesOf } from "../../dist/manifest.js"
@@ -67,6 +67,7 @@ function noteEvent(note, account) {
 export function createHandlers({ provider, manifest, options = {}, version, hostVersion, accountProblems = [] }) {
   const source = findSource(manifest, SOURCE_ID)
   const maxBytes = source === undefined ? MAX_PAGE_BYTES : maxBytesOf(source)
+  const accountEvents = createAccountTelemetry(manifest, { version })
 
   async function ownersByAlias() {
     const plan = accountsOf(manifest, options)
@@ -91,11 +92,13 @@ export function createHandlers({ provider, manifest, options = {}, version, host
       output: STATUS_SCHEMA,
       async run(_input, call) {
         const { profiles, signals } = await ownersByAlias()
+        const statuses = profiles.length === 0 ? [] : accountStatuses(profiles, signals)
+        accountEvents.record(statuses, { traceparent: call.traceparent, ...(call.tracestate === undefined ? {} : { tracestate: call.tracestate }) })
         return statusAnswer({
           manifest,
           version,
           hostVersion,
-          accounts: profiles.length === 0 ? [] : accountStatuses(profiles, signals),
+          accounts: statuses,
           problems: [...accountProblems],
           unguardedAgents: await call.unguardedAgents(),
         })
@@ -130,9 +133,8 @@ export function createHandlers({ provider, manifest, options = {}, version, host
           throw new RegisterError(refusal("SOURCE_UNKNOWN", `${PLUGIN} has no source ${request.source}`, `Read the ${SOURCE} source.`))
         }
         const scope = request.scope
-        // The cursor carries the whole window: its position and the `since` filter that shaped it. A cursor page
-        // re-applies that filter, so an event outside the window can never shift the position and repeat one.
         let position = 0
+        // A page after a since read keeps the same window: the cursor carries it, because a cursor read has no since input.
         let since = request.cursor === undefined && request.since !== undefined ? new Date(request.since).toISOString() : undefined
         if (request.cursor !== undefined) {
           const decoded = decodeBoundCursor(binding(call.account, scope), request.cursor)
@@ -142,13 +144,11 @@ export function createHandlers({ provider, manifest, options = {}, version, host
           if (typeof decoded.state.position !== "number" || !Number.isInteger(decoded.state.position) || decoded.state.position < 0) {
             throw new RegisterError(refusal("CURSOR_INVALID", "the cursor carries no page Harbour issued", "Read again without a cursor."))
           }
-          position = decoded.state.position
-          if (decoded.state.since !== undefined) {
-            if (typeof decoded.state.since !== "string" || !Number.isFinite(Date.parse(decoded.state.since))) {
-              throw new RegisterError(refusal("CURSOR_INVALID", "the cursor carries no window Harbour issued", "Read again without a cursor."))
-            }
-            since = decoded.state.since
+          if (decoded.state.since !== undefined && typeof decoded.state.since !== "string") {
+            throw new RegisterError(refusal("CURSOR_INVALID", "the cursor carries a since this source did not issue", "Read again without a cursor."))
           }
+          position = decoded.state.position
+          since = decoded.state.since
         }
         try {
           const answer = await provider.listNotes({

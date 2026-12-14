@@ -40,7 +40,7 @@ final on top.
 - `ACCOUNT_REQUIRED`, `ACCOUNT_UNKNOWN`: pick an alias from the target's status next step.
 - `GRANT_INVALID`: the target refused the grant: replayed, expired, for another plan, another account or another
   manifest. Preview again and confirm a fresh one.
-- `PLAN_INVALID`, `PLAN_USED`: the target's plan expired, was already committed, or belongs to another method. Preview
-  again.
+- `PLAN_INVALID`, `PLAN_USED`: the target's plan expired, belongs to another method, or is in flight from an earlier
+  commit. Preview again; a commit that already finished answers its first result.
 - `SOURCE_UNKNOWN`, `UNAVAILABLE`: the target declares no such source or action, or the package is not installed.
   Re-read `catalog.list`.
