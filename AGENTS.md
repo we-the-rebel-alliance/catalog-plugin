@@ -43,7 +43,7 @@ src/watch.ts              the installed-set signature and its `rpc.catalog.chang
 src/grants.ts             the person's consumer grants from options, and the lookup a broker call runs before a fence
 src/skills.ts             reads skills/*/SKILL.md, parses the YAML frontmatter and registers each with ctx.skill.transform
 src/failure.ts            a contract failure reported in the contract's form, redacted
-test/fixtures/  fixtures/ the contract's two examples and the Brass action target, and the evidence the kit replays
+test/fixtures/  fixtures/ the contract's three examples and the Brass action target, and the evidence the kit replays
 ```
 
 ## Rules
@@ -94,10 +94,10 @@ manifest, not the section. Hand-written text is plain English: short sentences, 
 ## Tests
 
 - `test/unit/` proves the manifest, the wire requests, the fixture replay, the notices, the skill loader and the docs.
-- `test/host/catalog.test.ts` runs the built bundle in the real OpenCode 2.5.1 host: `catalog.list` over the contract's
-  two examples and the Brass target; `broker.read` with and without a consumer; `broker.act` preview and commit with a
-  valid grant, and the missing, replayed and other-plan refusals; and `rpc.catalog.changed` when a plugin is added.
-- `test/host/access.test.ts` and `grants.test.ts` prove the ceiling and the boundary; `skills.test.ts` the skills.
+- `test/host/catalog.test.ts` runs the built bundle in the real OpenCode 2.5.1 host: `catalog.list`, `broker.read`,
+  `broker.act` preview and commit with its missing, replayed and other-plan refusals, and `rpc.catalog.changed`.
+- `access.test.ts` and `grants.test.ts` prove the ceiling and the boundary; `skills.test.ts` the skills; `category.test.ts`
+  a source's `category`, over `test/fixtures/vendor-manifests/`.
 
 ## Forbidden
 

@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.0.6 (2026-12-18)
+
+The move to plugin-contract v0.8.0, so a source's `category` reaches the listing instead of being refused.
+
+- The contract pin moves to `plugin-contract` v0.8.0 (commit `97fdf34a7deb0aebacf364b94174312a9ed41eff`).
+  `package.json`, the lockfile and `NOTICE` name the tag and commit, and `dist/index.js` and the conformance fixture are
+  rebuilt from it. `package.json` and `package-lock.json` move to `0.0.6`, and the install pins in the README and the
+  docs move to `v0.0.6`.
+- A source's optional `category` is accepted and preserved. v0.8.0 added one closed, vendor-neutral value per source
+  (contract §7): `email`, `chat`, `meeting`, `calendar`, `session`, `document`, `file`, `web`, `work`, `code` or
+  `social`. The manifest schema is strict, so v0.6.0 refused the key as an unknown property, and `catalog.list` reported
+  every source that declared one as a problem and left it out of the listing. A host that reads the listing therefore
+  lost its mail, calendar, chat and file sources. The catalogue now passes the declaration through as it stands:
+  `catalog.list` and `broker_read` name no vendor, no package and no category of their own, so a new category and a new
+  plugin both work without a change here.
+- The contract's third example, `examples/mcp`, joins the two copied for the host tests, so the Trellis package that
+  declares `category: chat` on its events source is installed and listed on the real host.
+- Released manifests that declare a category are now regression tested. `test/host/category.test.ts` installs the real
+  `gws-plugin` 0.0.8 (`email`, `calendar`, `file`), `slack-plugin` 0.0.9 (`chat`) and `artifacts-plugin` 0.1.8 manifests,
+  recorded verbatim in `test/fixtures/vendor-manifests/`, and proves each validates, keeps its category through
+  `catalog.list` and reports no problem. The document source the artifacts feed declares is checked against the same
+  real manifest. Moving the pin back to v0.6.0 fails those tests.
+
 ## 0.0.5 (2026-12-14)
 
 The move to OpenCode 2.5.1 and plugin-contract v0.6.0, and the repository standards the whole organisation now shares.

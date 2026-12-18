@@ -1,7 +1,7 @@
 /**
  * The catalog on the real OpenCode 2.5.1 host, over the real RPC door.
  *
- * The harness installs the contract's Harbour and Glyph examples and the Brass test target in a temporary OpenCode
+ * The harness installs the contract's Harbour, Glyph and Trellis examples and the Brass test target in a temporary OpenCode
  * cache and loads the built catalog. The tests then prove, against those real packages:
  *
  * - `catalog.list` sees every installed package, with its validated manifest, hash and its own status;
@@ -30,8 +30,10 @@ let listing: {
     readonly package: string
     readonly version: string
     readonly hash: string
+    readonly manifest: { readonly sources: readonly { readonly id: string; readonly category?: string }[] }
     readonly status: { readonly ok: boolean; readonly status?: { readonly name?: string; readonly state?: string } }
   }[]
+  readonly problems: readonly { readonly target: string; readonly problems: readonly string[] }[]
 }
 
 before(async () => {
@@ -84,7 +86,7 @@ test("catalog.list sees the examples installed in a temp cache, with each plugin
   listing = answer.output as typeof listing
   assert.equal(listing.trust, "untrusted")
   const packages = listing.plugins.map((plugin) => plugin.package).sort()
-  assert.deepEqual(packages, [PACKAGES.brass, PACKAGES.glyph, PACKAGES.harbour].sort())
+  assert.deepEqual(packages, [PACKAGES.brass, PACKAGES.glyph, PACKAGES.harbour, PACKAGES.trellis].sort())
   for (const plugin of listing.plugins) {
     assert.equal(plugin.status.ok, true, `${plugin.package}'s status is readable`)
     assert.equal(plugin.status.status?.name, plugin.package.split("/")[1]?.replace("-plugin", ""))
@@ -92,8 +94,24 @@ test("catalog.list sees the examples installed in a temp cache, with each plugin
   const harbour = listed(PACKAGES.harbour)
   assert.equal(harbour.status.status?.state, "ready")
   assert.equal(listed(PACKAGES.brass).status.status?.state, "ready")
-  assert.equal(listing.plugins.length, 3)
+  // Trellis is the contract's MCP example: it configures no account here, so its own status names the sign-in it needs.
+  // The listing still carries it, and its manifest is what this file reads.
+  assert.ok(["ready", "needs_sign_in", "error"].includes(listed(PACKAGES.trellis).status.status?.state ?? ""), "Trellis reports its own state")
+  assert.equal(listing.plugins.length, 4)
   assert.deepEqual(listing.plugins.map((plugin) => plugin.version), listing.plugins.map(() => "0.0.0"))
+})
+
+test("a source's category reaches the listing unchanged, for the contract's own Trellis package", () => {
+  // Trellis is the contract's example whose events source declares `category: chat` (contract §7). Under a contract
+  // older than v0.8.0 the key is refused, so this package lands in `problems` instead of the listing. The catalogue
+  // never names a category itself: it carries the declaration through exactly as the installed manifest states it.
+  const trellis = listed(PACKAGES.trellis)
+  assert.deepEqual(
+    trellis.manifest.sources.filter((source) => source.category !== undefined).map((source) => [source.id, source.category]),
+    [["trellis.messages", "chat"]],
+    "the declared category is preserved",
+  )
+  assert.deepEqual(listing.problems, [], "no installed package reports a problem")
 })
 
 test("broker.read reads a plugin's source for a consumer, and refuses a request without one", async () => {
