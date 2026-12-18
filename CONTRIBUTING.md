@@ -30,13 +30,13 @@ CI calls the organisation's reusable plugin workflow, whose `check` job runs the
 committed `dist/` differs from a fresh `npm run bundle`. The required check is the top-level `ci` job, which aggregates
 that call.
 
-The host tests install the contract's two example packages and the Brass test target into a temporary `XDG_CACHE_HOME`
+The host tests install the contract's three example packages and the Brass test target into a temporary `XDG_CACHE_HOME`
 and start the embedded `@opencode/sdk` 2.5.1 host. They need no network and no account.
 
 ## The contract pin
 
 `package.json` pins the contract to its release tag,
-`git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.6.0`, and moves the pin with the contract's
+`git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.8.0`, and moves the pin with the contract's
 release. Never copy a contract module into this repository.
 
 The committed `package-lock.json` records the contract's repository over `git+https`, so a fresh `npm ci` needs no SSH
@@ -57,7 +57,7 @@ provider, so its recording is its declaration: the status answer, the one bus ev
 non-read input for the RPC confirmation. `npm run fixtures` rebuilds it from the manifest; `test/unit/fixture.test.ts`
 replays it so it cannot drift.
 
-The two directories under `test/fixtures/contract-examples/` are the contract's own example plugins, copied verbatim
+The three directories under `test/fixtures/contract-examples/` are the contract's own example plugins, copied verbatim
 from the contract at the pinned commit and used only as host-test packages. They are never bundled or published, and
 `plugin-kit check` does not read them as this plugin's docs.
 

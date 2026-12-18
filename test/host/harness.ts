@@ -1,10 +1,11 @@
 /**
  * The real OpenCode 2.5.1 host for the catalog's host tests.
  *
- * The harness lays three real plugins into a temporary OpenCode cache — the contract's Harbour and Glyph examples, and
- * the Brass test target — starts the embedded `@opencode/sdk` host with them in its config, and loads the built catalog
- * (`dist/index.js`) as an SDK plugin. It then drives the catalog over the real RPC door, answers a permission ask where
- * an app would, and records the events the catalog emits.
+ * The harness lays four real plugins into a temporary OpenCode cache: the contract's Harbour, Glyph and Trellis
+ * examples, and the Brass test target. It starts the embedded `@opencode/sdk` host with them in its config and loads the
+ * built catalog (`dist/index.js`) as an SDK plugin. Trellis is the contract's own package whose events source declares
+ * `category: chat`, so the listing has one real source category to carry through. The harness then drives the catalog
+ * over the real RPC door, answers a permission ask where an app would, and records the events the catalog emits.
  *
  * `XDG_CACHE_HOME` must be set before `@opencode/util` is first imported, because OpenCode reads its cache root once at
  * module load. The harness therefore imports the SDK and the catalog's bundle dynamically, after it has made the
@@ -22,6 +23,7 @@ export const PACKAGES = {
   harbour: "@we-the-rebel-alliance/harbour-plugin",
   glyph: "@we-the-rebel-alliance/glyph-plugin",
   brass: "@we-the-rebel-alliance/brass-plugin",
+  trellis: "@we-the-rebel-alliance/trellis-plugin",
 } as const
 
 /** The host public key the Brass test target verifies action grants with. */
@@ -121,6 +123,7 @@ function prepareCache(): string {
   install(cache, PACKAGES.harbour, join(examples, "integration"))
   install(cache, PACKAGES.glyph, join(examples, "tools"))
   install(cache, PACKAGES.brass, join(here, "test", "fixtures", "brass-plugin"))
+  install(cache, PACKAGES.trellis, join(examples, "mcp"))
   process.once("exit", () => rmSync(cache, { recursive: true, force: true }))
   sharedCache = cache
   return cache
@@ -168,6 +171,7 @@ export async function startHost(options: {
         { package: PACKAGES.harbour, options: { accounts: { work: { workspace: "research" }, personal: { workspace: "home" } } } },
         { package: PACKAGES.glyph, options: {} },
         { package: PACKAGES.brass, options: { grant: { kid: options.grant.kid, publicKey: options.grant.publicKey } } },
+        { package: PACKAGES.trellis, options: {} },
       ],
     }
 

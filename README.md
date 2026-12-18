@@ -64,8 +64,8 @@ the person's grant, and the target plugin's own `access` setting stays final.
   `@we-the-rebel-alliance/catalog-plugin`, the plugin-kit conformance report `conformance.json` and `SHA256SUMS`. The
   tag installs the committed `dist/index.js`, whose manifest is at `capabilities.version` 1 on plugin-contract v0.
   Nothing is published to npm.
-- **Consumes:** plugin-contract at `v0.6.0`, pinned in `package.json` by tag and in `package-lock.json` by commit
-  `b3af392c48abf670a85706b13230af0db119d63e`, and OpenCode's plugin API and SDK 2.5.1, pinned by version and `sha512`
+- **Consumes:** plugin-contract at `v0.8.0`, pinned in `package.json` by tag and in `package-lock.json` by commit
+  `97fdf34a7deb0aebacf364b94174312a9ed41eff`, and OpenCode's plugin API and SDK 2.5.1, pinned by version and `sha512`
   integrity. It reaches no vendor API and no MCP server.
 - **Run by:** the OpenCode hosts that install it, a person's OpenCode and the host an app builds; not `deploy`.
 
@@ -85,7 +85,7 @@ the person's grant, and the target plugin's own `access` setting stays final.
 
 ```sh
 # Install the published tag, then start OpenCode and ask the session: "List the installed plugins with catalog."
-opencode plugin add github:we-the-rebel-alliance/catalog-plugin#v0.0.5
+opencode plugin add github:we-the-rebel-alliance/catalog-plugin#v0.0.6
 opencode
 ```
 

@@ -51,6 +51,14 @@ cannot be read is reported in `problems` beside the ones that were; a plugin who
 The hash is the same `sha256:…` value a grant stores. A changed manifest changes the hash, so an app asks the person
 again before it reads or acts under the new one.
 
+Each source the manifest declares is listed as the installed package states it, including its optional `category`. That
+value is one of the contract's closed, vendor-neutral set (`email`, `chat`, `meeting`, `calendar`, `session`,
+`document`, `file`, `web`, `work`, `code`, `social`), and an app maps it to its own kind without knowing which plugin
+supplied the source. The catalogue does not name a vendor, a package or a category of its own: it carries the
+declaration through, so a source that declares `category: document` reaches an app as `document`, whether the package
+was installed today or after this release. A source that declares no category keeps none, and the app applies the
+contract's own resolution if it needs one.
+
 ## `broker_read`
 
 One read of a named plugin's source for a consumer, through the contract's `read` module. The request is the contract's

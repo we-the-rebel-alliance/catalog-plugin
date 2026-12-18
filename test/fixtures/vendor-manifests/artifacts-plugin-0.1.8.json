@@ -1,0 +1,1889 @@
+{
+  "name": "@we-the-rebel-alliance/artifacts-plugin",
+  "version": "0.1.8",
+  "source": {
+    "repository": "https://github.com/we-the-rebel-alliance/artifacts-plugin",
+    "ref": "24c338988f22715cfeea78405c77155dad9e78de"
+  },
+  "capabilities": {
+    "version": 1,
+    "plugin": {
+      "name": "artifacts",
+      "title": "Artifacts",
+      "summary": "Artifacts: publish pages, dashboards, decks, apps, files and widgets at a shareable address, organise shared folders, and read and version them.",
+      "vendor": {
+        "id": "artifacts",
+        "name": "Artifacts",
+        "domain": "artifacts.local"
+      },
+      "icons": [
+        {
+          "src": "assets/icon.svg",
+          "type": "image/svg+xml"
+        }
+      ],
+      "host": {
+        "opencode": ">=2.4.5 <2.6.0",
+        "tested": [
+          "2.5.1"
+        ]
+      }
+    },
+    "audiences": [
+      "artifacts"
+    ],
+    "accounts": {
+      "via": "integration",
+      "profile": {
+        "$ref": "#/options/properties/accounts/additionalProperties"
+      },
+      "owner": "mailto"
+    },
+    "options": {
+      "type": "object",
+      "properties": {
+        "access": {
+          "type": "string",
+          "enum": [
+            "all",
+            "ask-changes",
+            "read-only"
+          ],
+          "default": "all",
+          "description": "How much the plugin's methods may do: everything, reads with each change asking, or reads only."
+        },
+        "accounts": {
+          "type": "object",
+          "description": "One profile per account alias; each alias signs in to its own integration and may name its own Studio, token or resource-token settings.",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "studioUrl": {
+                "type": "string",
+                "minLength": 1,
+                "description": "This alias's Studio origin, overriding the top-level studioUrl."
+              },
+              "token": {
+                "type": "string",
+                "minLength": 1,
+                "description": "A bearer token for this alias's Studio, overriding the top-level token."
+              },
+              "tokenFile": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Path to a file holding this alias's bearer token, overriding the top-level tokenFile."
+              },
+              "resourceTokenEndpoint": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The host resource-token broker URL for this alias, overriding the top-level resourceTokenEndpoint."
+              },
+              "resourceTokenAccessor": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The host neutral resource-token bridge symbol name for this alias, overriding the top-level resourceTokenAccessor."
+              },
+              "oauth": {
+                "type": "object",
+                "additionalProperties": false,
+                "description": "Optional OAuth redirect settings when OpenCode runs on a remote host whose HTTPS proxy forwards callbacks to 127.0.0.1:<callbackPort>.",
+                "properties": {
+                  "redirectUri": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The absolute https (or loopback http) OAuth redirect URI Studio returns the browser to."
+                  },
+                  "callbackPort": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 65535,
+                    "description": "The port on 127.0.0.1 where the local sign-in listener waits for the forwarded callback."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "studioUrl": {
+          "type": "string",
+          "minLength": 1,
+          "description": "This install's Studio origin, such as https://artifacts.example.com. Optional when every account alias names its own."
+        },
+        "resourceTokenEndpoint": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The host resource-token broker URL when a managed host issues short-lived artifacts tokens (or set OPENCODE_RESOURCE_TOKEN_URL)."
+        },
+        "resourceTokenAccessor": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The globalThis symbol name a managed host registers its neutral resource-token bridge under (defaults to opencode.plugin.resourceToken)."
+        },
+        "token": {
+          "type": "string",
+          "minLength": 1,
+          "description": "A bearer token for Studio, such as the local profile's token. Prefer tokenFile or ARTIFACTS_TOKEN over writing a secret into config."
+        },
+        "tokenFile": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Path to a file holding the bearer token for a local Studio, such as ~/.artifacts/local-token."
+        },
+        "allowUntestedHost": {
+          "type": "boolean",
+          "default": false,
+          "description": "Start outside the tested OpenCode range."
+        },
+        "oauth": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Optional OAuth redirect settings when OpenCode runs on a remote host whose HTTPS proxy forwards callbacks to 127.0.0.1:<callbackPort>.",
+          "properties": {
+            "redirectUri": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The absolute https (or loopback http) OAuth redirect URI Studio returns the browser to."
+            },
+            "callbackPort": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535,
+              "description": "The port on 127.0.0.1 where the local sign-in listener waits for the forwarded callback."
+            }
+          }
+        },
+        "sync": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Background file sync supervision for <workspace>/files using artifacts sync --token-stdin.",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": false,
+              "description": "Start and supervise artifacts sync for <workspace>/files on plugin setup."
+            },
+            "workspace": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Workspace directory holding files/ (synced) and scratch/ (ephemeral). Defaults to ARTIFACTS_WORKSPACE_ROOT or the plugin working directory."
+            },
+            "folder": {
+              "type": "string",
+              "minLength": 1,
+              "default": "files",
+              "description": "Relative workspace folder to sync (default files; \".\" watches the workspace root directly)."
+            },
+            "binary": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Path to the artifacts CLI binary. Defaults to ARTIFACTS_CLI or artifacts on PATH."
+            },
+            "evictBytes": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Maximum cached bytes in <workspace>/files before confirmed local copies are evicted (--evict-bytes)."
+            },
+            "pull": {
+              "type": "string",
+              "enum": [
+                "on-demand",
+                "mirror"
+              ],
+              "default": "on-demand",
+              "description": "Sync pull policy: on-demand (default) or mirror."
+            },
+            "stateDir": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Directory holding the local sync index (ARTIFACTS_STATE_DIR); must stay outside <workspace>/files."
+            },
+            "account": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Account alias whose Studio and token sync uses. Defaults to default."
+            }
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "methods": {
+      "status": {
+        "class": "read",
+        "accounts": "none"
+      },
+      "probe": {
+        "class": "read",
+        "accounts": "optional",
+        "operations": [
+          "artifacts.status.read"
+        ]
+      },
+      "plan_publish": {
+        "class": "read",
+        "plans": true,
+        "accounts": "optional"
+      },
+      "publish": {
+        "class": "send",
+        "commits": "plan_publish",
+        "accounts": "none"
+      },
+      "auth_status": {
+        "class": "read",
+        "accounts": "optional"
+      },
+      "plan_publish_files": {
+        "class": "read",
+        "plans": true,
+        "accounts": "optional"
+      },
+      "commit_publish_files": {
+        "class": "send",
+        "commits": "plan_publish_files",
+        "accounts": "none"
+      },
+      "plan_publish_file": {
+        "class": "read",
+        "plans": true,
+        "accounts": "optional"
+      },
+      "commit_publish_file": {
+        "class": "send",
+        "commits": "plan_publish_file",
+        "accounts": "none"
+      },
+      "plan_put_file": {
+        "class": "read",
+        "plans": true,
+        "accounts": "optional"
+      },
+      "commit_put_file": {
+        "class": "write",
+        "commits": "plan_put_file",
+        "accounts": "none"
+      },
+      "plan_move_file": {
+        "class": "read",
+        "plans": true,
+        "accounts": "optional"
+      },
+      "commit_move_file": {
+        "class": "write",
+        "commits": "plan_move_file",
+        "accounts": "none"
+      },
+      "get_file": {
+        "class": "read",
+        "accounts": "optional"
+      },
+      "list_files": {
+        "class": "read",
+        "accounts": "optional",
+        "operations": [
+          "artifacts.files.list"
+        ]
+      },
+      "plan_resolve_conflict_version": {
+        "class": "read",
+        "plans": true,
+        "accounts": "optional"
+      },
+      "commit_resolve_conflict_version": {
+        "class": "write",
+        "commits": "plan_resolve_conflict_version",
+        "accounts": "none"
+      },
+      "list_versions": {
+        "class": "read",
+        "accounts": "optional",
+        "operations": [
+          "artifacts.versions.list"
+        ]
+      },
+      "resolve_artifact_url": {
+        "class": "read",
+        "accounts": "optional"
+      },
+      "get_artifact_context": {
+        "class": "read",
+        "accounts": "optional"
+      },
+      "read_artifact_file": {
+        "class": "read",
+        "accounts": "optional"
+      },
+      "validate_artifact_app": {
+        "class": "read",
+        "accounts": "optional"
+      },
+      "list_artifacts": {
+        "class": "read",
+        "accounts": "optional"
+      },
+      "plan_delete_artifact": {
+        "class": "read",
+        "plans": true,
+        "accounts": "optional"
+      },
+      "commit_delete_artifact": {
+        "class": "delete",
+        "commits": "plan_delete_artifact",
+        "accounts": "none",
+        "effect": "ask"
+      },
+      "read_artifact_provider": {
+        "class": "read",
+        "accounts": "optional"
+      },
+      "try_action": {
+        "class": "read",
+        "accounts": "optional"
+      },
+      "plan_set_owner_access": {
+        "class": "read",
+        "plans": true,
+        "accounts": "optional"
+      },
+      "commit_set_owner_access": {
+        "class": "share",
+        "commits": "plan_set_owner_access",
+        "accounts": "none",
+        "effect": "ask"
+      },
+      "search_artifacts": {
+        "class": "read",
+        "accounts": "optional"
+      },
+      "query_artifact_records": {
+        "class": "read",
+        "accounts": "optional"
+      },
+      "get_artifact_record": {
+        "class": "read",
+        "accounts": "optional"
+      },
+      "plan_write_artifact_record": {
+        "class": "read",
+        "plans": true,
+        "accounts": "optional"
+      },
+      "commit_write_artifact_record": {
+        "class": "write",
+        "commits": "plan_write_artifact_record",
+        "accounts": "none",
+        "effect": "ask"
+      },
+      "plan_delete_artifact_record": {
+        "class": "read",
+        "plans": true,
+        "accounts": "optional"
+      },
+      "commit_delete_artifact_record": {
+        "class": "delete",
+        "commits": "plan_delete_artifact_record",
+        "accounts": "none",
+        "effect": "ask"
+      },
+      "list_artifact_collections": {
+        "class": "read",
+        "accounts": "optional"
+      },
+      "read_artifact_state": {
+        "class": "read",
+        "accounts": "optional"
+      },
+      "plan_write_artifact_state": {
+        "class": "read",
+        "plans": true,
+        "accounts": "optional"
+      },
+      "commit_write_artifact_state": {
+        "class": "write",
+        "commits": "plan_write_artifact_state",
+        "accounts": "none",
+        "effect": "ask"
+      },
+      "plan_create_folder": {
+        "class": "read",
+        "plans": true,
+        "accounts": "optional"
+      },
+      "commit_create_folder": {
+        "class": "write",
+        "commits": "plan_create_folder",
+        "accounts": "none"
+      },
+      "get_folder": {
+        "class": "read",
+        "accounts": "optional"
+      },
+      "list_folders": {
+        "class": "read",
+        "accounts": "optional",
+        "operations": [
+          "artifacts.folders.list"
+        ]
+      },
+      "plan_rename_folder": {
+        "class": "read",
+        "plans": true,
+        "accounts": "optional"
+      },
+      "commit_rename_folder": {
+        "class": "write",
+        "commits": "plan_rename_folder",
+        "accounts": "none"
+      },
+      "plan_move_folder": {
+        "class": "read",
+        "plans": true,
+        "accounts": "optional"
+      },
+      "commit_move_folder": {
+        "class": "write",
+        "commits": "plan_move_folder",
+        "accounts": "none"
+      },
+      "plan_delete_folder": {
+        "class": "read",
+        "plans": true,
+        "accounts": "optional"
+      },
+      "commit_delete_folder": {
+        "class": "delete",
+        "commits": "plan_delete_folder",
+        "accounts": "none",
+        "effect": "ask"
+      },
+      "plan_restore_folder": {
+        "class": "read",
+        "plans": true,
+        "accounts": "optional"
+      },
+      "commit_restore_folder": {
+        "class": "write",
+        "commits": "plan_restore_folder",
+        "accounts": "none"
+      },
+      "plan_grant_folder_role": {
+        "class": "read",
+        "plans": true,
+        "accounts": "optional"
+      },
+      "commit_grant_folder_role": {
+        "class": "share",
+        "commits": "plan_grant_folder_role",
+        "accounts": "none",
+        "effect": "ask"
+      },
+      "plan_revoke_folder_role": {
+        "class": "read",
+        "plans": true,
+        "accounts": "optional"
+      },
+      "commit_revoke_folder_role": {
+        "class": "share",
+        "commits": "plan_revoke_folder_role",
+        "accounts": "none",
+        "effect": "ask"
+      },
+      "list_folder_grants": {
+        "class": "read",
+        "accounts": "optional"
+      },
+      "plan_set_folder_inheritance": {
+        "class": "read",
+        "plans": true,
+        "accounts": "optional"
+      },
+      "commit_set_folder_inheritance": {
+        "class": "share",
+        "commits": "plan_set_folder_inheritance",
+        "accounts": "none",
+        "effect": "ask"
+      },
+      "plan_place_in_folder": {
+        "class": "read",
+        "plans": true,
+        "accounts": "optional"
+      },
+      "commit_place_in_folder": {
+        "class": "share",
+        "commits": "plan_place_in_folder",
+        "accounts": "none",
+        "effect": "ask"
+      },
+      "plan_remove_from_folder": {
+        "class": "read",
+        "plans": true,
+        "accounts": "optional"
+      },
+      "commit_remove_from_folder": {
+        "class": "write",
+        "commits": "plan_remove_from_folder",
+        "accounts": "none"
+      },
+      "list_folder_items": {
+        "class": "read",
+        "accounts": "optional"
+      },
+      "plan_publish_local_file": {
+        "class": "read",
+        "plans": true,
+        "accounts": "optional",
+        "description": "Preview publishing a local file: answers its name and size, and writes nothing. Pass the planId to publish_local_file. It reads a file inside the agent's working directory only, and accepts the same types as publish_file. Learn the Artifacts app format from the artifacts skill.",
+        "input": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "path"
+          ],
+          "properties": {
+            "path": {
+              "type": "string",
+              "description": "The file's path, inside the agent's working directory: absolute, or relative to it."
+            },
+            "artifact": {
+              "type": "string",
+              "description": "An artifact id or address to add a version to. Without it, a new artifact is created."
+            },
+            "base_version": {
+              "type": "string",
+              "description": "The version you are adding to, when artifact is set: Studio has no blind overwrite."
+            },
+            "title": {
+              "type": "string",
+              "description": "The artifact's title. Defaults to the file's name."
+            },
+            "name": {
+              "type": "string",
+              "description": "A readable name for a new artifact's address."
+            },
+            "account": {
+              "type": "string",
+              "description": "The account alias, such as work; omit it when the plugin has one account."
+            }
+          }
+        }
+      },
+      "publish_local_file": {
+        "class": "send",
+        "commits": "plan_publish_local_file",
+        "accounts": "none"
+      },
+      "sync_status": {
+        "class": "read",
+        "accounts": "none",
+        "description": "Read the local sync status (--json) for <workspace>/files: waiting count, last sync, cache usage, skipped counts by reason, daemon liveness, and pending approvals. Pass reason to list local paths for a reason code. Calls Studio for nothing and keeps <workspace>/scratch unsynced.",
+        "input": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "folder": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Optional synced folder path; defaults to <workspace>/files."
+            },
+            "reason": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Optional skip or wait reason code (such as explicit-only or needs-approval) to list local paths for."
+            }
+          }
+        }
+      },
+      "plan_sync_approve": {
+        "class": "read",
+        "plans": true,
+        "accounts": "optional",
+        "description": "Preview approving a waiting sync approval (a local secret hold or mass-delete guard): inspects the waiting item and writes nothing. Pass the planId to commit_sync_approve.",
+        "input": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id"
+          ],
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The waiting approval id from sync_status (for example apr_... or grd_...)."
+            },
+            "folder": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Optional synced folder path; defaults to <workspace>/files."
+            },
+            "account": {
+              "type": "string",
+              "description": "The account alias, such as work; omit it when the plugin has one account."
+            }
+          }
+        }
+      },
+      "commit_sync_approve": {
+        "class": "write",
+        "commits": "plan_sync_approve",
+        "accounts": "none",
+        "effect": "ask"
+      },
+      "plan_sync_decline": {
+        "class": "read",
+        "plans": true,
+        "accounts": "optional",
+        "description": "Preview declining a waiting sync approval (a local or Studio secret hold, or a mass-delete guard): inspects the waiting item and writes nothing. Pass the planId to commit_sync_decline.",
+        "input": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id"
+          ],
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The waiting approval id from sync_status (for example apr_... or grd_...)."
+            },
+            "folder": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Optional synced folder path; defaults to <workspace>/files."
+            },
+            "account": {
+              "type": "string",
+              "description": "The account alias, such as work; omit it when the plugin has one account."
+            }
+          }
+        }
+      },
+      "commit_sync_decline": {
+        "class": "write",
+        "commits": "plan_sync_decline",
+        "accounts": "none"
+      },
+      "list_app_tools": {
+        "class": "read",
+        "accounts": "optional",
+        "description": "List the tools declared by an artifact's own /.artifact/mcp face (such as get_app, query_db_*, mutate_db_*, read_*, call_*, personal/shared state and collections).",
+        "input": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "artifact"
+          ],
+          "properties": {
+            "artifact": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1500,
+              "description": "Artifact id or address whose /.artifact/mcp face tools to list."
+            },
+            "account": {
+              "type": "string",
+              "description": "The account alias, such as work; omit it when the plugin has one account."
+            }
+          }
+        }
+      },
+      "read_app_tool": {
+        "class": "read",
+        "accounts": "optional",
+        "description": "Call one read-only tool on an artifact's /.artifact/mcp face (such as get_app, query_db_*, read_*, read_personal_state or read_shared_state). Refuses mutating tools.",
+        "input": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "artifact",
+            "tool"
+          ],
+          "properties": {
+            "artifact": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1500,
+              "description": "Artifact id or address."
+            },
+            "tool": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "description": "Read-only tool name from list_app_tools (for example get_app, query_db_main, read_personal_state or read_shared_state)."
+            },
+            "arguments": {
+              "type": "object",
+              "additionalProperties": true,
+              "description": "Optional arguments object passed to the app face tool."
+            },
+            "account": {
+              "type": "string",
+              "description": "The account alias, such as work; omit it when the plugin has one account."
+            }
+          }
+        }
+      },
+      "plan_call_app_tool": {
+        "class": "read",
+        "plans": true,
+        "accounts": "optional",
+        "description": "Preview calling a tool on an artifact's /.artifact/mcp face (such as mutate_db_*, call_*, write_shared_state or ask_agent): answers the target, tool and arguments summary, and writes nothing. Pass the planId to commit_call_app_tool.",
+        "input": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "artifact",
+            "tool"
+          ],
+          "properties": {
+            "artifact": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1500,
+              "title": "Artifact",
+              "description": "Artifact id or address."
+            },
+            "tool": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "title": "Tool",
+              "description": "App face tool name from list_app_tools (for example mutate_db_main, call_action, write_shared_state or write_personal_state)."
+            },
+            "arguments": {
+              "type": "object",
+              "additionalProperties": true,
+              "title": "Arguments",
+              "description": "Optional arguments object passed to the app face tool."
+            },
+            "account": {
+              "type": "string",
+              "description": "The account alias, such as work; omit it when the plugin has one account."
+            }
+          }
+        }
+      },
+      "commit_call_app_tool": {
+        "class": "send",
+        "commits": "plan_call_app_tool",
+        "accounts": "none",
+        "effect": "ask"
+      }
+    },
+    "toolList": {
+      "stable": true
+    },
+    "sources": [
+      {
+        "id": "artifacts.files",
+        "kind": "snapshot",
+        "output": "table",
+        "method": "list_files",
+        "service": {
+          "id": "artifacts.artifacts",
+          "label": "Artifacts"
+        },
+        "operations": [
+          "artifacts.files.list"
+        ],
+        "cadence": {
+          "suggestMinutes": 15
+        },
+        "cost": {
+          "class": "free"
+        },
+        "maxBytes": 262144
+      },
+      {
+        "id": "artifacts.folders",
+        "kind": "snapshot",
+        "output": "table",
+        "method": "list_folders",
+        "service": {
+          "id": "artifacts.artifacts",
+          "label": "Artifacts"
+        },
+        "operations": [
+          "artifacts.folders.list"
+        ],
+        "cadence": {
+          "suggestMinutes": 15
+        },
+        "cost": {
+          "class": "free"
+        },
+        "maxBytes": 262144
+      },
+      {
+        "id": "artifacts.versions",
+        "kind": "snapshot",
+        "output": "table",
+        "method": "list_versions",
+        "service": {
+          "id": "artifacts.artifacts",
+          "label": "Artifacts"
+        },
+        "operations": [
+          "artifacts.versions.list"
+        ],
+        "params": {
+          "artifact": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1500,
+            "required": true,
+            "describe": "The artifact's id or address."
+          }
+        },
+        "cadence": {
+          "suggestMinutes": 15
+        },
+        "cost": {
+          "class": "free"
+        },
+        "maxBytes": 262144
+      }
+    ],
+    "actions": [
+      {
+        "id": "artifacts.publish",
+        "effect": "notify",
+        "preview": "plan_publish",
+        "commit": "publish",
+        "input": {
+          "type": "object",
+          "properties": {
+            "html": {
+              "type": "string",
+              "minLength": 1,
+              "title": "Html"
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500,
+              "title": "Title"
+            },
+            "name": {
+              "type": "string",
+              "maxLength": 500,
+              "title": "Name"
+            },
+            "artifact": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1500,
+              "title": "Artifact"
+            },
+            "base_version": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1500,
+              "title": "Base version"
+            }
+          },
+          "required": [
+            "html",
+            "title"
+          ]
+        },
+        "output": {}
+      },
+      {
+        "id": "artifacts.publish-files",
+        "effect": "notify",
+        "preview": "plan_publish_files",
+        "commit": "commit_publish_files",
+        "input": {
+          "type": "object",
+          "properties": {
+            "files": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "title": "Path"
+                  },
+                  "content": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "title": "Content"
+                  },
+                  "encoding": {
+                    "type": "string",
+                    "enum": [
+                      "utf8",
+                      "base64"
+                    ],
+                    "title": "Encoding"
+                  }
+                },
+                "required": [
+                  "path",
+                  "content"
+                ]
+              },
+              "title": "Files"
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500,
+              "title": "Title"
+            },
+            "name": {
+              "type": "string",
+              "maxLength": 500,
+              "title": "Name"
+            },
+            "artifact": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1500,
+              "title": "Artifact"
+            },
+            "base_version": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1500,
+              "title": "Base version"
+            },
+            "candidate": {
+              "type": "boolean",
+              "title": "Candidate"
+            },
+            "patch": {
+              "type": "boolean",
+              "title": "Patch"
+            }
+          },
+          "required": [
+            "files",
+            "title"
+          ]
+        },
+        "output": {}
+      },
+      {
+        "id": "artifacts.publish-file",
+        "effect": "notify",
+        "preview": "plan_publish_file",
+        "commit": "commit_publish_file",
+        "input": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "minLength": 1,
+              "title": "Path"
+            },
+            "content": {
+              "type": "string",
+              "title": "Content"
+            },
+            "encoding": {
+              "type": "string",
+              "enum": [
+                "utf8",
+                "base64"
+              ],
+              "title": "Encoding"
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500,
+              "title": "Title"
+            },
+            "name": {
+              "type": "string",
+              "maxLength": 500,
+              "title": "Name"
+            },
+            "artifact": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1500,
+              "title": "Artifact"
+            },
+            "base_version": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1500,
+              "title": "Base version"
+            }
+          },
+          "required": [
+            "path",
+            "content"
+          ]
+        },
+        "output": {}
+      },
+      {
+        "id": "artifacts.put-file",
+        "effect": "local",
+        "preview": "plan_put_file",
+        "commit": "commit_put_file",
+        "input": {
+          "type": "object",
+          "properties": {
+            "artifact": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1500,
+              "title": "Artifact"
+            },
+            "path": {
+              "type": "string",
+              "minLength": 1,
+              "title": "Path"
+            },
+            "base_version": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1500,
+              "title": "Base version"
+            },
+            "content": {
+              "type": "string",
+              "title": "Content"
+            },
+            "encoding": {
+              "type": "string",
+              "enum": [
+                "utf8",
+                "base64"
+              ],
+              "title": "Encoding"
+            },
+            "upload": {
+              "type": "string",
+              "minLength": 1,
+              "title": "Upload"
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500,
+              "title": "Title"
+            },
+            "name": {
+              "type": "string",
+              "maxLength": 500,
+              "title": "Name"
+            },
+            "confirmation": {
+              "type": "string",
+              "minLength": 1,
+              "title": "Confirmation"
+            },
+            "session": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "title": "Session"
+            }
+          }
+        },
+        "output": {}
+      },
+      {
+        "id": "artifacts.move-file",
+        "effect": "local",
+        "preview": "plan_move_file",
+        "commit": "commit_move_file",
+        "input": {
+          "type": "object",
+          "properties": {
+            "artifact": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1500,
+              "title": "Artifact"
+            },
+            "path": {
+              "type": "string",
+              "minLength": 1,
+              "title": "Path"
+            },
+            "session": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "title": "Session"
+            }
+          },
+          "required": [
+            "artifact",
+            "path"
+          ]
+        },
+        "output": {}
+      },
+      {
+        "id": "artifacts.resolve-conflict-version",
+        "effect": "local",
+        "preview": "plan_resolve_conflict_version",
+        "commit": "commit_resolve_conflict_version",
+        "input": {
+          "type": "object",
+          "properties": {
+            "artifact": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1500,
+              "title": "Artifact"
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1500,
+              "title": "Version"
+            },
+            "action": {
+              "type": "string",
+              "enum": [
+                "promote",
+                "dismiss"
+              ],
+              "title": "Action"
+            }
+          },
+          "required": [
+            "artifact",
+            "version",
+            "action"
+          ]
+        },
+        "output": {}
+      },
+      {
+        "id": "artifacts.delete-artifact",
+        "effect": "irreversible",
+        "preview": "plan_delete_artifact",
+        "commit": "commit_delete_artifact",
+        "input": {
+          "type": "object",
+          "properties": {
+            "artifact": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1500,
+              "title": "Artifact"
+            },
+            "base": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1500,
+              "title": "Base"
+            }
+          },
+          "required": [
+            "artifact"
+          ]
+        },
+        "output": {}
+      },
+      {
+        "id": "artifacts.set-owner-access",
+        "effect": "notify",
+        "preview": "plan_set_owner_access",
+        "commit": "commit_set_owner_access",
+        "input": {
+          "type": "object",
+          "properties": {
+            "artifact": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1500,
+              "title": "Artifact"
+            },
+            "provider": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 40,
+              "title": "Provider"
+            },
+            "on": {
+              "type": "boolean",
+              "title": "On"
+            },
+            "guests": {
+              "type": "boolean",
+              "description": "When turning owner access on, also allow anonymous per-app guests to read this provider through the owner's access.",
+              "title": "Guests"
+            }
+          },
+          "required": [
+            "artifact",
+            "provider",
+            "on"
+          ]
+        },
+        "output": {}
+      },
+      {
+        "id": "artifacts.write-artifact-record",
+        "effect": "local",
+        "preview": "plan_write_artifact_record",
+        "commit": "commit_write_artifact_record",
+        "input": {
+          "type": "object",
+          "properties": {
+            "artifact": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1500,
+              "title": "Artifact"
+            },
+            "collection": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "title": "Collection"
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "title": "Id"
+            },
+            "body": {
+              "title": "Body"
+            },
+            "expectedRevision": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991,
+              "title": "ExpectedRevision"
+            }
+          },
+          "required": [
+            "artifact",
+            "collection",
+            "body"
+          ]
+        },
+        "output": {}
+      },
+      {
+        "id": "artifacts.delete-artifact-record",
+        "effect": "irreversible",
+        "preview": "plan_delete_artifact_record",
+        "commit": "commit_delete_artifact_record",
+        "input": {
+          "type": "object",
+          "properties": {
+            "artifact": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1500,
+              "title": "Artifact"
+            },
+            "collection": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "title": "Collection"
+            },
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "title": "Id"
+            },
+            "expectedRevision": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991,
+              "title": "ExpectedRevision"
+            }
+          },
+          "required": [
+            "artifact",
+            "collection",
+            "id"
+          ]
+        },
+        "output": {}
+      },
+      {
+        "id": "artifacts.write-artifact-state",
+        "effect": "local",
+        "preview": "plan_write_artifact_state",
+        "commit": "commit_write_artifact_state",
+        "input": {
+          "type": "object",
+          "properties": {
+            "artifact": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1500,
+              "title": "Artifact"
+            },
+            "scope": {
+              "type": "string",
+              "enum": [
+                "personal",
+                "shared"
+              ],
+              "title": "Scope"
+            },
+            "value": {
+              "title": "Value"
+            },
+            "feed": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80,
+              "title": "Feed"
+            },
+            "key": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "title": "Key"
+            },
+            "base_revision": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991,
+              "title": "Base revision"
+            },
+            "delete": {
+              "type": "boolean",
+              "const": true,
+              "title": "Delete"
+            }
+          },
+          "required": [
+            "artifact",
+            "scope"
+          ]
+        },
+        "output": {}
+      },
+      {
+        "id": "artifacts.create-folder",
+        "effect": "local",
+        "preview": "plan_create_folder",
+        "commit": "commit_create_folder",
+        "input": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "description": "The folder name.",
+              "title": "Name"
+            },
+            "parent_id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500,
+              "description": "Optional parent folder id. Omit to create a root folder.",
+              "title": "Parent id"
+            },
+            "organization_owned": {
+              "type": "boolean",
+              "description": "When true, the folder belongs to your organisation rather than to you.",
+              "title": "Organization owned"
+            },
+            "inherit": {
+              "type": "boolean",
+              "description": "Whether the folder inherits its parent grants (true by default; false cuts inheritance).",
+              "title": "Inherit"
+            }
+          },
+          "required": [
+            "name"
+          ]
+        },
+        "output": {}
+      },
+      {
+        "id": "artifacts.rename-folder",
+        "effect": "local",
+        "preview": "plan_rename_folder",
+        "commit": "commit_rename_folder",
+        "input": {
+          "type": "object",
+          "properties": {
+            "folder": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500,
+              "description": "The folder id.",
+              "title": "Folder"
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "description": "The new folder name.",
+              "title": "Name"
+            }
+          },
+          "required": [
+            "folder",
+            "name"
+          ]
+        },
+        "output": {}
+      },
+      {
+        "id": "artifacts.move-folder",
+        "effect": "local",
+        "preview": "plan_move_folder",
+        "commit": "commit_move_folder",
+        "input": {
+          "type": "object",
+          "properties": {
+            "folder": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500,
+              "description": "The folder id.",
+              "title": "Folder"
+            },
+            "parent_id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500,
+              "description": "New parent folder id. Omit to move the folder to the root.",
+              "title": "Parent id"
+            }
+          },
+          "required": [
+            "folder"
+          ]
+        },
+        "output": {}
+      },
+      {
+        "id": "artifacts.delete-folder",
+        "effect": "irreversible",
+        "preview": "plan_delete_folder",
+        "commit": "commit_delete_folder",
+        "input": {
+          "type": "object",
+          "properties": {
+            "folder": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500,
+              "description": "The folder id.",
+              "title": "Folder"
+            }
+          },
+          "required": [
+            "folder"
+          ]
+        },
+        "output": {}
+      },
+      {
+        "id": "artifacts.restore-folder",
+        "effect": "local",
+        "preview": "plan_restore_folder",
+        "commit": "commit_restore_folder",
+        "input": {
+          "type": "object",
+          "properties": {
+            "folder": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500,
+              "description": "The trashed folder id.",
+              "title": "Folder"
+            }
+          },
+          "required": [
+            "folder"
+          ]
+        },
+        "output": {}
+      },
+      {
+        "id": "artifacts.grant-folder-role",
+        "effect": "notify",
+        "preview": "plan_grant_folder_role",
+        "commit": "commit_grant_folder_role",
+        "input": {
+          "type": "object",
+          "properties": {
+            "folder": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500,
+              "description": "The folder id.",
+              "title": "Folder"
+            },
+            "target_kind": {
+              "type": "string",
+              "enum": [
+                "person",
+                "workspace",
+                "organization",
+                "guest",
+                "agent"
+              ],
+              "description": "The kind of target principal.",
+              "title": "Target kind"
+            },
+            "target": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500,
+              "description": "The target email address, workspace id, organisation domain or agent access id.",
+              "title": "Target"
+            },
+            "role": {
+              "type": "string",
+              "enum": [
+                "owner",
+                "editor",
+                "viewer"
+              ],
+              "description": "The role granted on the folder.",
+              "title": "Role"
+            },
+            "effect": {
+              "type": "string",
+              "enum": [
+                "allow",
+                "deny"
+              ],
+              "description": "Whether the grant allows or denies access (default allow).",
+              "title": "Effect"
+            },
+            "external": {
+              "type": "boolean",
+              "description": "Confirm when granting access outside the folder organisation.",
+              "title": "External"
+            },
+            "expires_at": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "When the grant ends, as an RFC 3339 UTC timestamp such as 2026-02-01T09:00:00Z. Omit or send null for a grant that does not expire; granting the same target again without it clears an earlier end.",
+              "title": "Expires at"
+            }
+          },
+          "required": [
+            "folder",
+            "target_kind",
+            "target",
+            "role"
+          ]
+        },
+        "output": {}
+      },
+      {
+        "id": "artifacts.revoke-folder-role",
+        "effect": "notify",
+        "preview": "plan_revoke_folder_role",
+        "commit": "commit_revoke_folder_role",
+        "input": {
+          "type": "object",
+          "properties": {
+            "folder": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500,
+              "description": "The folder id.",
+              "title": "Folder"
+            },
+            "target_kind": {
+              "type": "string",
+              "enum": [
+                "person",
+                "workspace",
+                "organization",
+                "guest",
+                "agent"
+              ],
+              "description": "The kind of target principal.",
+              "title": "Target kind"
+            },
+            "target": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500,
+              "description": "The target email address, workspace id, organisation domain or agent access id.",
+              "title": "Target"
+            },
+            "effect": {
+              "type": "string",
+              "enum": [
+                "allow",
+                "deny"
+              ],
+              "description": "Remove an allow grant (default allow) or write an explicit deny (deny).",
+              "title": "Effect"
+            }
+          },
+          "required": [
+            "folder",
+            "target_kind",
+            "target"
+          ]
+        },
+        "output": {}
+      },
+      {
+        "id": "artifacts.set-folder-inheritance",
+        "effect": "notify",
+        "preview": "plan_set_folder_inheritance",
+        "commit": "commit_set_folder_inheritance",
+        "input": {
+          "type": "object",
+          "properties": {
+            "folder": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500,
+              "description": "The folder id, when changing inheritance on a folder.",
+              "title": "Folder"
+            },
+            "item": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500,
+              "description": "The folder item id, when changing inheritance on a placed item.",
+              "title": "Item"
+            },
+            "artifact": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500,
+              "description": "The artifact id or address, when changing inheritance on a placed item by artifact.",
+              "title": "Artifact"
+            },
+            "inherit": {
+              "type": "boolean",
+              "description": "Whether the folder or placed item inherits enclosing folder grants.",
+              "title": "Inherit"
+            }
+          },
+          "required": [
+            "inherit"
+          ]
+        },
+        "output": {}
+      },
+      {
+        "id": "artifacts.place-in-folder",
+        "effect": "notify",
+        "preview": "plan_place_in_folder",
+        "commit": "commit_place_in_folder",
+        "input": {
+          "type": "object",
+          "properties": {
+            "folder": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500,
+              "description": "The destination folder id.",
+              "title": "Folder"
+            },
+            "artifact": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500,
+              "description": "The artifact id or address.",
+              "title": "Artifact"
+            },
+            "kind": {
+              "type": "string",
+              "enum": [
+                "app",
+                "file"
+              ],
+              "description": "The item kind (app or file); inferred from the artifact when omitted.",
+              "title": "Kind"
+            },
+            "inherit": {
+              "type": "boolean",
+              "description": "Whether the placed item inherits folder grants (true by default).",
+              "title": "Inherit"
+            }
+          },
+          "required": [
+            "folder",
+            "artifact"
+          ]
+        },
+        "output": {}
+      },
+      {
+        "id": "artifacts.remove-from-folder",
+        "effect": "local",
+        "preview": "plan_remove_from_folder",
+        "commit": "commit_remove_from_folder",
+        "input": {
+          "type": "object",
+          "properties": {
+            "item": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500,
+              "description": "The folder item id.",
+              "title": "Item"
+            },
+            "artifact": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500,
+              "description": "The artifact id or address, as an alternative to item.",
+              "title": "Artifact"
+            }
+          }
+        },
+        "output": {}
+      },
+      {
+        "id": "artifacts.publish-local-file",
+        "effect": "notify",
+        "preview": "plan_publish_local_file",
+        "commit": "publish_local_file",
+        "input": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "path"
+          ],
+          "properties": {
+            "path": {
+              "type": "string",
+              "description": "The file's path, inside the agent's working directory: absolute, or relative to it.",
+              "title": "Path"
+            },
+            "artifact": {
+              "type": "string",
+              "description": "An artifact id or address to add a version to. Without it, a new artifact is created.",
+              "title": "Artifact"
+            },
+            "base_version": {
+              "type": "string",
+              "description": "The version you are adding to, when artifact is set: Studio has no blind overwrite.",
+              "title": "Base version"
+            },
+            "title": {
+              "type": "string",
+              "description": "The artifact's title. Defaults to the file's name.",
+              "title": "Title"
+            },
+            "name": {
+              "type": "string",
+              "description": "A readable name for a new artifact's address.",
+              "title": "Name"
+            }
+          }
+        },
+        "output": {}
+      },
+      {
+        "id": "artifacts.sync-approve",
+        "effect": "notify",
+        "preview": "plan_sync_approve",
+        "commit": "commit_sync_approve",
+        "input": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id"
+          ],
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The waiting approval id from sync_status (for example apr_... or grd_...).",
+              "title": "Id"
+            },
+            "folder": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Optional synced folder path; defaults to <workspace>/files.",
+              "title": "Folder"
+            }
+          }
+        },
+        "output": {}
+      },
+      {
+        "id": "artifacts.sync-decline",
+        "effect": "local",
+        "preview": "plan_sync_decline",
+        "commit": "commit_sync_decline",
+        "input": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id"
+          ],
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "description": "The waiting approval id from sync_status (for example apr_... or grd_...).",
+              "title": "Id"
+            },
+            "folder": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Optional synced folder path; defaults to <workspace>/files.",
+              "title": "Folder"
+            }
+          }
+        },
+        "output": {}
+      },
+      {
+        "id": "artifacts.call-app-tool",
+        "effect": "notify",
+        "preview": "plan_call_app_tool",
+        "commit": "commit_call_app_tool",
+        "input": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "artifact",
+            "tool"
+          ],
+          "properties": {
+            "artifact": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1500,
+              "title": "Artifact",
+              "description": "Artifact id or address."
+            },
+            "tool": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200,
+              "title": "Tool",
+              "description": "App face tool name from list_app_tools (for example mutate_db_main, call_action, write_shared_state or write_personal_state)."
+            },
+            "arguments": {
+              "type": "object",
+              "additionalProperties": true,
+              "title": "Arguments",
+              "description": "Optional arguments object passed to the app face tool."
+            }
+          }
+        },
+        "output": {}
+      }
+    ],
+    "events": {}
+  }
+}
