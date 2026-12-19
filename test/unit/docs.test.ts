@@ -201,7 +201,7 @@ test("ci calls the organisation's reusable workflows, and the required ci aggreg
     "we-the-rebel-alliance/.github/.github/workflows/reusable-plugin-ci.yml@master",
     "the call follows the organisation's reviewed master",
   )
-  assert.deepEqual(plugin.with, { runner: "boxd-public", install: true, "opencode-version": "2.5.1" })
+  assert.deepEqual(plugin.with, { runner: "boxd-public", install: true, "opencode-version": "2.6.4" })
 
   const repository = workflow.jobs?.["repo-check"]
   assert.ok(repository, "the ci workflow runs the organisation's repository check")

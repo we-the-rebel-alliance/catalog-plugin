@@ -2,7 +2,7 @@ name: CI
 
 # The organisation's reusable workflows, called at `master`, plus the one check the branch rule requires. `plugin` runs
 # the code gate (`npm ci`, lint, typecheck, the committed bundle, `npm test`, `plugin-kit check` and the generated docs
-# check), the site build, actionlint and the OpenCode 2.5.1 install smoke test. `docs` builds the site, `actionlint`
+# check), the site build, actionlint and the OpenCode 2.6.4 install smoke test. `docs` builds the site, `actionlint`
 # lints every workflow, `repo-check` runs the organisation's repository standards, and `brand` is this repository's own
 # guard. Every job asks for the org's public runner, `boxd-public`.
 #
@@ -33,7 +33,7 @@ jobs:
     with:
       runner: boxd-public
       install: true
-      opencode-version: "2.5.1"
+      opencode-version: "2.6.4"
 
   docs:
     name: docs

@@ -22,7 +22,7 @@ place that opens a session or calls another plugin's RPC.
 ## The call path
 
 1. OpenCode loads `dist/index.js` through the package's `./server` export and calls `setup(ctx)`.
-2. `assertHost` refuses an OpenCode release outside `>=2.4.5 <2.6.0`, unless `allowUntestedHost` is set.
+2. `assertHost` refuses an OpenCode release outside `>=2.5.1 <2.7.0`, unless `allowUntestedHost` is set.
 3. `register` checks the handler table against `capabilities.methods`, generates the access rules into every agent,
    registers the tools and the single RPC id, and builds the typed bus from that one registration.
 4. `src/skills.ts` reads `skills/*/SKILL.md`, parses each frontmatter as YAML (the bundled `yaml` parser), checks the
@@ -58,7 +58,7 @@ account alias against the target's own `status.accounts` through the contract's 
 
 ## `catalog.list`
 
-`listInstalledPlugins(ctx)` reads `ctx.plugin.list()`, resolves each package through the OpenCode 2.5.1 cache, and reads,
+`listInstalledPlugins(ctx)` reads `ctx.plugin.list()`, resolves each package through the OpenCode 2.6.4 cache, and reads,
 validates and hashes its manifest with the contract's `manifest` module. Each listed plugin's status is read through the
 same RPC door an app would use; a status that fails is reported as `status.ok: false`, and the list still answers.
 
