@@ -26,7 +26,7 @@ outlives the call that used it.
 |---|---|
 | `npm ci --ignore-scripts` | installs dev tooling only; there are no runtime dependencies |
 | `npm run check` | lint, typecheck, bundle, the committed bundle's freshness, unit and host tests, the pack test, `plugin-kit check` and `plugin-kit docs --check` |
-| `npm run test:pack` | installs the packed tarball with `opencode plugin add` and starts it; the OpenCode 2.5.1 CLI must be on `PATH` |
+| `npm run test:pack` | installs the packed tarball with `opencode plugin add` and starts it; the OpenCode 2.6.4 CLI must be on `PATH` |
 | `npm run bundle` | builds `dist/index.js` with esbuild; commit the result with the source it bundles |
 | `npm run lint` / `npm run fixtures` | `biome check .` / rebuild `fixtures/conformance.json` from the manifest |
 | `npx plugin-kit check` / `npx plugin-kit docs` / `npx plugin-kit release <version>` | the conformance gate / regenerate the generated doc sections / cut a release |
@@ -94,7 +94,7 @@ manifest, not the section. Hand-written text is plain English: short sentences, 
 ## Tests
 
 - `test/unit/` proves the manifest, the wire requests, the fixture replay, the notices, the skill loader and the docs.
-- `test/host/catalog.test.ts` runs the built bundle in the real OpenCode 2.5.1 host: `catalog.list`, `broker.read`,
+- `test/host/catalog.test.ts` runs the built bundle in the real OpenCode 2.6.4 host: `catalog.list`, `broker.read`,
   `broker.act` preview and commit with its missing, replayed and other-plan refusals, and `rpc.catalog.changed`.
 - `access.test.ts` and `grants.test.ts` prove the ceiling and the boundary; `skills.test.ts` the skills; `category.test.ts`
   a source's `category`, over `test/fixtures/vendor-manifests/`.

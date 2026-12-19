@@ -1,5 +1,5 @@
 /**
- * The catalog on the real OpenCode 2.5.1 host, over the real RPC door.
+ * The catalog on the real OpenCode 2.6.4 host, over the real RPC door.
  *
  * The harness installs the contract's Harbour, Glyph and Trellis examples and the Brass test target in a temporary OpenCode
  * cache and loads the built catalog. The tests then prove, against those real packages:

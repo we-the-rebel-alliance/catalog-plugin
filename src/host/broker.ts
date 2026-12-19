@@ -42,9 +42,13 @@ function statusRules(pluginID: string): readonly PermissionRule[] {
   return [DENY_ALL, { action: `${pluginID}.status`, resource: "*", effect: "allow" }]
 }
 
-/** A call host over the real plugin context, for the calling handler's agent and trace context. */
-export function callHost(context: Plugin.Context, caller: string | Pick<ContractMethodCall, "agent" | "traceparent" | "tracestate">): CallHost {
+/** A call host over the real plugin context, for the calling handler's agent, session, and trace context. */
+export function callHost(
+  context: Plugin.Context,
+  caller: string | (Pick<ContractMethodCall, "agent" | "traceparent" | "tracestate"> & { readonly sessionID?: string }),
+): CallHost {
   const agent = typeof caller === "string" ? caller : caller.agent
+  const parentID = typeof caller === "string" ? undefined : caller.sessionID
   const traceparent = typeof caller === "string" ? undefined : caller.traceparent
   const tracestate = typeof caller === "string" ? undefined : caller.tracestate
   let cached: Promise<CatalogListing> | undefined
@@ -62,7 +66,12 @@ export function callHost(context: Plugin.Context, caller: string | Pick<Contract
   }
 
   const openSession: ReadHost["openSession"] = async ({ rules, title }) => {
-    const session = await context.session.create({ agent, title, permissions: [...rules] })
+    const session = await context.session.create({
+      agent,
+      title,
+      ...(typeof parentID === "string" && parentID !== "" ? { parentID } : {}),
+      permissions: [...rules],
+    })
     return {
       sessionID: session.id,
       async close() {

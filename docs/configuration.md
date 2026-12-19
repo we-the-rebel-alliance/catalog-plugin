@@ -35,7 +35,7 @@ The defaults, in `opencode.json`:
 ```json
 {
   "plugins": [
-    { "package": "github:we-the-rebel-alliance/catalog-plugin#v0.0.6", "options": { "access": "all" } }
+    { "package": "github:we-the-rebel-alliance/catalog-plugin#v0.0.7", "options": { "access": "all" } }
   ]
 }
 ```
@@ -45,12 +45,12 @@ A person who wants every brokered write to ask, and no other change:
 ```json
 {
   "plugins": [
-    { "package": "github:we-the-rebel-alliance/catalog-plugin#v0.0.6", "options": { "access": "ask-changes" } }
+    { "package": "github:we-the-rebel-alliance/catalog-plugin#v0.0.7", "options": { "access": "ask-changes" } }
   ]
 }
 ```
 
-`allowUntestedHost` starts the plugin on an OpenCode release outside `>=2.4.5 <2.6.0`. It does not make that release
+`allowUntestedHost` starts the plugin on an OpenCode release outside `>=2.5.1 <2.7.0`. It does not make that release
 tested, and status still reports the release it runs on.
 
 A read-only catalogue: `catalog.list`, `broker_read` and `broker_act` still run, and `broker_act_commit` is refused with
@@ -64,7 +64,7 @@ grant is read only from this configuration; a broker request can never supply or
 {
   "plugins": [
     {
-      "package": "github:we-the-rebel-alliance/catalog-plugin#v0.0.6",
+      "package": "github:we-the-rebel-alliance/catalog-plugin#v0.0.7",
       "options": {
         "access": "all",
         "grants": [

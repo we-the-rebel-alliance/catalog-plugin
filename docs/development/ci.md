@@ -13,7 +13,7 @@ rule requires.
 
 | Job | What it runs |
 |---|---|
-| `plugin` | Calls `reusable-plugin-ci.yml` with `install: true` and `opencode-version: "2.5.1"`. Its `check` job runs `npm ci --ignore-scripts`, lint, typecheck, the bundle and the committed-bundle diff, `npm test`, `plugin-kit check` and `plugin-kit docs --check`; its `docs` job builds the site; its `actionlint` job lints every workflow; its `install` job installs the pushed commit with OpenCode 2.5.1 in an isolated `HOME`. |
+| `plugin` | Calls `reusable-plugin-ci.yml` with `install: true` and `opencode-version: "2.6.4"`. Its `check` job runs `npm ci --ignore-scripts`, lint, typecheck, the bundle and the committed-bundle diff, `npm test`, `plugin-kit check` and `plugin-kit docs --check`; its `docs` job builds the site; its `actionlint` job lints every workflow; its `install` job installs the pushed commit with OpenCode 2.6.4 in an isolated `HOME`. |
 | `docs` | Calls `reusable-docs.yml`: a Python virtual environment from `docs/requirements.txt`, `mkdocs build --strict`, then proves the built site carries the four OpenMono faces and `OFL.txt` and names no font host. |
 | `actionlint` | Calls `reusable-actionlint.yml`: every workflow, with the organisation's runner labels. |
 | `repo-check` | Calls `reusable-repository-check.yml` with `kind: plugin`: the organisation's repository standards. |

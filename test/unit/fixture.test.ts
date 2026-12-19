@@ -25,7 +25,7 @@ const fixture = JSON.parse(readFileSync(new URL("../../fixtures/conformance.json
 const runtime: HandlerRuntime = {
   manifest,
   version,
-  hostVersion: "2.5.1",
+  hostVersion: "2.6.4",
   clock: () => Date.parse("2026-11-25T09:00:00.000Z"),
   timeZone: "UTC",
   grants: [],

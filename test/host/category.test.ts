@@ -1,7 +1,7 @@
 /**
  * Source `category`, on the real host: every released manifest that carries one is accepted and keeps it.
  *
- * `plugin-contract` v0.8.0 added an optional `category` to a source (§7, #199), one of a closed, vendor-neutral set
+ * `plugin-contract` v0.9.0 added an optional `category` to a source (§7, #199), one of a closed, vendor-neutral set
  * such as `email`, `calendar`, `chat` or `document`. The manifest schema is strict, so a contract older than v0.8.0
  * refuses the key outright: with v0.6.0 pinned, `catalog.list` reported every source that declares `category` as a
  * problem and dropped it from the listing, which is how a Sources UI lost its mail, calendar, chat and file sources.

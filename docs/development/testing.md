@@ -9,10 +9,10 @@ npm ci --ignore-scripts
 npm test
 ```
 
-`npm test` runs the unit tests and the host tests. The pack test needs the OpenCode 2.5.1 CLI on `PATH`:
+`npm test` runs the unit tests and the host tests. The pack test needs the OpenCode 2.6.4 CLI on `PATH`:
 
 ```sh
-npm install --prefix "$RUNNER_TEMP/opencode-cli" --no-save @opencode/cli@2.5.1
+npm install --prefix "$RUNNER_TEMP/opencode-cli" --no-save @opencode/cli@2.6.4
 export PATH="$RUNNER_TEMP/opencode-cli/node_modules/.bin:$PATH"
 npm run test:pack
 ```
@@ -31,7 +31,7 @@ then runs `plugin-kit check` and `plugin-kit docs --check`.
 | Suite | Proves |
 |---|---|
 | `test/unit/` | The manifest, the package and the handler table name the same methods; the two wire requests and the relayed status shape; a failure keeps its contract code; the fixture replays; the notices are current; the skill loader parses YAML; the repository's docs read clean. |
-| `test/host/` | The built bundle runs on the real OpenCode 2.5.1 host, over the real RPC door: the listing, a brokered read with and without a consumer, a preview and a commit with a valid grant and its refusals, the access ceiling, the grants boundary, the skills, and `rpc.catalog.changed` when a plugin is added. |
+| `test/host/` | The built bundle runs on the real OpenCode 2.6.4 host, over the real RPC door: the listing, a brokered read with and without a consumer, a preview and a commit with a valid grant and its refusals, the access ceiling, the grants boundary, the skills, and `rpc.catalog.changed` when a plugin is added. |
 | `test/pack/` | The packed tarball installs with `opencode plugin add` and starts. |
 
 The host tests lay the contract's three example packages and the Brass test target into a temporary `XDG_CACHE_HOME` and

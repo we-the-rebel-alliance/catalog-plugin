@@ -14,7 +14,7 @@ no code of its own: each one is the contract's, and a target's refusal passes th
 | `ACCOUNT_REQUIRED` | The target serves several accounts and the request names none. | Pass `account` as one of the aliases the target's status lists. |
 | `ACCOUNT_UNKNOWN` | The request names an alias the target does not serve. | Read the target's status and pass one of its aliases. |
 | `UNAVAILABLE` | The named package is not installed, the target has no such method, or its status cannot be read. | Re-read `catalog.list` and check that plugin's status. |
-| `HOST_UNTESTED` | OpenCode is outside `>=2.4.5 <2.6.0`. | Install a tested release, or set `allowUntestedHost` for a test. It does not make the release tested. |
+| `HOST_UNTESTED` | OpenCode is outside `>=2.5.1 <2.7.0`. | Install a tested release, or set `allowUntestedHost` for a test. It does not make the release tested. |
 | `OPTIONS_INVALID` | The plugin's options do not match their schema, or a grant is malformed. | Fix `opencode.json`; a grant names exactly one of `source` and `action`, a `sha256:…` hash and an account. |
 
 ## Refusals from the target
