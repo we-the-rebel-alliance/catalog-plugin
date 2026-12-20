@@ -1,4 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" role="img" aria-label="Example plugin icon">
-  <rect width="128" height="128" rx="28" fill="#1f2937"/>
-  <path d="M36 40h56v10H36zM36 60h56v10H36zM36 80h36v10H36z" fill="#f9fafb"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48" role="img" aria-label="Catalogue plugin">
+  <rect width="48" height="48" rx="11" fill="#4536A5"/>
+  <g fill="#FFFFFF">
+    <rect x="9" y="10" width="12" height="12" rx="3"/>
+    <rect x="9" y="27" width="12" height="12" rx="3"/>
+    <rect x="26" y="27" width="12" height="12" rx="3"/>
+  </g>
+  <rect x="27" y="9" width="12" height="12" rx="3" transform="rotate(45 33 15)" fill="#C5E6FF"/>
 </svg>
