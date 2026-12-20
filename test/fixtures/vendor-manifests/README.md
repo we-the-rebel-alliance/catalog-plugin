@@ -3,7 +3,7 @@
 Released plugin manifests, copied from the packages that publish them, for the source `category` tests in
 `test/host/category.test.ts`.
 
-They exist for one reason. `plugin-contract` v0.9.0 added an optional `category` to a source (§7, #199), and its
+They exist for one reason. `plugin-contract` v0.8.0 added an optional `category` to a source (§7, #199), and its
 manifest schema is strict, so a contract older than v0.8.0 refuses the key and `catalog.list` drops every source that
 declares one. A hand-written fixture could not prove that: it might pass while the plugin a person actually installs
 still fails. Each file here is the `capabilities` object of a real released package, recorded with the repository and

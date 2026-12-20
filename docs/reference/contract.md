@@ -41,7 +41,7 @@ A consumer pins the tag, `github:we-the-rebel-alliance/catalog-plugin#v<version>
 
 | What | Pin |
 |---|---|
-| [plugin-contract](https://github.com/we-the-rebel-alliance/plugin-contract) v0.8.0 | the tag in `package.json`, and commit `d4a0d0db5b48e06d883555ab9fb39ba94e6c692a` in `package-lock.json` |
+| [plugin-contract](https://github.com/we-the-rebel-alliance/plugin-contract) v0.8.0 | the tag in `package.json`, and commit `2b82d278d07186852382fba26b51f974f3529466` in `package-lock.json` |
 | OpenCode's plugin API and SDK 2.5.1 | the version and `sha512` integrity in `package-lock.json`; the runtime host range is `>=2.5.1 <2.7.0`, tested on 2.5.1 |
 
 It reaches no vendor API and no MCP server, and it names no provider endpoint.
@@ -50,3 +50,9 @@ It reaches no vendor API and no MCP server, and it names no provider endpoint.
 
 The OpenCode hosts that install it: a person's own OpenCode and the host an app builds. `deploy` does not run it,
 because it is installed by the host that wants it, not deployed as a service.
+
+## Plugin artwork
+
+The four tiles in `assets/icon.svg` identify the Catalogue plugin.
+The original artwork and its 128 and 256 pixel PNGs ship under the repository's MIT licence.
+Hosts can resolve these files through `presentation.v1.json` as plugin artwork.
