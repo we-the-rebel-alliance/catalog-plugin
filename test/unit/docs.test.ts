@@ -226,8 +226,8 @@ test("a push to master publishes the site through the reusable docs workflow", (
 
   const pages = workflow.jobs?.pages
   assert.ok(pages, "the docs workflow calls the reusable docs publish")
-  assert.equal(pages.uses, "we-the-rebel-alliance/.github/.github/workflows/reusable-docs-publish.yml@master")
-  assert.deepEqual(pages.permissions, { pages: "write", "id-token": "write" })
+  assert.equal(pages.uses, "we-the-rebel-alliance/.github/.github/workflows/reusable-docs-publish.yml@bcccecf38127f76971f4c2bb7e63c4547f6cc558")
+  assert.deepEqual(pages.permissions, { contents: "read", pages: "write", "id-token": "write" })
   assert.deepEqual(pages.with, { runner: "boxd-public" })
   // The called workflow holds the `pages` concurrency group. A caller that holds it too is cancelled at startup.
   assert.equal(workflow.concurrency, undefined, "the caller holds no concurrency group of its own")
