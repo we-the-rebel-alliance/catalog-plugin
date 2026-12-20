@@ -92,7 +92,7 @@ This plugin declares no separate account flow. Check service and local prerequis
 
 ```sh
 # Install the published tag, then start OpenCode and ask the session: "List the installed plugins with catalog."
-opencode plugin add github:we-the-rebel-alliance/catalog-plugin#v0.0.7
+opencode plugin add github:we-the-rebel-alliance/catalog-plugin#v0.0.8
 opencode
 ```
 
