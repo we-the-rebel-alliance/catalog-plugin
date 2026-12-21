@@ -1,8 +1,8 @@
 # Contract examples (test data)
 
 These three directories are the `examples/integration`, `examples/tools` and `examples/mcp` packages of
-[plugin-contract](https://github.com/we-the-rebel-alliance/plugin-contract) at release `v0.8.0`
-(`2b82d278d07186852382fba26b51f974f3529466`), copied verbatim for the host tests.
+[plugin-contract](https://github.com/we-the-rebel-alliance/plugin-contract) at release `v0.0.0-beta`
+(`06404083bb6a9f201e05c95410afefcbee0ca570`), copied verbatim for the host tests.
 
 `examples/mcp` is the Trellis package, and it is here because its events source declares `category: chat`: the one
 declaration the catalogue has to carry through unchanged, proved on the real host.
