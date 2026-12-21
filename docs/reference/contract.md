@@ -41,7 +41,7 @@ A consumer pins the tag, `github:we-the-rebel-alliance/catalog-plugin#v<version>
 
 | What | Pin |
 |---|---|
-| [plugin-contract](https://github.com/we-the-rebel-alliance/plugin-contract) v0.8.0 | the tag in `package.json`, and commit `2b82d278d07186852382fba26b51f974f3529466` in `package-lock.json` |
+| [plugin-contract](https://github.com/we-the-rebel-alliance/plugin-contract) v0.0.0-beta | the tag in `package.json`, and commit `06404083bb6a9f201e05c95410afefcbee0ca570` in `package-lock.json` |
 | OpenCode's plugin API and SDK 2.5.1 | the version and `sha512` integrity in `package-lock.json`; the runtime host range is `>=2.5.1 <2.7.0`, tested on 2.5.1 |
 
 It reaches no vendor API and no MCP server, and it names no provider endpoint.

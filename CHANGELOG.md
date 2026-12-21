@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- The contract pin moves to `plugin-contract` `v0.0.0-beta` (commit `06404083bb6a9f201e05c95410afefcbee0ca570`).
+  `package.json`, the lockfile and `NOTICE` name the tag and commit, and `dist/index.js` is rebuilt from it. The pin
+  names a prerelease tag, so it keeps the same `#v<tag>` shape over `git+https://`, and a fresh `npm ci` needs no SSH
+  key.
+- The three copied contract examples move with the pin, so the host tests install the packages that the beta tag ships.
+
 ## 0.0.8 (2026-12-20)
 
 - Export `presentation.v1.json` and the SVG and PNG icons for neutral and branded hosts.
