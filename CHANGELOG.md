@@ -1,12 +1,56 @@
 # Changelog
 
-## Unreleased
+## 0.0.0-beta (2026-12-27)
 
-- The contract pin moves to `plugin-contract` `v0.0.0-beta` (commit `06404083bb6a9f201e05c95410afefcbee0ca570`).
-  `package.json`, the lockfile and `NOTICE` name the tag and commit, and `dist/index.js` is rebuilt from it. The pin
-  names a prerelease tag, so it keeps the same `#v<tag>` shape over `git+https://`, and a fresh `npm ci` needs no SSH
-  key.
-- The three copied contract examples move with the pin, so the host tests install the packages that the beta tag ships.
+- **Contract:** moves to `plugin-contract` v0.0.0-beta.1, commit `db6f0b6c3d407022e0ec8527df9063589a33fc10`.
+- Beta baseline targets OpenCode 2.6.7 with `@opencode/plugin` and `@opencode/sdk` pinned to 2.6.7 and `tested: []`.
+- Supports `options.grants` (with optional `expiresAt`) for `broker_read`, `broker_act` and `broker_act_commit` on plain OpenCode alongside the optional host authority provider; `broker_act_commit` keeps `effect: "ask"`.
+
+- Manifest wire version 2, package version `0.0.0-beta`, presentation sidecar v1, supported host exactly OpenCode
+  2.6.6 with `tested: []` pending stock binary evidence, and exact `@opencode/plugin` and `@opencode/sdk` 2.6.6 pins.
+  Every method declares its live description and input schema, the catalogue declares `toolList: { stable: true }`, and
+  `allowUntestedHost` changes nothing: other releases start and are reported as untested.
+- `broker_read` uses the contract's read policy and broker identity fields (`grantId`, canonical
+  `selection`, `cacheKey`, resolved `params`, `pick`, `since`, `limit`, `thumbnails` and `cursor`). With a host authority, it comes only
+  from a private trusted host-supplied provider installed on the plugin context before setup and called afresh for each
+  actual invocation and checkpoint; no authority is read from readonly `Context.options`, permission rules, manifest
+  metadata, `call.principal` or caller JSON. The provider returns the verified principal, current grants, authenticated
+  destination, feed parameters, host capabilities and durable cursor store; a malformed answer
+  fails closed. Grant records require the exact canonical UTC ISO expiry written by
+  `Date.prototype.toISOString()`, and actions enforce expiry and principal/tenant binding for preview and commit.
+- The authority evidence includes the host destination, feed parameters and capabilities, with feed parameters included
+  consistently in evidence, binding id and cursor/cache hashes. Empty objects, empty lists, dropped keys, wider values,
+  malformed or partial grants and selections, stale grant ids, expired or disabled grants, missing required snapshot
+  params and unknown or empty params are refused before any target status or session. Snapshot params are preserved;
+  typed `$me` conditions validate non-`$me` params before any status lookup and resolve `$me` only against the verified
+  caller or an affirmative `verified: true` target account owner, never request JSON. The supplied `cacheKey` must equal
+  the plan's key. Events cursors use the contract's stored record and `verifyCursorCommit`, carry expiry bound to the
+  grant, persist only in the trusted host cursor store, refuse missing/changed state with an explicit restart, and are
+  never restamped.
+- `broker_read` returns every refusal as a contract `BrokerAnswer` with `offered: true, ok: false` and redacted fields,
+  never a thrown transport error, so a consumer's `sourceReader` cannot fall back to a more permissive embedded read.
+  Malformed requests, unknown packages, stale versions or hashes, foreign source identities, bad selections or params,
+  stale, missing or disabled grants and account refusals keep their contract code in the answer.
+- A foreign source or action identity is refused before any grant lookup or target status or session. Grant preflight
+  refuses missing, stale, expired, disabled and wider or empty-selection authority before touching the target; a commit
+  with no grant token is refused before any target call. Denied previews and commits have zero target effects.
+- Brokered target actions whose installed manifest `effects` include `spend` are gated on host-owned spending
+  authority: a finite current `ceiling`, a positive host-approved commit `bound` within it, a positive structured USD
+  preview `cost` within the ceiling, and structured measured commit usage in `result.cost` within the bound and
+  ceiling. Missing, malformed, zero, changed or over-limit evidence refuses before dispatch as `BUDGET_EXCEEDED` or
+  `SCHEMA_VIOLATION`, and a post-dispatch refusal says not to retry automatically. Free actions and reads need no
+  spending authority.
+- `catalog.list` omits local package directories, redacts listing problem lines, and relays only strict contract-shaped
+  status answers with no unknown keys. Broker refusal messages, status failures and listing problems are redacted.
+- Tests cover private host authority installation and production fail-closed without it, canonical expiry, feed
+  parameters in authority/binding/cache hashes, empty and partial selections, required and optional snapshot params,
+  typed `$me` conditions against the verified caller or affirmative verified owner, unverified users, stale, expired and
+  disabled grants, revocation and unavailable current authority, expired action grants, trusted host cursor store
+  requirements, bound expiry, `verifyCursorCommit`, changed cursors and cache keys, cached result keys and fresh
+  authority, spoofed request fields, complete and partial listings, revoked and forged grants with no write effect,
+  paid action ceilings, bounds, preview cost and measured usage with zero target calls before dispatch and no retry
+  advice after dispatch, v1 vendor manifests refused without coercion, and the v2 example packages.
+- The copied contract examples track the v2 beta interface. Docs and skill target OpenCode 2.6.7 and `v0.0.0-beta`.
 
 ## 0.0.8 (2026-12-20)
 
@@ -17,7 +61,7 @@
 ## 0.0.7 (2026-12-19)
 
 - **OpenCode 2.6.4 and contract pin (`v0.9.0`):** upgrades `@opencode/plugin` and `@opencode/sdk` to `2.6.4`, sets `host.opencode` to `>=2.5.1 <2.7.0` (`tested: ["2.6.4", "2.5.1"]`), and pins `@we-the-rebel-alliance/plugin-contract` `v0.9.0` at commit `d4a0d0db5b48e06d883555ab9fb39ba94e6c692a` over `git+https://`.
-- **Session parenting ():** passes caller `sessionID` as `parentID` when creating ephemeral fenced sessions via `context.session.create` so Metal session ownership and unattended floors propagate cleanly.
+- **Session parenting:** passes caller `sessionID` as `parentID` when creating ephemeral fenced sessions via `context.session.create`, so session ownership and unattended floors propagate cleanly.
 
 ## 0.0.6 (2026-12-18)
 

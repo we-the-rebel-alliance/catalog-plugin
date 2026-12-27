@@ -2,13 +2,14 @@
 
 One trusted door for apps that cannot read the disk.
 
-Catalogue is an OpenCode plugin on [plugin-contract](https://github.com/we-the-rebel-alliance/plugin-contract) v0. It
+Catalogue is an OpenCode plugin on [plugin-contract](https://github.com/we-the-rebel-alliance/plugin-contract) v0.0.0-beta.1. It
 lists the plugins installed beside OpenCode with their validated manifests and status, brokers an app's read of one
 plugin's source, and previews and commits one plugin's action under the host-signed grant. An app trusts one pinned RPC
 id instead of every installed plugin's manifest.
 
 It signs in to nothing, names no provider and makes no network call. Every target call runs in a session fenced by the
-person's grant, and the target plugin's own `access` setting stays final.
+person's grant, and the target plugin's own `access` setting stays final. Brokered reads and actions need
+a grant: on stock OpenCode an entry in `options.grants`, or one from a host that installs its own authority.
 
 ## For whom
 

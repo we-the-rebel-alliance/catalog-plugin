@@ -19,6 +19,7 @@ export default {
     if (typeof grant?.kid !== "string" || typeof grant?.publicKey !== "string") {
       throw new Error("OPTIONS_INVALID: the Brass test target needs grant.kid and grant.publicKey. Next step: pass both in the plugin's options.")
     }
+    const revoked = Array.isArray(grant.revoked) ? grant.revoked.filter((entry) => typeof entry === "string") : undefined
 
     // Durable and atomic enough for one instance: each spend is appended under one key, and the writes are serialized.
     let chain = Promise.resolve()
@@ -38,7 +39,7 @@ export default {
     const state = { hostVersion: context.app.version, writes: [] }
     const registration = await register(context, manifest, createHandlers({ manifest, version: pkg.version, state }), {
       grant: {
-        keys: { keys: { [grant.kid]: grant.publicKey } },
+        keys: { keys: { [grant.kid]: grant.publicKey }, ...(revoked === undefined ? {} : { revoked }) },
         audience: pkg.name,
         store,
       },

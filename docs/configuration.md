@@ -6,8 +6,8 @@ The catalogue has three options. It declares no account.
 | Option | Type | Default | Description |
 |---|---|---|---|
 | `access` | `all` \| `ask-changes` \| `read-only` | `"all"` | How much the plugin's methods may do. |
-| `allowUntestedHost` | boolean | `false` | Start outside the tested OpenCode range. |
-| `grants` | array | `[]` | The consumer grants this person consented to: one consumer, one source or action, one account, one scope and the installed manifest hash. |
+| `allowUntestedHost` | boolean | `false` | No effect in the beta, which supports OpenCode 2.6.7 and starts on other releases as untested. |
+| `grants` | array | `[]` | The consumer grants this person consented to: one consumer, one source or action, one account, one scope, the installed manifest hash and an optional expiry. |
 <!-- /generated:configuration -->
 
 Set them under the plugin's entry in `opencode.json`.
@@ -16,7 +16,7 @@ Set them under the plugin's entry in `opencode.json`.
 
 `access` narrows what the catalogue's own door allows. It never widens a consumer's grant or a target's own access level.
 
-| Level | `catalog.list`, `broker_read`, `broker_act` | `broker_act_commit` |
+| Level | `tools.catalog.list`, `tools.catalog.broker_read`, `tools.catalog.broker_act` | `tools.catalog.broker_act_commit` |
 |---|---|---|
 | `all` | runs | asks first |
 | `ask-changes` | runs | asks first |
@@ -35,7 +35,7 @@ The defaults, in `opencode.json`:
 ```json
 {
   "plugins": [
-    { "package": "github:we-the-rebel-alliance/catalog-plugin#v0.0.8", "options": { "access": "all" } }
+    { "package": "github:we-the-rebel-alliance/catalog-plugin#v0.0.0-beta", "options": { "access": "all" } }
   ]
 }
 ```
@@ -45,36 +45,35 @@ A person who wants every brokered write to ask, and no other change:
 ```json
 {
   "plugins": [
-    { "package": "github:we-the-rebel-alliance/catalog-plugin#v0.0.8", "options": { "access": "ask-changes" } }
+    { "package": "github:we-the-rebel-alliance/catalog-plugin#v0.0.0-beta", "options": { "access": "ask-changes" } }
   ]
 }
 ```
 
-`allowUntestedHost` starts the plugin on an OpenCode release outside `>=2.5.1 <2.7.0`. It does not make that release
-tested, and status still reports the release it runs on.
+`allowUntestedHost` changes nothing in the beta. The plugin starts on any release that has the APIs it needs; status reports a release other than 2.6.7 as untested.
 
-A read-only catalogue: `catalog.list`, `broker_read` and `broker_act` still run, and `broker_act_commit` is refused with
+A read-only catalogue: `tools.catalog.list`, `tools.catalog.broker_read` and `tools.catalog.broker_act` still run, and `tools.catalog.broker_act_commit` is refused with
 `PERMISSION_DENIED` before any target call.
 
-`grants` is the person's consent: one entry per consumer and source or action. The `manifestHash` is the installed
-target's `sha256:…` value from `catalog.list`; a changed manifest changes the hash, so the person grants it again. A
-grant is read only from this configuration; a broker request can never supply or widen one.
+## Trusted host authority
 
-```json
-{
-  "plugins": [
-    {
-      "package": "github:we-the-rebel-alliance/catalog-plugin#v0.0.8",
-      "options": {
-        "access": "all",
-        "grants": [
-          { "consumer": "notes", "source": "acme.notes", "account": "work", "scope": { "spaces": ["space-research"] }, "manifestHash": "sha256:…" },
-          { "consumer": "notes", "action": "acme.note", "account": "work", "manifestHash": "sha256:…" }
-        ]
-      }
-    }
-  ]
-}
-```
+On stock OpenCode, `broker_read`, `broker_act` and `broker_act_commit` take the person's grants from `options.grants`:
+one entry per consumer and source or action, with `consumer`, `source` or `action`, `account`, `manifestHash`, and
+optionally `scope`, `expiresAt` and `disabled`. A changed manifest or an expired entry is refused. They take no
+authority from permission rules, manifest metadata or caller JSON.
 
+A host can supply live authority instead of `options.grants`, with a provider installed on the plugin context before
+setup by a trusted host loader through `createHostAuthorityRegistration(provider).install(ctx)` from the same bundle
+copy. The provider's `authorize(invocation)` is called afresh for each actual invocation and authority checkpoint; it
+returns the verified host `principal`, the current `grants`, the authenticated `destination`, optional
+`feedParameters` and `authorities`, and (for events) a durable host `cursors` store. A missing, malformed or unavailable
+provider refuses closed with `PERMISSION_DENIED` before any target status or session.
+
+When a provider is installed, `options.grants` is not used.
+
+A provider's grant record names `principal` and `tenant`, the `consumer`, one `source` or `action`, `account`, `manifestHash`,
+`grantId`, `revision`, optional `disabled` and optional `expiresAt`. `expiresAt` must be the exact canonical UTC ISO
+date-time written by `Date.prototype.toISOString()`, such as `2026-12-22T12:00:00.000Z`, and applies to reads and
+actions. A read grant names a non-empty `scope` map or a discriminated `selection` (`{ "kind": "whole" }` or
+`{ "kind": "restricted", "values": { … } }`), never both. Empty maps, empty arrays and partial restrictions are refused.
 See [Grant a consumer](guides/grant-a-consumer.md) for every field and the refusals.

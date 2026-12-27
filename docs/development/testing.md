@@ -9,10 +9,10 @@ npm ci --ignore-scripts
 npm test
 ```
 
-`npm test` runs the unit tests and the host tests. The pack test needs the OpenCode 2.6.4 CLI on `PATH`:
+`npm test` runs the unit tests and the host tests. The pack test needs the OpenCode 2.6.7 CLI on `PATH`:
 
 ```sh
-npm install --prefix "$RUNNER_TEMP/opencode-cli" --no-save @opencode/cli@2.6.4
+npm install --prefix "$RUNNER_TEMP/opencode-cli" --no-save @opencode/cli@2.6.7
 export PATH="$RUNNER_TEMP/opencode-cli/node_modules/.bin:$PATH"
 npm run test:pack
 ```
@@ -23,19 +23,19 @@ The whole gate, as CI runs it:
 npm run check
 ```
 
-That typechecks, bundles `dist/index.js`, fails when the committed bundle differs from a fresh one, runs every test,
-then runs `plugin-kit check` and `plugin-kit docs --check`.
+That runs the lint gate, typechecks, bundles `dist/index.js`, fails when the committed bundle differs from a fresh one,
+runs the unit, host and pack tests, then runs `plugin-kit check` and `plugin-kit docs --check`.
 
 ## What proves what
 
 | Suite | Proves |
 |---|---|
-| `test/unit/` | The manifest, the package and the handler table name the same methods; the two wire requests and the relayed status shape; a failure keeps its contract code; the fixture replays; the notices are current; the skill loader parses YAML; the repository's docs read clean. |
-| `test/host/` | The built bundle runs on the real OpenCode 2.6.4 host, over the real RPC door: the listing, a brokered read with and without a consumer, a preview and a commit with a valid grant and its refusals, the access ceiling, the grants boundary, the skills, and `rpc.catalog.changed` when a plugin is added. |
+| `test/unit/` | The manifest, the package and the handler table name the same methods; the v2 read requests and the relayed strict status shape; a failure keeps its contract code and redacts secrets; the private trusted host authority registration is private and missing providers fail closed for reads and actions; exact canonical UTC ISO expiry; empty, partial, dropped and wider scopes, required and optional snapshot params, typed `$me` conditions against the verified caller or affirmative verified owner, unverified callers, stale/expired/disabled grants, revocation and unavailable current authority, expired action grants, supplied cache keys, feed parameters in authority/binding/cache hashes, trusted host cursor store requirements, bound cursor expiry, `verifyCursorCommit` and changed or missing cursors are refused or resolved at the right boundary with zero host calls on denial; foreign identities are refused, `sourceReader` never falls back after a denial, and complete and partial listings redact; paid target actions require a host spending ceiling and approved commit bound, a positive structured preview bound and structured measured commit usage, refuse missing, malformed, zero, over-limit and changed evidence with zero target calls before dispatch and without retry advice after dispatch, while free actions keep working; the fixture replays; the notices are current; the skill loader parses YAML; the repository's docs read clean. |
+| `test/host/` | The built bundle runs on the real OpenCode 2.6.7 host, over the real RPC door, with the trusted loader installing the private host authority provider before setup: the listing, a brokered read with a v2 grant identity and selection, cursor paging through the host cursor store, a preview and a commit with a valid grant and its refusals, a target action with `effects` including `spend` that requires a structured preview bound and measured commit usage while an unpriced paid preview refuses, revoked and forged grants with no write effect, a spoofed acting principal, a stock host with no provider failing closed, the access ceiling, the grants boundary, the skills, and `rpc.catalog.changed` when a plugin is added. |
 | `test/pack/` | The packed tarball installs with `opencode plugin add` and starts. |
 
 The host tests lay the contract's three example packages and the Brass test target into a temporary `XDG_CACHE_HOME` and
-start the embedded `@opencode/sdk` 2.5.1 host. They need no key, no account and no provider.
+start the embedded `@opencode/sdk` 2.6.7 host. They need no key, no account and no provider.
 
 ## The docs test
 

@@ -2,12 +2,12 @@
 
 This walk-through reads and changes a target plugin installed beside OpenCode. The target here is
 `@acme/notes-plugin`, with the source `acme.notes` and the action `acme.note`; use the package, source, action and hash
-that `catalog.list` reports for your target.
+that `tools.catalog.list` reports for your target.
 
 ## 1. List the installed set
 
-Start OpenCode and ask the session to list the installed plugins with `catalog`. The agent calls `catalog_list`, and an
-app can call the same method over RPC with an empty input:
+Start OpenCode and ask the session to list the installed plugins with `catalog`. The agent calls `tools.catalog.list`,
+and an app can call the same method over RPC with an empty input:
 
 ```json
 { "sessionID": "<session>", "input": {} }
@@ -19,45 +19,53 @@ fails is still listed, with `status.ok: false`.
 
 The `hash` is the `sha256:…` value a grant stores. Note it for the next step.
 
-## 2. Grant the consumer
+## 2. Authorise through the trusted host
 
-A grant is the person's consent, kept in the plugin's own options. Put one grant per consumer and target in
-`opencode.json`:
+On stock OpenCode, add the grant to the plugin's `options.grants`; [Configuration](../configuration.md) lists the fields,
+and the rest of this step is not needed. A host that keeps its own grants installs an authority instead. Before setup, a trusted host loader installs the provider on the plugin context in the same bundle copy the plugin uses:
 
-```json
-{
-  "plugins": [
-    {
-      "package": "github:we-the-rebel-alliance/catalog-plugin#v0.0.8",
-      "options": {
-        "access": "all",
-        "grants": [
-          {
-            "consumer": "notes",
-            "source": "acme.notes",
-            "account": "work",
-            "scope": { "spaces": ["space-research"] },
-            "manifestHash": "sha256:…"
-          },
-          {
-            "consumer": "notes",
-            "action": "acme.note",
-            "account": "work",
-            "manifestHash": "sha256:…"
-          }
-        ]
-      }
+```ts
+import { createHostAuthorityRegistration } from "@we-the-rebel-alliance/catalog-plugin/server"
+
+createHostAuthorityRegistration({
+  authorize(invocation) {
+    return {
+      principal, // host-authenticated principal and tenant
+      grants: [
+        {
+          consumer: "notes",
+          principal: "mailto:person@example.com",
+          tenant: "acc_person",
+          source: "acme.notes",
+          account: "work",
+          grantId: "grn_notes_read",
+          scope: { spaces: ["space-research"] },
+          manifestHash: "sha256:…",
+        },
+        {
+          consumer: "notes",
+          principal: "mailto:person@example.com",
+          tenant: "acc_person",
+          action: "acme.note",
+          account: "work",
+          grantId: "grn_notes_act",
+          manifestHash: "sha256:…",
+        },
+      ],
+      destination: { id: "personal", kind: "personal", authorized: true },
+      cursors, // durable host cursor store for events reads
     }
-  ]
-}
+  },
+}).install(ctx)
 ```
 
-A grant names one source or one action, one account, the installed manifest hash and, for a read, the scope the person
-confirmed. [Grant a consumer](../guides/grant-a-consumer.md) covers every field and the refusals.
+The provider is consulted afresh for each actual invocation and checkpoint. A grant names one source or one action, one account, the installed manifest hash and, for a read, the scope the
+person confirmed; `expiresAt` must be the exact canonical UTC ISO date-time written by `Date.prototype.toISOString()`.
+The manifest wire version is 2 and the supported host is OpenCode 2.6.7; v1 manifests are refused. [Grant a consumer](../guides/grant-a-consumer.md) covers every field and the refusals.
 
 ## 3. Read the source
 
-An app calls `catalog.broker_read` with the contract's `BrokerRequest` inside `request`:
+An app calls the `broker_read` RPC method of the `catalog` id with the contract's `BrokerRequest` inside `request`:
 
 ```json
 {
@@ -70,6 +78,9 @@ An app calls `catalog.broker_read` with the contract's `BrokerRequest` inside `r
       "manifestHash": "sha256:…",
       "source": "acme.notes",
       "account": "work",
+      "grantId": "grn_notes_read",
+      "selection": { "kind": "restricted", "values": { "spaces": ["space-research"] } },
+      "cacheKey": "sha256:…",
       "limit": 20
     }
   }
@@ -78,7 +89,11 @@ An app calls `catalog.broker_read` with the contract's `BrokerRequest` inside `r
 
 The answer is the contract's `BrokerAnswer`: `{ "offered": true, "ok": true, "value": … }` with the target's page or
 snapshot untransformed, or `{ "offered": true, "ok": false, "code": "…", "message": "…", "next": "…" }`. The read runs in
-a session whose rules are exactly the grant's.
+a session whose rules are exactly the grant's under the contract's v2 read policy. A refusal, including a missing
+trusted host authority provider, a disabled, expired or stale grant, a bad or partial selection, a missing required
+snapshot param, a mismatched cache key, a missing or stale cursor record, a stale manifest or a foreign source identity,
+is always that `ok: false` answer with redacted fields and never falls through to an embedded read. The catalogue takes
+no sign-in and no provider credential.
 
 ## 4. Preview and commit the action
 
@@ -104,7 +119,8 @@ Preview the action first. It writes nothing:
 The answer carries `phase: "preview"`, the target's `output`, the fields the person confirms, and the `planId` and
 `method` the commit takes. Nothing has changed yet.
 
-Commit with that `planId` and the host-signed grant for exactly that plan:
+Commit with that `planId`. On stock OpenCode leave out `grant`: the catalogue and then the target plugin ask the
+person. A host with its own authority adds its signed grant for exactly that plan:
 
 ```json
 {

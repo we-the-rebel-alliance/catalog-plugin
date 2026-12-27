@@ -12,9 +12,9 @@ the answer: treat the listing as the truth, because the event may arrive after a
 
 ## An automation
 
-The catalogue has no events source, so it has no timer recipe of its own and no cursor an app must keep. A brokered read
-belongs to the app's own cadence: call `broker_read` with the target source's cursor exactly as you would read the
-target plugin embedded.
+The catalogue has no events source, so it has no timer recipe of its own and no catalogue-owned cursor an app must keep.
+A brokered read belongs to the app's own cadence: call `broker_read` with the target source's cursor exactly as you
+would read the target plugin embedded.
 
 For the installed set, subscribe to `rpc.catalog.changed` and re-read on each nudge. A missed nudge costs one re-read,
 never data. A completed `broker_act_commit` does not fire this event; the target's own `changed` names the source it

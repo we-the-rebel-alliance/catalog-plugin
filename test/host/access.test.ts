@@ -1,5 +1,5 @@
 /**
- * The catalog's own access ceiling, on the real OpenCode 2.6.4 host.
+ * The catalog's own access ceiling, on the real OpenCode 2.6.7 host.
  *
  * T1 proves the rules the catalog generates for each level. These tests prove the ceiling itself, on a running catalog:
  * at `read-only` the commit is refused before any target call even with a valid grant, and at `ask-changes` the same
@@ -9,7 +9,7 @@ import assert from "node:assert/strict"
 import { generateKeyPairSync, randomUUID } from "node:crypto"
 import { after, test } from "node:test"
 import { signGrant } from "@we-the-rebel-alliance/plugin-contract/grant"
-import { startHost, PACKAGES, type Harness } from "./harness.ts"
+import { HOST_PRINCIPAL_ID, HOST_TENANT_ID, startHost, PACKAGES, type Harness } from "./harness.ts"
 
 const KID = "host_access_lane"
 const CONSUMER = "access-test"
@@ -66,7 +66,16 @@ test("read-only runs the reads and refuses the commit even with a valid grant", 
   const harness = await startHost({
     grant: { kid: KID, publicKey },
     catalogOptions: { access: "read-only" },
-    grants: ({ brass }) => [{ consumer: CONSUMER, action: "brass.note", account: "default", manifestHash: brass.hash }],
+    grants: ({ brass }) => [
+      {
+        consumer: CONSUMER,
+        principal: HOST_PRINCIPAL_ID,
+        tenant: HOST_TENANT_ID,
+        action: "brass.note",
+        account: "default",
+        manifestHash: brass.hash,
+      },
+    ],
   })
   open = harness
   try {
@@ -87,7 +96,16 @@ test("ask-changes runs the commit once the person's ask is answered", async () =
   const harness = await startHost({
     grant: { kid: KID, publicKey },
     catalogOptions: { access: "ask-changes" },
-    grants: ({ brass }) => [{ consumer: CONSUMER, action: "brass.note", account: "default", manifestHash: brass.hash }],
+    grants: ({ brass }) => [
+      {
+        consumer: CONSUMER,
+        principal: HOST_PRINCIPAL_ID,
+        tenant: HOST_TENANT_ID,
+        action: "brass.note",
+        account: "default",
+        manifestHash: brass.hash,
+      },
+    ],
   })
   open = harness
   try {
@@ -107,7 +125,16 @@ test("a session with no agent is refused before the commit, so the app needs a s
   const harness = await startHost({
     grant: { kid: KID, publicKey },
     catalogOptions: { access: "ask-changes" },
-    grants: ({ brass }) => [{ consumer: CONSUMER, action: "brass.note", account: "default", manifestHash: brass.hash }],
+    grants: ({ brass }) => [
+      {
+        consumer: CONSUMER,
+        principal: HOST_PRINCIPAL_ID,
+        tenant: HOST_TENANT_ID,
+        action: "brass.note",
+        account: "default",
+        manifestHash: brass.hash,
+      },
+    ],
   })
   open = harness
   try {

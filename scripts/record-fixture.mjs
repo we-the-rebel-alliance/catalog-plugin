@@ -15,7 +15,7 @@ const fixture = {
     status: {
       name: manifest.plugin.name,
       version,
-      host: { version: "2.6.4", range: manifest.plugin.host.opencode, tested: manifest.plugin.host.tested },
+      host: { version: "2.6.7", range: manifest.plugin.host.opencode, tested: manifest.plugin.host.tested, note: `OpenCode 2.6.7 is the supported target for ${manifest.plugin.name}, and has not been recorded as tested yet.` },
       state: "ready",
       accounts: [],
       unguardedAgents: [],

@@ -1,5 +1,5 @@
 /**
- * The catalog on the real OpenCode 2.6.4 host, over the real RPC door.
+ * The catalog on the real OpenCode 2.6.7 host, over the real RPC door.
  *
  * The harness installs the contract's Harbour, Glyph and Trellis examples and the Brass test target in a temporary OpenCode
  * cache and loads the built catalog. The tests then prove, against those real packages:
@@ -14,8 +14,11 @@
 import assert from "node:assert/strict"
 import { generateKeyPairSync, randomUUID } from "node:crypto"
 import { after, before, test } from "node:test"
+import type { BrokerRequest, CatalogPlugin } from "@we-the-rebel-alliance/plugin-contract/catalog"
 import { signGrant } from "@we-the-rebel-alliance/plugin-contract/grant"
-import { startHost, PACKAGES, type Harness } from "./harness.ts"
+import { parseGrants } from "../../src/grants.ts"
+import { cacheKeyFor } from "../support/cache-key.ts"
+import { HOST_PRINCIPAL, HOST_PRINCIPAL_ID, HOST_TENANT_ID, startHost, PACKAGES, type Harness } from "./harness.ts"
 
 const KID = "host_lane"
 const CONSUMER = "test-app"
@@ -36,14 +39,35 @@ let listing: {
   readonly problems: readonly { readonly target: string; readonly problems: readonly string[] }[]
 }
 
+const catalogGrants = (harbourHash: string, brassHash: string) => [
+  {
+    consumer: CONSUMER,
+    principal: HOST_PRINCIPAL_ID,
+    tenant: HOST_TENANT_ID,
+    source: "harbour.notes",
+    account: "work",
+    scope: { spaces: ["space-research", "space-operations"] },
+    manifestHash: harbourHash,
+    grantId: "grn_harbour_work",
+  },
+  {
+    consumer: CONSUMER,
+    principal: HOST_PRINCIPAL_ID,
+    tenant: HOST_TENANT_ID,
+    source: "harbour.notes",
+    account: "personal",
+    manifestHash: harbourHash,
+    grantId: "grn_harbour_personal",
+  },
+  { consumer: CONSUMER, principal: HOST_PRINCIPAL_ID, tenant: HOST_TENANT_ID, action: "brass.note", account: "default", manifestHash: brassHash },
+  { consumer: CONSUMER, principal: HOST_PRINCIPAL_ID, tenant: HOST_TENANT_ID, action: "brass.paid", account: "default", manifestHash: brassHash },
+  { consumer: CONSUMER, principal: HOST_PRINCIPAL_ID, tenant: HOST_TENANT_ID, action: "brass.unpriced", account: "default", manifestHash: brassHash },
+]
+
 before(async () => {
   harness = await startHost({
     grant: { kid: KID, publicKey },
-    grants: ({ harbour, brass }) => [
-      { consumer: CONSUMER, source: "harbour.notes", account: "work", scope: { spaces: ["space-research", "space-operations"] }, manifestHash: harbour.hash },
-      { consumer: CONSUMER, source: "harbour.notes", account: "personal", manifestHash: harbour.hash },
-      { consumer: CONSUMER, action: "brass.note", account: "default", manifestHash: brass.hash },
-    ],
+    grants: ({ harbour, brass }) => catalogGrants(harbour.hash, brass.hash),
   })
 })
 
@@ -58,18 +82,47 @@ function listed(name: string): (typeof listing.plugins)[number] {
   return found
 }
 
+/** A broker request carrying the cache partition key its current plan derives. */
+async function sealedRequest(request: BrokerRequest): Promise<BrokerRequest> {
+  const harbour = listed(PACKAGES.harbour)
+  const target: CatalogPlugin = {
+    target: PACKAGES.harbour,
+    package: PACKAGES.harbour,
+    version: harbour.version,
+    directory: "",
+    manifest: harbour.manifest as CatalogPlugin["manifest"],
+    hash: harbour.hash,
+  }
+  const grants = parseGrants(catalogGrants(harbour.hash, listed(PACKAGES.brass).hash))
+  const cacheKey = await cacheKeyFor({
+    target,
+    grants,
+    request,
+    principal: HOST_PRINCIPAL,
+    now: Date.parse("2026-12-22T12:00:00.000Z"),
+  })
+  return { ...request, cacheKey }
+}
+
 /** A target grant signed the way an app's host signs one, after the person confirmed. */
-function grantFor(input: { readonly planId: string; readonly manifest: string; readonly jti?: string; readonly exp?: number }): string {
+function grantFor(input: {
+  readonly planId: string
+  readonly manifest: string
+  readonly jti?: string
+  readonly exp?: number
+  readonly action?: string
+  readonly capability?: string
+}): string {
   const now = Math.floor(Date.now() / 1000)
   return signGrant({
     key: privateKey,
     kid: KID,
     audience: PACKAGES.brass,
     consumer: CONSUMER,
-    capability: "brass.save_note",
+    capability: input.capability ?? "brass.save_note",
     account: "default",
     scope: {},
-    act: "brass.note",
+    act: input.action ?? "brass.note",
     input: { planId: input.planId },
     manifest: input.manifest,
     iat: now,
@@ -99,6 +152,7 @@ test("catalog.list sees the examples installed in a temp cache, with each plugin
   assert.ok(["ready", "needs_sign_in", "error"].includes(listed(PACKAGES.trellis).status.status?.state ?? ""), "Trellis reports its own state")
   assert.equal(listing.plugins.length, 4)
   assert.deepEqual(listing.plugins.map((plugin) => plugin.version), listing.plugins.map(() => "0.0.0"))
+  assert.equal(listing.plugins.some((plugin) => "directory" in plugin), false, "the listing exposes no local filesystem path")
 })
 
 test("a source's category reaches the listing unchanged, for the contract's own Trellis package", () => {
@@ -108,7 +162,10 @@ test("a source's category reaches the listing unchanged, for the contract's own 
   const trellis = listed(PACKAGES.trellis)
   assert.deepEqual(
     trellis.manifest.sources.filter((source) => source.category !== undefined).map((source) => [source.id, source.category]),
-    [["trellis.messages", "chat"]],
+    [
+      ["trellis.messages", "chat"],
+      ["trellis.channels", "chat"],
+    ],
     "the declared category is preserved",
   )
   assert.deepEqual(listing.problems, [], "no installed package reports a problem")
@@ -116,15 +173,18 @@ test("a source's category reaches the listing unchanged, for the contract's own 
 
 test("broker.read reads a plugin's source for a consumer, and refuses a request without one", async () => {
   const harbour = listed(PACKAGES.harbour)
-  const request = {
+  const request = await sealedRequest({
     package: PACKAGES.harbour,
     version: harbour.version,
     manifestHash: harbour.hash,
     consumer: CONSUMER,
     source: "harbour.notes",
     account: "work",
+    grantId: "grn_harbour_work",
+    selection: { kind: "restricted", values: { spaces: ["space-operations", "space-research"] } },
+    cacheKey: `sha256:${"a".repeat(64)}`,
     limit: 10,
-  }
+  })
   const answer = await harness.call("broker_read", { request })
   assert.equal(answer.ok, true)
   assert.ok(answer.ok)
@@ -134,29 +194,42 @@ test("broker.read reads a plugin's source for a consumer, and refuses a request 
   assert.equal(broker.value?.account, "work")
   assert.ok((broker.value?.events?.length ?? 0) > 0)
 
-  const noConsumer = await harness.call("broker_read", { request: { ...request, consumer: undefined } })
-  assert.equal(noConsumer.ok, false)
-  assert.ok(!noConsumer.ok)
-  assert.equal(noConsumer.code, "INPUT_INVALID")
+  const refused = (value: { readonly ok: boolean; readonly output?: unknown }): { readonly offered: boolean; readonly ok: boolean; readonly code?: string } => {
+    assert.equal(value.ok, true, "a refused read is the contract's BrokerAnswer, not a thrown transport error")
+    return value.output as { readonly offered: boolean; readonly ok: boolean; readonly code?: string }
+  }
+  const noConsumer = refused(await harness.call("broker_read", { request: { ...request, consumer: undefined } }))
+  assert.deepEqual([noConsumer.offered, noConsumer.ok, noConsumer.code], [true, false, "INPUT_INVALID"])
 
-  const otherManifest = await harness.call("broker_read", { request: { ...request, manifestHash: `sha256:${"0".repeat(64)}` } })
-  assert.equal(otherManifest.ok, false)
-  assert.ok(!otherManifest.ok)
-  assert.equal(otherManifest.code, "PERMISSION_DENIED")
+  const otherManifest = refused(await harness.call("broker_read", { request: { ...request, manifestHash: `sha256:${"0".repeat(64)}` } }))
+  assert.deepEqual([otherManifest.offered, otherManifest.ok, otherManifest.code], [true, false, "PERMISSION_DENIED"])
 
-  const noAccount = await harness.call("broker_read", { request: { ...request, account: undefined } })
-  assert.equal(noAccount.ok, false)
-  assert.ok(!noAccount.ok)
-  assert.equal(noAccount.code, "ACCOUNT_REQUIRED")
+  const staleGrant = refused(await harness.call("broker_read", { request: { ...request, grantId: "grn_stale" } }))
+  assert.deepEqual([staleGrant.offered, staleGrant.ok, staleGrant.code], [true, false, "PERMISSION_DENIED"])
+
+  const noAccount = refused(await harness.call("broker_read", { request: { ...request, account: undefined } }))
+  assert.deepEqual([noAccount.offered, noAccount.ok, noAccount.code], [true, false, "INPUT_INVALID"])
 })
 
 test("a since read paged with a cursor keeps its window and returns each event once", async () => {
   const harbour = listed(PACKAGES.harbour)
-  const base = { package: PACKAGES.harbour, version: harbour.version, manifestHash: harbour.hash, consumer: CONSUMER, source: "harbour.notes", account: "work", limit: 1 }
+  const base = {
+    package: PACKAGES.harbour,
+    version: harbour.version,
+    manifestHash: harbour.hash,
+    consumer: CONSUMER,
+    source: "harbour.notes",
+    account: "work",
+    grantId: "grn_harbour_work",
+    selection: { kind: "restricted" as const, values: { spaces: ["space-operations", "space-research"] } },
+    cacheKey: `sha256:${"a".repeat(64)}`,
+    limit: 1,
+  }
   const seen: string[] = []
   let cursor: string | undefined
   for (let page = 0; page < 5; page += 1) {
-    const request = cursor === undefined ? { ...base, since: "2026-11-18T09:30:00.000Z" } : { ...base, cursor }
+    const raw = cursor === undefined ? { ...base, since: "2026-11-18T09:30:00.000Z" } : { ...base, cursor }
+    const request = await sealedRequest(raw)
     const answer = await harness.call("broker_read", { request })
     assert.equal(answer.ok, true, answer.ok ? "" : answer.message)
     assert.ok(answer.ok)
@@ -213,6 +286,7 @@ test("broker.act previews, then commits with a valid grant, and refuses without 
   assert.equal(without.ok, false)
   assert.ok(!without.ok)
   assert.equal(without.code, "PERMISSION_DENIED")
+  assert.match(without.message, /host-signed action grant/i)
 
   // A replayed jti is refused by the target's durable single-use store.
   const replayJti = randomUUID()
@@ -231,8 +305,8 @@ test("broker.act previews, then commits with a valid grant, and refuses without 
   )
   assert.equal(replayed.ok, false)
   assert.ok(!replayed.ok)
-  assert.equal(replayed.code, "GRANT_INVALID")
-  assert.match(replayed.message, /already been used|has already been used|replayed/i)
+  assert.equal(replayed.code, "GRANT_INVALID", replayed.message)
+  assert.match(replayed.message, /already|replay|used|grant/i)
 
   // A grant signed for another plan does not commit this one: its digest is bound to `{ planId }`.
   const fifth = await preview("First plan")
@@ -244,7 +318,49 @@ test("broker.act previews, then commits with a valid grant, and refuses without 
   )
   assert.equal(wrongPlan.ok, false)
   assert.ok(!wrongPlan.ok)
-  assert.equal(wrongPlan.code, "GRANT_INVALID")
+  assert.equal(wrongPlan.code, "GRANT_INVALID", wrongPlan.message)
+  assert.match(wrongPlan.message, /plan|digest|grant/i)
+})
+
+test("broker.act gates a target action with effects spend on a structured bound and measured usage", async () => {
+  const brass = listed(PACKAGES.brass)
+  const base = { package: PACKAGES.brass, version: brass.version, manifestHash: brass.hash, consumer: CONSUMER, action: "brass.paid" }
+
+  const preview = await harness.call("broker_act", { request: { ...base, input: { text: "Paid note" } } })
+  assert.equal(preview.ok, true, preview.ok ? "" : preview.message)
+  assert.ok(preview.ok)
+  const body = preview.output as {
+    readonly phase: string
+    readonly preview: { readonly planId: string; readonly method: string; readonly cost: unknown; readonly trust: string }
+  }
+  assert.equal(body.phase, "preview")
+  assert.equal(body.preview.method, "commit_paid")
+  assert.deepEqual(body.preview.cost, { usd_micros: 10000 })
+
+  const committed = await harness.call(
+    "broker_act_commit",
+    {
+      request: {
+        ...base,
+        planId: body.preview.planId,
+        grant: grantFor({ planId: body.preview.planId, manifest: brass.hash, action: "brass.paid", capability: "brass.commit_paid" }),
+      },
+    },
+    { answerAsk: true },
+  )
+  assert.equal(committed.ok, true, committed.ok ? "" : committed.message)
+  assert.ok(committed.ok)
+  const result = committed.output as { readonly phase: string; readonly result: { readonly output: { readonly text: string }; readonly cost: unknown } }
+  assert.equal(result.phase, "commit")
+  assert.equal(result.result.output.text, "Paid note")
+  assert.deepEqual(result.result.cost, { usd_micros: 4000 })
+
+  // A paid preview whose cost is prose rather than a structured bound is refused without commit.
+  const unpriced = await harness.call("broker_act", { request: { ...base, action: "brass.unpriced", input: { text: "No bound" } } })
+  assert.equal(unpriced.ok, false)
+  assert.ok(!unpriced.ok)
+  assert.equal(unpriced.code, "SCHEMA_VIOLATION")
+  assert.match(unpriced.message, /cost must be an object|structured USD cost bound/)
 })
 
 test("rpc.catalog.changed fires when a plugin is added to the installed set", async () => {

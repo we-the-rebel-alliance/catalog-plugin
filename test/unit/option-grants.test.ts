@@ -1,0 +1,345 @@
+/**
+ * `options.grants` on plain OpenCode: parsing, allowed reads/actions, and every refusal.
+ */
+import assert from "node:assert/strict"
+import { test } from "node:test"
+import {
+  optionActGrant,
+  optionGrantsOf,
+  optionReadGrant,
+  precheckOptionActGrant,
+  precheckOptionReadGrant,
+} from "../../src/grants.ts"
+import { handlersFor, type HandlerRuntime } from "../../src/handlers/index.ts"
+import type { CallHost } from "../../src/host/broker.ts"
+import { manifest, version } from "../../src/manifest.ts"
+import { isLegacyBrokerRequest } from "../../src/requests.ts"
+import { readInstalledManifest } from "@we-the-rebel-alliance/plugin-contract/manifest"
+import { fileURLToPath } from "node:url"
+import { dirname, join, resolve } from "node:path"
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..")
+const NOW = Date.parse("2026-12-27T01:00:00.000Z")
+const FUTURE = "2027-01-01T00:00:00.000Z"
+const PAST = "2026-12-01T00:00:00.000Z"
+const HASH_A = `sha256:${"a".repeat(64)}`
+const HASH_B = `sha256:${"b".repeat(64)}`
+
+function loadFixture(relative: string) {
+  const parsed = readInstalledManifest(join(root, relative))
+  assert.ok(parsed.ok, parsed.ok ? "" : parsed.problems.join("; "))
+  return { ...parsed.value, target: parsed.value.package }
+}
+
+const harbour = loadFixture("test/fixtures/contract-examples/integration")
+const brass = loadFixture("test/fixtures/brass-plugin")
+
+function fakeHost(
+  target: typeof harbour,
+  accounts: readonly string[] = ["work", "personal"],
+  onCall?: (input: Record<string, unknown>) => unknown,
+) {
+  const counts = { status: 0, sessions: 0, closed: 0, calls: [] as Record<string, unknown>[] }
+  const host: CallHost = {
+    async listing() {
+      return { trust: "untrusted", plugins: [target], problems: [] }
+    },
+    async installed(name) {
+      return name === target.package ? target : undefined
+    },
+    async status() {
+      counts.status++
+      return {
+        name: target.manifest.plugin.name,
+        version: target.version,
+        host: { version: "2.6.7", range: "2.6.7", tested: [] },
+        state: "ready",
+        accounts: accounts.map((alias) => ({ alias, state: "ready" })),
+        unguardedAgents: [],
+        nextStep: null,
+      }
+    },
+    async openSession() {
+      counts.sessions++
+      return {
+        sessionID: `ses_${counts.sessions}`,
+        async close() {
+          counts.closed++
+        },
+      }
+    },
+    async call(request) {
+      counts.calls.push(request.input as Record<string, unknown>)
+      if (onCall !== undefined) return onCall(request.input as Record<string, unknown>)
+      if (target.package === harbour.package) {
+        return {
+          source: "harbour",
+          account: (request.input.account as string) ?? "work",
+          owner: { id: "mailto:owner@example.test", label: "Owner" },
+          events: [],
+          cursor: "cur_next",
+          more: false,
+          trust: "untrusted",
+        }
+      }
+      return {
+        planId: "plan_1",
+        output: { text: "ok" },
+        account: "default",
+        trust: "untrusted",
+      }
+    },
+  }
+  return { host, counts }
+}
+
+function makeCall() {
+  return {
+    sessionID: "ses_caller",
+    agent: "build",
+    messageID: "msg_1",
+    id: "call_1",
+    door: "rpc" as const,
+    traceparent: "00-0123456789abcdef0123456789abcdef-0123456789abcdef-01",
+    signal: new AbortController().signal,
+    progress: async () => undefined,
+    account: "default",
+    bus: {} as never,
+    unguardedAgents: async () => ({ ok: true as const, agents: [] }),
+  }
+}
+
+function runtimeFor(host: CallHost, grants: ReturnType<typeof optionGrantsOf>): HandlerRuntime {
+  return {
+    manifest,
+    version,
+    hostVersion: "2.6.7",
+    clock: () => NOW,
+    timeZone: "UTC",
+    grants,
+    hasAuthority: () => false,
+    authority: () => undefined,
+    host: () => host,
+  }
+}
+
+function harbourReadRequest(extra: Readonly<Record<string, unknown>> = {}) {
+  return {
+    package: harbour.package,
+    version: harbour.version,
+    manifestHash: harbour.hash,
+    consumer: "decisions",
+    source: "harbour.notes",
+    account: "work",
+    limit: 10,
+    ...extra,
+  }
+}
+
+function brassActRequest(extra: Readonly<Record<string, unknown>> = {}) {
+  return {
+    package: brass.package,
+    version: brass.version,
+    manifestHash: brass.hash,
+    consumer: "test-app",
+    action: "brass.note",
+    ...extra,
+  }
+}
+
+function errorCode(fn: () => unknown): string {
+  try {
+    fn()
+  } catch (error) {
+    const record = error as { readonly refusal?: { readonly code?: string }; readonly message?: string }
+    return record.refusal?.code ?? (record.message?.split(":")[0] ?? "")
+  }
+  assert.fail("expected refusal")
+}
+
+test("optionGrantsOf validates option grants strictly", () => {
+  assert.deepEqual(optionGrantsOf({}), [])
+  assert.throws(() => optionGrantsOf({ grants: "bad" }), /OPTIONS_INVALID/)
+  assert.throws(() => optionGrantsOf({ grants: [null] }), /OPTIONS_INVALID/)
+  assert.throws(() => optionGrantsOf({ grants: [{ consumer: "a", source: "s", account: "work", manifestHash: HASH_A, extra: true }] }), /OPTIONS_INVALID/)
+  assert.throws(() => optionGrantsOf({ grants: [{ consumer: "a", source: "s", account: "work", manifestHash: "sha256:short" }] }), /OPTIONS_INVALID/)
+  assert.throws(() => optionGrantsOf({ grants: [{ consumer: "a", account: "work", manifestHash: HASH_A }] }), /OPTIONS_INVALID/)
+  assert.throws(() => optionGrantsOf({ grants: [{ consumer: "a", source: "s", action: "x", account: "work", manifestHash: HASH_A }] }), /OPTIONS_INVALID/)
+  assert.throws(() => optionGrantsOf({ grants: [{ consumer: "a", source: "s", account: "work", manifestHash: HASH_A, scope: { spaces: [] } }] }), /OPTIONS_INVALID/)
+  assert.throws(() => optionGrantsOf({ grants: [{ consumer: "a", action: "x", account: "work", manifestHash: HASH_A, scope: { spaces: ["s1"] } }] }), /OPTIONS_INVALID/)
+  assert.throws(() => optionGrantsOf({ grants: [{ consumer: "a", source: "s", account: "work", manifestHash: HASH_A, disabled: "yes" }] }), /OPTIONS_INVALID/)
+  assert.throws(() => optionGrantsOf({ grants: [{ consumer: "a", source: "s", account: "work", manifestHash: HASH_A, expiresAt: "" }] }), /OPTIONS_INVALID/)
+  const parsed = optionGrantsOf({
+    grants: [{ consumer: "decisions", source: "harbour.notes", account: "work", manifestHash: HASH_A, scope: { spaces: ["s1"] }, expiresAt: FUTURE }],
+  })
+  assert.equal(parsed.length, 1)
+  assert.equal(parsed[0]?.expiresAt, FUTURE)
+})
+
+test("isLegacyBrokerRequest accepts the base request and rejects unknown or v2-only fields", () => {
+  const valid = harbourReadRequest()
+  assert.equal(isLegacyBrokerRequest(valid), true)
+  assert.equal(isLegacyBrokerRequest({ ...valid, scope: { spaces: ["s1"] }, cursor: "c1", since: "-1d" }), true)
+  assert.equal(isLegacyBrokerRequest({ ...valid, consumer: undefined }), false)
+  assert.equal(isLegacyBrokerRequest({ ...valid, consumer: "" }), false)
+  assert.equal(isLegacyBrokerRequest({ ...valid, source: "" }), false)
+  assert.equal(isLegacyBrokerRequest({ ...valid, manifestHash: "sha256:bad" }), false)
+  assert.equal(isLegacyBrokerRequest({ ...valid, grantId: "grn_1" }), false)
+  assert.equal(isLegacyBrokerRequest({ ...valid, selection: { kind: "whole" } }), false)
+  assert.equal(isLegacyBrokerRequest({ ...valid, cacheKey: HASH_B }), false)
+  assert.equal(isLegacyBrokerRequest({ ...valid, extra: 1 }), false)
+  assert.equal(isLegacyBrokerRequest({ ...valid, scope: { spaces: [] } }), false)
+  assert.equal(isLegacyBrokerRequest({ ...valid, limit: 0 }), false)
+  assert.equal(isLegacyBrokerRequest({ ...valid, thumbnails: false }), false)
+})
+
+test("optionReadGrant refuses missing source, other consumer, other manifest, other account, disabled, expired and widened scope", () => {
+  const grants = optionGrantsOf({
+    grants: [
+      { consumer: "decisions", source: "harbour.notes", account: "work", manifestHash: HASH_A, scope: { spaces: ["s1", "s2"], channels: ["c1"] }, expiresAt: FUTURE },
+      { consumer: "disabled-app", source: "harbour.notes", account: "work", manifestHash: HASH_A, disabled: true },
+      { consumer: "expired-app", source: "harbour.notes", account: "work", manifestHash: HASH_A, expiresAt: PAST },
+      { consumer: "boundary-app", source: "harbour.notes", account: "work", manifestHash: HASH_A, scope: { spaces: ["s1"] }, expiresAt: new Date(NOW).toISOString() },
+      { consumer: "bad-date-app", source: "harbour.notes", account: "work", manifestHash: HASH_A, expiresAt: "not-a-date" },
+    ],
+  })
+  assert.equal(errorCode(() => optionReadGrant(grants, { consumer: "decisions", source: "harbour.other", account: "work", manifestHash: HASH_A }, NOW)), "PERMISSION_DENIED")
+  assert.equal(errorCode(() => optionReadGrant(grants, { consumer: "other-app", source: "harbour.notes", account: "work", manifestHash: HASH_A }, NOW)), "PERMISSION_DENIED")
+  assert.equal(errorCode(() => optionReadGrant(grants, { consumer: "decisions", source: "harbour.notes", account: "work", manifestHash: HASH_B }, NOW)), "PERMISSION_DENIED")
+  assert.equal(errorCode(() => optionReadGrant(grants, { consumer: "decisions", source: "harbour.notes", account: "personal", manifestHash: HASH_A }, NOW)), "PERMISSION_DENIED")
+  assert.equal(errorCode(() => optionReadGrant(grants, { consumer: "disabled-app", source: "harbour.notes", account: "work", manifestHash: HASH_A }, NOW)), "SOURCE_DISABLED")
+  assert.equal(errorCode(() => optionReadGrant(grants, { consumer: "expired-app", source: "harbour.notes", account: "work", manifestHash: HASH_A }, NOW)), "PERMISSION_DENIED")
+  assert.equal(errorCode(() => optionReadGrant(grants, { consumer: "boundary-app", source: "harbour.notes", account: "work", manifestHash: HASH_A }, NOW)), "PERMISSION_DENIED")
+  assert.equal(errorCode(() => optionReadGrant(grants, { consumer: "bad-date-app", source: "harbour.notes", account: "work", manifestHash: HASH_A }, NOW)), "PERMISSION_DENIED")
+  assert.equal(errorCode(() => optionReadGrant(grants, { consumer: "decisions", source: "harbour.notes", account: "work", manifestHash: HASH_A, scope: { spaces: ["s3"] } }, NOW)), "PERMISSION_DENIED")
+  assert.equal(errorCode(() => optionReadGrant(grants, { consumer: "decisions", source: "harbour.notes", account: "work", manifestHash: HASH_A, scope: { extra: ["x"] } }, NOW)), "PERMISSION_DENIED")
+  // Narrowing one key preserves the other granted restriction.
+  const narrowed = optionReadGrant(grants, { consumer: "decisions", source: "harbour.notes", account: "work", manifestHash: HASH_A, scope: { spaces: ["s1"] } }, NOW)
+  assert.deepEqual(narrowed.effectiveScope, { spaces: ["s1"], channels: ["c1"] })
+  // An empty scope object never drops the granted restriction.
+  const emptyScope = optionReadGrant(grants, { consumer: "decisions", source: "harbour.notes", account: "work", manifestHash: HASH_A, scope: {} }, NOW)
+  assert.deepEqual(emptyScope.effectiveScope, { spaces: ["s1", "s2"], channels: ["c1"] })
+  // Prechecks also catch missing, other manifest, disabled and expired grants before status.
+  assert.equal(errorCode(() => precheckOptionReadGrant(grants, { consumer: "other-app", source: "harbour.notes", manifestHash: HASH_A }, NOW)), "PERMISSION_DENIED")
+  assert.equal(errorCode(() => precheckOptionReadGrant(grants, { consumer: "decisions", source: "harbour.notes", manifestHash: HASH_B }, NOW)), "PERMISSION_DENIED")
+  assert.equal(errorCode(() => precheckOptionReadGrant(grants, { consumer: "disabled-app", source: "harbour.notes", manifestHash: HASH_A }, NOW)), "SOURCE_DISABLED")
+  assert.equal(errorCode(() => precheckOptionReadGrant(grants, { consumer: "expired-app", source: "harbour.notes", manifestHash: HASH_A }, NOW)), "PERMISSION_DENIED")
+})
+
+test("optionActGrant refuses missing method, other consumer, other manifest, other account, disabled and expired grants", () => {
+  const grants = optionGrantsOf({
+    grants: [
+      { consumer: "test-app", action: "brass.note", account: "default", manifestHash: HASH_A, expiresAt: FUTURE },
+      { consumer: "disabled-app", action: "brass.note", account: "default", manifestHash: HASH_A, disabled: true },
+      { consumer: "expired-app", action: "brass.note", account: "default", manifestHash: HASH_A, expiresAt: PAST },
+    ],
+  })
+  assert.equal(errorCode(() => optionActGrant(grants, { consumer: "test-app", action: "brass.other", account: "default", manifestHash: HASH_A }, NOW)), "PERMISSION_DENIED")
+  assert.equal(errorCode(() => optionActGrant(grants, { consumer: "other-app", action: "brass.note", account: "default", manifestHash: HASH_A }, NOW)), "PERMISSION_DENIED")
+  assert.equal(errorCode(() => optionActGrant(grants, { consumer: "test-app", action: "brass.note", account: "default", manifestHash: HASH_B }, NOW)), "PERMISSION_DENIED")
+  assert.equal(errorCode(() => optionActGrant(grants, { consumer: "test-app", action: "brass.note", account: "work", manifestHash: HASH_A }, NOW)), "PERMISSION_DENIED")
+  assert.equal(errorCode(() => optionActGrant(grants, { consumer: "disabled-app", action: "brass.note", account: "default", manifestHash: HASH_A }, NOW)), "SOURCE_DISABLED")
+  assert.equal(errorCode(() => optionActGrant(grants, { consumer: "expired-app", action: "brass.note", account: "default", manifestHash: HASH_A }, NOW)), "PERMISSION_DENIED")
+  assert.equal(errorCode(() => precheckOptionActGrant(grants, { consumer: "other-app", action: "brass.note", manifestHash: HASH_A }, NOW)), "PERMISSION_DENIED")
+  assert.equal(errorCode(() => precheckOptionActGrant(grants, { consumer: "disabled-app", action: "brass.note", manifestHash: HASH_A }, NOW)), "SOURCE_DISABLED")
+  assert.equal(errorCode(() => precheckOptionActGrant(grants, { consumer: "expired-app", action: "brass.note", manifestHash: HASH_A }, NOW)), "PERMISSION_DENIED")
+  assert.deepEqual(optionActGrant(grants, { consumer: "test-app", action: "brass.note", account: "default", manifestHash: HASH_A }, NOW), {
+    consumer: "test-app",
+    action: "brass.note",
+    account: "default",
+    manifestHash: HASH_A,
+  })
+})
+
+test("broker_read serves base requests via options.grants and refuses every unauthorized case before touching the target", async () => {
+  const grants = optionGrantsOf({
+    grants: [
+      { consumer: "decisions", source: "harbour.notes", account: "work", manifestHash: harbour.hash, scope: { spaces: ["s1", "s2"] }, expiresAt: FUTURE },
+      { consumer: "expired", source: "harbour.notes", account: "work", manifestHash: harbour.hash, expiresAt: PAST },
+      { consumer: "disabled", source: "harbour.notes", account: "work", manifestHash: harbour.hash, disabled: true },
+    ],
+  })
+
+  // Allowed read with narrowed scope and cursor passes through cleanly.
+  const okHost = fakeHost(harbour)
+  const okAnswer = (await handlersFor(runtimeFor(okHost.host, grants)).broker_read?.run(
+    { request: harbourReadRequest({ scope: { spaces: ["s1"] }, cursor: "cur_1" }) },
+    makeCall(),
+  )) as { readonly offered: boolean; readonly ok: boolean; readonly value?: unknown }
+  assert.equal(okAnswer.offered, true)
+  assert.equal(okAnswer.ok, true, JSON.stringify(okAnswer))
+  assert.equal(okHost.counts.calls.length, 1)
+  assert.deepEqual(okHost.counts.calls[0]?.scope, { spaces: ["s1"] })
+  assert.equal(okHost.counts.calls[0]?.cursor, "cur_1")
+  assert.equal(okHost.counts.closed, okHost.counts.sessions)
+
+  // Refusals before status/session.
+  for (const [label, request, expected] of [
+    ["other consumer", harbourReadRequest({ consumer: "stranger" }), "PERMISSION_DENIED"],
+    ["undeclared source", harbourReadRequest({ source: "harbour.missing" }), "UNAVAILABLE"],
+    ["expired grant", harbourReadRequest({ consumer: "expired" }), "PERMISSION_DENIED"],
+    ["disabled grant", harbourReadRequest({ consumer: "disabled" }), "SOURCE_DISABLED"],
+    ["v2 request without authority", harbourReadRequest({ grantId: "grn_1", selection: { kind: "whole" }, cacheKey: HASH_B }), "PERMISSION_DENIED"],
+  ] as const) {
+    const f = fakeHost(harbour)
+    const answer = (await handlersFor(runtimeFor(f.host, grants)).broker_read?.run({ request }, makeCall())) as {
+      readonly offered: boolean
+      readonly ok: boolean
+      readonly code?: string
+    }
+    assert.equal(answer.offered, true, label)
+    assert.equal(answer.ok, false, label)
+    assert.equal(answer.code, expected, label)
+    assert.deepEqual(f.counts, { status: 0, sessions: 0, closed: 0, calls: [] }, label)
+  }
+
+  // Account and scope refusals stop before any session opens.
+  for (const [label, request] of [
+    ["other account", harbourReadRequest({ account: "personal" })],
+    ["widened scope", harbourReadRequest({ scope: { spaces: ["s3"] } })],
+  ] as const) {
+    const f = fakeHost(harbour)
+    const answer = (await handlersFor(runtimeFor(f.host, grants)).broker_read?.run({ request }, makeCall())) as {
+      readonly offered: boolean
+      readonly ok: boolean
+      readonly code?: string
+    }
+    assert.equal(answer.offered, true, label)
+    assert.equal(answer.ok, false, label)
+    assert.equal(answer.code, "PERMISSION_DENIED", label)
+    assert.equal(f.counts.sessions, 0, label)
+    assert.equal(f.counts.calls.length, 0, label)
+  }
+})
+
+test("broker_act and broker_act_commit refuse unauthorized options.grants calls before opening a session", async () => {
+  const grants = optionGrantsOf({
+    grants: [
+      { consumer: "test-app", action: "brass.note", account: "default", manifestHash: brass.hash, expiresAt: FUTURE },
+      { consumer: "expired", action: "brass.note", account: "default", manifestHash: brass.hash, expiresAt: PAST },
+      { consumer: "disabled", action: "brass.note", account: "default", manifestHash: brass.hash, disabled: true },
+    ],
+  })
+
+  for (const method of ["broker_act", "broker_act_commit"] as const) {
+    for (const [label, request, expected] of [
+      ["other consumer", brassActRequest({ consumer: "stranger", ...(method === "broker_act_commit" ? { planId: "plan_1", grant: "tok" } : {}) }), "PERMISSION_DENIED"],
+      ["expired grant", brassActRequest({ consumer: "expired", ...(method === "broker_act_commit" ? { planId: "plan_1", grant: "tok" } : {}) }), "PERMISSION_DENIED"],
+      ["disabled grant", brassActRequest({ consumer: "disabled", ...(method === "broker_act_commit" ? { planId: "plan_1", grant: "tok" } : {}) }), "SOURCE_DISABLED"],
+    ] as const) {
+      const f = fakeHost(brass, ["default"])
+      const err = await handlersFor(runtimeFor(f.host, grants))
+        [method]?.run({ request }, makeCall())
+        .catch((error: unknown) => error)
+      assert.ok(err instanceof Error, `${method} ${label}`)
+      assert.match(err.message, new RegExp(`^${expected}:`), `${method} ${label}`)
+      assert.deepEqual(f.counts, { status: 0, sessions: 0, closed: 0, calls: [] }, `${method} ${label}`)
+    }
+  }
+})
+
+test("manifest keeps options.grants and broker_act_commit effect ask", () => {
+  const properties = manifest.options.properties as Record<string, unknown> | undefined
+  assert.ok(properties !== undefined && "grants" in properties)
+  assert.equal(manifest.methods.broker_act_commit?.effect, "ask")
+})

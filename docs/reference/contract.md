@@ -23,8 +23,8 @@ MCP server.
 
 ## Publishes
 
-Each release is a tag `v<version>` on a master commit whose `ci` check passed, and the GitHub Release that the tag
-creates. The Release carries three files:
+An annotated tag `v<version>` on a green commit of `master` starts `.github/workflows/release.yml`, which creates the
+GitHub Release. The Release carries three files:
 
 | File | What it is |
 |---|---|
@@ -32,17 +32,17 @@ creates. The Release carries three files:
 | `conformance.json` | the plugin-kit conformance report, in the kit's JSON |
 | `SHA256SUMS` | the SHA-256 digest of the tarball and the report |
 
-A consumer pins the tag, `github:we-the-rebel-alliance/catalog-plugin#v<version>`, and installs it with
+A consumer pins the tag, `github:we-the-rebel-alliance/catalog-plugin#v0.0.0-beta`, and installs it with
 `opencode plugin add`. The tag runs with no build and no runtime dependency. Its manifest is at `capabilities.version`
-1 on plugin-contract v0, under the RPC id `catalog`, the tool namespace `catalog` and the bus event
+2 with presentation v1, under the RPC id `catalog`, the tool namespace `catalog` and the bus event
 `rpc.catalog.changed`. Nothing is published to npm.
 
 ## Consumes
 
 | What | Pin |
 |---|---|
-| [plugin-contract](https://github.com/we-the-rebel-alliance/plugin-contract) v0.0.0-beta | the tag in `package.json`, and commit `06404083bb6a9f201e05c95410afefcbee0ca570` in `package-lock.json` |
-| OpenCode's plugin API and SDK 2.5.1 | the version and `sha512` integrity in `package-lock.json`; the runtime host range is `>=2.5.1 <2.7.0`, tested on 2.5.1 |
+| [plugin-contract](https://github.com/we-the-rebel-alliance/plugin-contract) v0.0.0-beta.1 | the v2 beta interface pinned in `package.json` and `package-lock.json` |
+| OpenCode's plugin API and SDK 2.6.7 | the version and `sha512` integrity in `package-lock.json`; the supported host is exactly 2.6.7 and `tested` is empty pending stock binary evidence |
 
 It reaches no vendor API and no MCP server, and it names no provider endpoint.
 

@@ -74,5 +74,73 @@ export function createHandlers({ manifest, version, state }) {
         return { trust: "untrusted", output: { text: planned.text } }
       },
     },
+
+    plan_paid: {
+      description: "Plan a paid note write with a structured USD cost bound.",
+      input: {
+        type: "object",
+        properties: { text: { type: "string" } },
+        required: ["text"],
+        additionalProperties: false,
+      },
+      output: OBJECT,
+      async run(input) {
+        return {
+          method: "commit_paid",
+          output: { text: input.text },
+          changes: ["Replace the Brass paid note."],
+          cost: { usd_micros: 10000 },
+          trust: "untrusted",
+        }
+      },
+    },
+
+    commit_paid: {
+      description: "Commit a planned paid note write and report measured usage.",
+      input: COMMIT_INPUT,
+      output: OBJECT,
+      async run(_input, call) {
+        const planned = call.plan?.output
+        if (planned === undefined || typeof planned.text !== "string") {
+          throw new RegisterError(refusal("PLAN_INVALID", "Brass holds no plan for this commit", "Plan the paid note again, then commit the new planId."))
+        }
+        state.writes.push(planned.text)
+        return { trust: "untrusted", output: { text: planned.text }, cost: { usd_micros: 4000 } }
+      },
+    },
+
+    plan_unpriced: {
+      description: "Plan a spend action with prose-only cost, which the catalogue must refuse.",
+      input: {
+        type: "object",
+        properties: { text: { type: "string" } },
+        required: ["text"],
+        additionalProperties: false,
+      },
+      output: OBJECT,
+      async run(input) {
+        return {
+          method: "commit_unpriced",
+          output: { text: input.text },
+          changes: ["Replace the Brass unpriced note."],
+          cost: "provider price varies",
+          trust: "untrusted",
+        }
+      },
+    },
+
+    commit_unpriced: {
+      description: "Commit a planned unpriced note write.",
+      input: COMMIT_INPUT,
+      output: OBJECT,
+      async run(_input, call) {
+        const planned = call.plan?.output
+        if (planned === undefined || typeof planned.text !== "string") {
+          throw new RegisterError(refusal("PLAN_INVALID", "Brass holds no plan for this commit", "Plan the unpriced note again, then commit the new planId."))
+        }
+        state.writes.push(planned.text)
+        return { trust: "untrusted", output: { text: planned.text } }
+      },
+    },
   }
 }

@@ -11,6 +11,7 @@
  */
 import { DEFAULT_ALIAS } from "@we-the-rebel-alliance/plugin-contract/accounts"
 import type { CatalogPlugin } from "@we-the-rebel-alliance/plugin-contract/catalog"
+import { findAction, findSource, type ActionItem, type SourceItem } from "@we-the-rebel-alliance/plugin-contract/manifest"
 import { refusal, RegisterError } from "@we-the-rebel-alliance/plugin-contract/register"
 import { statusAliases, type ReadHost } from "@we-the-rebel-alliance/plugin-contract/read"
 import { refuseFailure } from "../failure.ts"
@@ -42,8 +43,36 @@ export async function resolveTarget(host: CallHost, request: TargetRef): Promise
   return target
 }
 
+/**
+ * The source `source` must be one the target plugin's own installed manifest declares, in its own namespace, before a
+ * grant is looked up or a session is opened. A foreign source identity is refused as the target's own undeclared source.
+ */
+export function declaredSource(target: CatalogPlugin, source: string): SourceItem {
+  const declared = findSource(target.manifest, source)
+  if (declared === undefined || source.split(".", 1)[0] !== target.manifest.plugin.name) {
+    throw new RegisterError(
+      refusal("UNAVAILABLE", `${target.package} ${target.version} declares no source ${source}`, "Check the source id against the installed plugin's manifest."),
+    )
+  }
+  return declared
+}
+
+/**
+ * The action `action` must be one the target plugin's own installed manifest declares, in its own namespace, before a
+ * grant is looked up or a session is opened. A foreign action identity is refused as the target's own undeclared act.
+ */
+export function declaredAction(target: CatalogPlugin, action: string): ActionItem {
+  const declared = findAction(target.manifest, action)
+  if (declared === undefined || action.split(".", 1)[0] !== target.manifest.plugin.name) {
+    throw new RegisterError(
+      refusal("UNAVAILABLE", `${target.package} ${target.version} declares no act ${action}`, "Check the act id against the installed plugin's manifest."),
+    )
+  }
+  return declared
+}
+
 /** The account alias a brokered call runs as, resolved against the target's own status. */
-export async function accountFor(host: ReadHost, target: CatalogPlugin, alias: string | undefined): Promise<string> {
+export async function accountFor(host: Pick<ReadHost, "status">, target: CatalogPlugin, alias: string | undefined): Promise<string> {
   const aliases = await statusAliases(host, target)
   if (!aliases.ok) refuseFailure(aliases.failure)
   const known = aliases.value

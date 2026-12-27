@@ -2,8 +2,8 @@
  * The catalog's host: the one place the plugin reaches OpenCode for a brokered call.
  *
  * A broker call runs through the contract's `ReadHost`: a session whose rules are exactly the grant's, a read of the
- * target plugin's own `status`, and one RPC call to the target. This module implements those three over the public
- * `@opencode/plugin` 2.5.1 context:
+ * target plugin's own `status`, and one RPC call to the target. The handler adds the trusted server-side read policy
+ * attachment; this module implements the three transport calls over the public `@opencode/plugin` 2.6.7 context:
  *
  * - `openSession` creates a session with the fenced rules and the caller's agent, and removes it afterwards;
  * - `status` calls the target's `status` in a session that allows only that method;
@@ -28,7 +28,7 @@ type MethodCall = (envelope: unknown, options?: { readonly signal?: AbortSignal 
  * installed plugins once per call; `openSession`, `status` and `call` are the contract's `ReadHost`, so `read` and `act`
  * drive a target exactly as they drive an embedded plugin.
  */
-export interface CallHost extends ReadHost {
+export interface CallHost extends Omit<ReadHost, "policy"> {
   /** The target's own `status` answer, read through the RPC door. Required: the catalog always has it. */
   status(request: { readonly package: string }): Promise<unknown>
   /** The installed packages, validated, hashed and with every package that could not be read beside them. */
@@ -45,12 +45,9 @@ function statusRules(pluginID: string): readonly PermissionRule[] {
 /** A call host over the real plugin context, for the calling handler's agent, session, and trace context. */
 export function callHost(
   context: Plugin.Context,
-  caller: string | (Pick<ContractMethodCall, "agent" | "traceparent" | "tracestate"> & { readonly sessionID?: string }),
+  caller: Pick<ContractMethodCall, "agent" | "traceparent" | "tracestate"> & { readonly sessionID?: string },
 ): CallHost {
-  const agent = typeof caller === "string" ? caller : caller.agent
-  const parentID = typeof caller === "string" ? undefined : caller.sessionID
-  const traceparent = typeof caller === "string" ? undefined : caller.traceparent
-  const tracestate = typeof caller === "string" ? undefined : caller.tracestate
+  const { agent, sessionID: parentID, traceparent, tracestate } = caller
   let cached: Promise<CatalogListing> | undefined
   const listing = (): Promise<CatalogListing> => (cached ??= listInstalledPlugins(context))
 
