@@ -7,6 +7,7 @@
  */
 import type { Manifest } from "@we-the-rebel-alliance/plugin-contract/manifest"
 import type { HandlerTable, MethodCall } from "@we-the-rebel-alliance/plugin-contract/register"
+import type { AutoGrantLedger, CallerSessionReader } from "../auto-grants.ts"
 import type { OptionGrantSpec } from "../grants.ts"
 import type { CallHost } from "../host/broker.ts"
 import type { HostAuthoritySource } from "../host/policy.ts"
@@ -30,6 +31,10 @@ export interface HandlerRuntime {
   readonly timeZone: string
   /** The consumer grants configured through `options.grants`, used when no host authority is installed. */
   readonly grants?: readonly OptionGrantSpec[]
+  /** Automatic read-only grants ledger derived from connected accounts (used when no explicit grant applies). */
+  readonly autoGrants?: AutoGrantLedger
+  /** Read the calling session directly from the host to verify background-worker-only auto-grant callers. */
+  readonly sessionGet?: CallerSessionReader
   /** True when a private trusted host authority provider is installed; defaults to true when omitted. */
   readonly hasAuthority?: () => boolean
   /**

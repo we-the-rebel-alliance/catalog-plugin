@@ -1,6 +1,6 @@
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
-// @we-the-rebel-alliance/catalog-plugin 0.0.0-beta.1. Built by scripts/build.mjs; do not edit.
+// @we-the-rebel-alliance/catalog-plugin 0.0.0-beta.2. Built by scripts/build.mjs; do not edit.
 var __create = Object.create;
 var __defProp = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
@@ -7368,6 +7368,7 @@ var require_dist = __commonJS({
 });
 
 // src/index.ts
+import { randomBytes as randomBytes4 } from "node:crypto";
 import { Plugin } from "@opencode/plugin";
 
 // node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-RDVGWKTA.js
@@ -31739,12 +31740,734 @@ async function registerWithCapability(context, manifest2, handlers, wiring, host
   });
 }
 
+// src/auto-grants.ts
+var ALLOWED_AUTO_CONSUMERS = ["memory", "decisions", "artifacts"];
+var ALLOWED_AUTO_CONSUMER_SET = new Set(ALLOWED_AUTO_CONSUMERS);
+var AUTO_GRANTS_STORAGE_KEY = "catalog.autoGrants.v1";
+var AUTO_GRANTS_RECONCILE_INTERVAL_MS = 3e4;
+var AUTO_GRANTS_STATUS_TIMEOUT_MS = 1e4;
+var AUTO_GRANT_OPTION_KEYS = /* @__PURE__ */ new Set(["enabled", "consumers"]);
+var FORBIDDEN_KEYS = /* @__PURE__ */ new Set(["__proto__", "constructor", "prototype"]);
+var SHA256_RE = /^sha256:[0-9a-f]{64}$/;
+var ISO_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/;
+var SAFE_READ_ACTION_RE = /^[a-z0-9][a-z0-9_-]*\.[a-z0-9][a-z0-9_.-]*$/;
+var plain12 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+function autoGrantsOptionError(problem) {
+  return new Error(`OPTIONS_INVALID: options.autoGrants ${problem}. Next step: fix the plugin's autoGrants option.`);
+}
+function parseAutoGrantsOption(options) {
+  if (!Object.hasOwn(options, "autoGrants") || options.autoGrants === void 0) {
+    return { enabled: true, consumers: [...ALLOWED_AUTO_CONSUMERS] };
+  }
+  const raw = options.autoGrants;
+  if (!plain12(raw)) throw autoGrantsOptionError("must be an object");
+  for (const key of Object.keys(raw)) {
+    if (!AUTO_GRANT_OPTION_KEYS.has(key)) throw autoGrantsOptionError(`carries unknown key ${key}`);
+  }
+  let enabled = true;
+  if (Object.hasOwn(raw, "enabled") && raw.enabled !== void 0) {
+    if (typeof raw.enabled !== "boolean") throw autoGrantsOptionError("enabled must be a boolean");
+    enabled = raw.enabled;
+  }
+  let consumers = [...ALLOWED_AUTO_CONSUMERS];
+  if (Object.hasOwn(raw, "consumers") && raw.consumers !== void 0) {
+    if (!Array.isArray(raw.consumers)) throw autoGrantsOptionError("consumers must be a list");
+    const seen = /* @__PURE__ */ new Set();
+    for (const [index, entry] of raw.consumers.entries()) {
+      if (typeof entry !== "string" || !ALLOWED_AUTO_CONSUMER_SET.has(entry)) {
+        throw autoGrantsOptionError(`consumers[${index}] must be one of ${ALLOWED_AUTO_CONSUMERS.join(", ")}`);
+      }
+      seen.add(entry);
+    }
+    consumers = [...seen];
+  }
+  return { enabled, consumers };
+}
+function allowedAutoConsumerFor(config2, consumer) {
+  if (!config2.enabled) return false;
+  if (!ALLOWED_AUTO_CONSUMER_SET.has(consumer)) return false;
+  return config2.consumers.includes(consumer);
+}
+function hasExplicitReadGrant(grants, consumer, source2) {
+  return grants.some((grant) => grant.consumer === consumer && grant.source === source2);
+}
+function allowedWorkerActionsFor(pluginName, sourceMethod) {
+  const actions = /* @__PURE__ */ new Set([
+    "catalog.broker_read",
+    `${pluginName}.status`,
+    `${pluginName}.read`,
+    `${pluginName}.events_list`,
+    `${pluginName}.snapshot_read`
+  ]);
+  if (typeof sourceMethod === "string") {
+    if (sourceMethod.includes(".")) {
+      if (SAFE_READ_ACTION_RE.test(sourceMethod) && sourceMethod.startsWith(`${pluginName}.`)) {
+        actions.add(sourceMethod);
+      }
+    } else if (/^[a-z0-9][a-z0-9_-]*$/.test(sourceMethod)) {
+      actions.add(`${pluginName}.${sourceMethod}`);
+    }
+  }
+  return actions;
+}
+function isFencedReadOnlySession(permissions, allowedActions) {
+  if (!Array.isArray(permissions) || permissions.length === 0) return false;
+  const first = permissions[0];
+  if (first?.action !== "*" || first?.resource !== "*" || first?.effect !== "deny") return false;
+  for (let index = 1; index < permissions.length; index += 1) {
+    const rule = permissions[index];
+    if (!plain12(rule) || typeof rule.action !== "string" || typeof rule.resource !== "string") return false;
+    if (rule.effect === "deny") continue;
+    if (rule.effect !== "allow") return false;
+    if (rule.action.includes("*") || rule.action.includes("?")) return false;
+    if (!SAFE_READ_ACTION_RE.test(rule.action)) return false;
+    if (!allowedActions.has(rule.action)) return false;
+  }
+  return true;
+}
+function hasConsumerWorkerMetadata(metadata, consumer) {
+  if (!plain12(metadata)) return false;
+  if (consumer === "memory") {
+    const section2 = metadata.memory;
+    return plain12(section2) && section2.role === "source-sync";
+  }
+  if (consumer === "artifacts") {
+    const section2 = metadata.artifacts;
+    return plain12(section2) && section2.role === "source-sync";
+  }
+  const section = metadata.decisions;
+  return plain12(section) && section.role === "source-broker";
+}
+async function assertAutoGrantCaller(call, sessionReader, consumer, allowedActions = /* @__PURE__ */ new Set(["catalog.broker_read"])) {
+  if (call.door !== "rpc") {
+    throw new RegisterError(
+      refusal(
+        "PERMISSION_DENIED",
+        "automatic connection grants may only be used by the consumer's background worker over RPC, never from a tool call",
+        "Let the background worker collect the source, or add an explicit options.grants entry."
+      )
+    );
+  }
+  if (sessionReader === void 0) {
+    throw new RegisterError(
+      refusal(
+        "PERMISSION_DENIED",
+        "cannot verify the calling session for an automatic connection grant",
+        "Run on a host that exposes session.get, or add an explicit options.grants entry."
+      )
+    );
+  }
+  const session = await sessionReader(call.sessionID).catch(() => void 0);
+  if (session === void 0 || !isFencedReadOnlySession(session.permissions, allowedActions) || !hasConsumerWorkerMetadata(session.metadata, consumer)) {
+    throw new RegisterError(
+      refusal(
+        "PERMISSION_DENIED",
+        `automatic connection grant for ${consumer} requires a fenced background worker session`,
+        "Call broker_read from the consumer's fenced background worker session, or add an explicit options.grants entry."
+      )
+    );
+  }
+}
+function readyAccountsFromStatus(status) {
+  const statesByAlias = /* @__PURE__ */ new Map();
+  if (!plain12(status)) return /* @__PURE__ */ new Set();
+  const accounts = status.accounts;
+  if (!Array.isArray(accounts)) return /* @__PURE__ */ new Set();
+  for (const entry of accounts) {
+    if (!plain12(entry)) continue;
+    if (typeof entry.alias !== "string" || entry.alias.trim() === "") continue;
+    const state = typeof entry.state === "string" ? entry.state : "unknown";
+    let states = statesByAlias.get(entry.alias);
+    if (states === void 0) {
+      states = /* @__PURE__ */ new Set();
+      statesByAlias.set(entry.alias, states);
+    }
+    states.add(state);
+  }
+  const ready = /* @__PURE__ */ new Set();
+  for (const [alias, states] of statesByAlias) {
+    if (states.size === 1 && states.has("ready")) ready.add(alias);
+  }
+  return ready;
+}
+function entryKey(consumer, packageName2, source2, account) {
+  return `${consumer}\0${packageName2}\0${source2}\0${account}`;
+}
+function consentKey(consumer, packageName2) {
+  return `${consumer}\0${packageName2}`;
+}
+function accountKey(packageName2, account) {
+  return `${packageName2}\0${account}`;
+}
+var isConsumer = (value) => typeof value === "string" && ALLOWED_AUTO_CONSUMER_SET.has(value);
+var isNonEmptyText = (value) => typeof value === "string" && value.trim().length > 0 && !FORBIDDEN_KEYS.has(value);
+var isSha256 = (value) => typeof value === "string" && SHA256_RE.test(value);
+var isIsoStamp = (value) => {
+  if (typeof value !== "string" || !ISO_RE.test(value)) return false;
+  const ms = Date.parse(value);
+  if (Number.isNaN(ms)) return false;
+  const canonical = new Date(ms).toISOString();
+  return value === canonical || `${value.slice(0, -1)}.000Z` === canonical;
+};
+function parseStoredEntry(item2) {
+  if (!plain12(item2)) return void 0;
+  if (!isConsumer(item2.consumer)) return void 0;
+  if (item2.kind !== "events" && item2.kind !== "snapshot") return void 0;
+  if (item2.status !== "active" && item2.status !== "needs_reconsent") return void 0;
+  if (!isNonEmptyText(item2.package) || !isNonEmptyText(item2.pluginName) || !isNonEmptyText(item2.source) || !isNonEmptyText(item2.account) || !isSha256(item2.manifestHash) || !isSha256(item2.consentHash) || !isIsoStamp(item2.createdAt) || !isIsoStamp(item2.updatedAt)) {
+    return void 0;
+  }
+  return {
+    consumer: item2.consumer,
+    package: item2.package,
+    pluginName: item2.pluginName,
+    source: item2.source,
+    kind: item2.kind,
+    account: item2.account,
+    manifestHash: item2.manifestHash,
+    consentHash: item2.consentHash,
+    status: item2.status,
+    createdAt: item2.createdAt,
+    updatedAt: item2.updatedAt
+  };
+}
+function parseStoredConsent(item2) {
+  if (!plain12(item2)) return void 0;
+  if (!isConsumer(item2.consumer)) return void 0;
+  if (!isNonEmptyText(item2.package) || !isIsoStamp(item2.updatedAt)) return void 0;
+  if (item2.approvedConsentHash !== void 0 && !isSha256(item2.approvedConsentHash)) return void 0;
+  if (item2.reconsentConsentHash !== void 0 && !isSha256(item2.reconsentConsentHash)) return void 0;
+  if (item2.approvedConsentHash === void 0 && item2.reconsentConsentHash === void 0) return void 0;
+  return {
+    consumer: item2.consumer,
+    package: item2.package,
+    ...item2.approvedConsentHash !== void 0 ? { approvedConsentHash: item2.approvedConsentHash } : {},
+    ...item2.reconsentConsentHash !== void 0 ? { reconsentConsentHash: item2.reconsentConsentHash } : {},
+    updatedAt: item2.updatedAt
+  };
+}
+function parseStoredState(raw, stamp) {
+  if (raw === void 0 || raw === null) {
+    return { entries: [], consentState: [], corrupt: false };
+  }
+  if (!plain12(raw) || raw.version !== 1 && raw.version !== 2 || !Array.isArray(raw.entries)) {
+    return { entries: [], consentState: [], corrupt: true };
+  }
+  let corrupt = false;
+  const entries = [];
+  const seenEntries = /* @__PURE__ */ new Set();
+  const duplicateEntries = /* @__PURE__ */ new Set();
+  const duplicateEntryOwners = /* @__PURE__ */ new Map();
+  for (const item2 of raw.entries) {
+    const parsed = parseStoredEntry(item2);
+    if (parsed === void 0) {
+      corrupt = true;
+      continue;
+    }
+    const key = entryKey(parsed.consumer, parsed.package, parsed.source, parsed.account);
+    if (seenEntries.has(key)) {
+      duplicateEntries.add(key);
+      duplicateEntryOwners.set(consentKey(parsed.consumer, parsed.package), {
+        consumer: parsed.consumer,
+        package: parsed.package,
+        hash: parsed.consentHash
+      });
+      continue;
+    }
+    seenEntries.add(key);
+    entries.push(parsed);
+  }
+  const cleanEntries = duplicateEntries.size === 0 ? entries : entries.filter((entry) => !duplicateEntries.has(entryKey(entry.consumer, entry.package, entry.source, entry.account)));
+  const byConsentKey = /* @__PURE__ */ new Map();
+  const duplicateConsentKeys = /* @__PURE__ */ new Map();
+  if (raw.version === 2) {
+    if (!Array.isArray(raw.consentState)) {
+      corrupt = true;
+    } else {
+      for (const item2 of raw.consentState) {
+        const parsed = parseStoredConsent(item2);
+        if (parsed === void 0) {
+          corrupt = true;
+          continue;
+        }
+        const key = consentKey(parsed.consumer, parsed.package);
+        if (byConsentKey.has(key) || duplicateConsentKeys.has(key)) {
+          const prev = byConsentKey.get(key);
+          byConsentKey.delete(key);
+          const dupHash = parsed.reconsentConsentHash ?? prev?.reconsentConsentHash ?? parsed.approvedConsentHash ?? prev?.approvedConsentHash;
+          duplicateConsentKeys.set(key, {
+            consumer: parsed.consumer,
+            package: parsed.package,
+            ...dupHash !== void 0 ? { hash: dupHash } : {}
+          });
+          continue;
+        }
+        byConsentKey.set(key, parsed);
+      }
+    }
+  }
+  for (const [key, dup] of duplicateConsentKeys) {
+    byConsentKey.set(key, {
+      consumer: dup.consumer,
+      package: dup.package,
+      ...dup.hash !== void 0 ? { reconsentConsentHash: dup.hash } : {},
+      updatedAt: stamp
+    });
+  }
+  for (const [key, dup] of duplicateEntryOwners) {
+    byConsentKey.set(key, {
+      consumer: dup.consumer,
+      package: dup.package,
+      reconsentConsentHash: dup.hash,
+      updatedAt: stamp
+    });
+  }
+  for (const entry of cleanEntries) {
+    const key = consentKey(entry.consumer, entry.package);
+    const existing = byConsentKey.get(key);
+    if (entry.status === "needs_reconsent") {
+      if (existing === void 0) {
+        byConsentKey.set(key, {
+          consumer: entry.consumer,
+          package: entry.package,
+          reconsentConsentHash: entry.consentHash,
+          updatedAt: entry.updatedAt
+        });
+      } else if (existing.reconsentConsentHash === void 0) {
+        byConsentKey.set(key, {
+          ...existing,
+          reconsentConsentHash: entry.consentHash,
+          updatedAt: entry.updatedAt
+        });
+      }
+      continue;
+    }
+    if (existing === void 0) {
+      byConsentKey.set(key, {
+        consumer: entry.consumer,
+        package: entry.package,
+        approvedConsentHash: entry.consentHash,
+        updatedAt: entry.updatedAt
+      });
+    }
+  }
+  return { entries: cleanEntries, consentState: [...byConsentKey.values()], corrupt };
+}
+async function withTimeout(promise2, timeoutMs, label) {
+  let timer;
+  try {
+    return await Promise.race([
+      promise2,
+      new Promise((_resolve, reject3) => {
+        timer = setTimeout(() => reject3(new Error(`${label} timed out after ${timeoutMs}ms`)), timeoutMs);
+        timer.unref?.();
+      })
+    ]);
+  } finally {
+    if (timer !== void 0) clearTimeout(timer);
+  }
+}
+function createAutoGrantLedger(options) {
+  const now = options.now ?? Date.now;
+  const statusTimeoutMs = options.statusTimeoutMs ?? AUTO_GRANTS_STATUS_TIMEOUT_MS;
+  const isExplicitlyGoverned = options.isExplicitlyGoverned ?? (() => false);
+  const entries = /* @__PURE__ */ new Map();
+  const consentState = /* @__PURE__ */ new Map();
+  const activeReads = /* @__PURE__ */ new Map();
+  let loaded = false;
+  let loadPromise;
+  let corruptLedger = false;
+  let persistDirty = false;
+  let queue = Promise.resolve();
+  let persistChain = Promise.resolve();
+  const runExclusive = async (fn) => {
+    const previous = queue;
+    let release;
+    queue = new Promise((resolve3) => {
+      release = resolve3;
+    });
+    await previous;
+    try {
+      return await fn();
+    } finally {
+      release();
+    }
+  };
+  const persist = async () => {
+    const storage = options.storage;
+    if (storage === void 0) return;
+    const snapshot = {
+      version: 2,
+      entries: [...entries.values()],
+      consentState: [...consentState.values()]
+    };
+    persistDirty = true;
+    const next = persistChain.then(() => storage.set(AUTO_GRANTS_STORAGE_KEY, snapshot));
+    persistChain = next.catch(() => void 0);
+    try {
+      await next;
+      persistDirty = false;
+    } catch (error2) {
+      persistDirty = true;
+      throw error2;
+    }
+  };
+  const abortAccount = (packageName2, account) => {
+    const key = accountKey(packageName2, account);
+    const set2 = activeReads.get(key);
+    if (set2 === void 0) return;
+    for (const controller of set2) {
+      controller.abort(new Error("account disconnected"));
+    }
+    activeReads.delete(key);
+  };
+  const abortPackage = (packageName2) => {
+    const prefix = `${packageName2}\0`;
+    for (const [key, set2] of [...activeReads.entries()]) {
+      if (!key.startsWith(prefix)) continue;
+      for (const controller of set2) {
+        controller.abort(new Error("account status unavailable"));
+      }
+      activeReads.delete(key);
+    }
+  };
+  const abortAll = () => {
+    for (const set2 of activeReads.values()) {
+      for (const controller of set2) controller.abort(new Error("catalog disposed"));
+    }
+    activeReads.clear();
+  };
+  const load = async () => {
+    if (loaded) return;
+    if (loadPromise !== void 0) return loadPromise;
+    loadPromise = (async () => {
+      if (options.storage === void 0) {
+        loaded = true;
+        return;
+      }
+      try {
+        const raw = await options.storage.get(AUTO_GRANTS_STORAGE_KEY);
+        const parsed = parseStoredState(raw, new Date(now()).toISOString());
+        corruptLedger = parsed.corrupt;
+        for (const record3 of parsed.consentState) {
+          consentState.set(consentKey(record3.consumer, record3.package), record3);
+        }
+        for (const entry of parsed.entries) {
+          entries.set(entryKey(entry.consumer, entry.package, entry.source, entry.account), entry);
+        }
+        loaded = true;
+      } catch (error2) {
+        throw error2;
+      } finally {
+        loadPromise = void 0;
+      }
+    })();
+    return loadPromise;
+  };
+  const reconcileTargetLocked = async (target, readyAccounts) => {
+    await load();
+    const pluginName = target.manifest.plugin.name;
+    const packageName2 = target.package;
+    const readSources = /* @__PURE__ */ new Map();
+    for (const source2 of target.manifest.sources) {
+      if (source2.kind === "events" || source2.kind === "snapshot") {
+        readSources.set(source2.id, source2.kind);
+      }
+    }
+    const currentConsent = consentHash(target.manifest);
+    const stamp = new Date(now()).toISOString();
+    let changed = false;
+    const accountsToAbort = /* @__PURE__ */ new Set();
+    const consumersNeedingReconsent = /* @__PURE__ */ new Set();
+    if (options.config.enabled && readyAccounts.size > 0) {
+      for (const consumer of options.config.consumers) {
+        if (!allowedAutoConsumerFor(options.config, consumer)) continue;
+        const cKey = consentKey(consumer, packageName2);
+        const baseline = consentState.get(cKey);
+        if (corruptLedger) {
+          consumersNeedingReconsent.add(consumer);
+          continue;
+        }
+        if (baseline === void 0) {
+          consentState.set(cKey, {
+            consumer,
+            package: packageName2,
+            approvedConsentHash: currentConsent,
+            updatedAt: stamp
+          });
+          changed = true;
+          continue;
+        }
+        if (baseline.reconsentConsentHash !== void 0 || baseline.approvedConsentHash === void 0) {
+          consumersNeedingReconsent.add(consumer);
+          if (baseline.reconsentConsentHash !== currentConsent) {
+            consentState.set(cKey, {
+              ...baseline,
+              reconsentConsentHash: currentConsent,
+              updatedAt: stamp
+            });
+            changed = true;
+          }
+          continue;
+        }
+        if (baseline.approvedConsentHash !== currentConsent) {
+          consumersNeedingReconsent.add(consumer);
+          consentState.set(cKey, {
+            consumer,
+            package: packageName2,
+            approvedConsentHash: baseline.approvedConsentHash,
+            reconsentConsentHash: currentConsent,
+            updatedAt: stamp
+          });
+          changed = true;
+        }
+      }
+    }
+    for (const [key, entry] of [...entries.entries()]) {
+      if (entry.package !== packageName2) continue;
+      const sourceKind = readSources.get(entry.source);
+      const stillAllowed = allowedAutoConsumerFor(options.config, entry.consumer);
+      const explicit = isExplicitlyGoverned(entry.consumer, entry.source);
+      if (!readyAccounts.has(entry.account) || sourceKind === void 0 || !stillAllowed || explicit) {
+        entries.delete(key);
+        accountsToAbort.add(entry.account);
+        changed = true;
+        continue;
+      }
+      if (consumersNeedingReconsent.has(entry.consumer)) {
+        if (entry.status !== "needs_reconsent" || entry.consentHash !== currentConsent || entry.manifestHash !== target.hash) {
+          entries.set(key, {
+            ...entry,
+            status: "needs_reconsent",
+            manifestHash: target.hash,
+            consentHash: currentConsent,
+            updatedAt: stamp
+          });
+          changed = true;
+          accountsToAbort.add(entry.account);
+        }
+        continue;
+      }
+      if (entry.manifestHash !== target.hash || entry.status !== "active") {
+        entries.set(key, {
+          ...entry,
+          status: "active",
+          manifestHash: target.hash,
+          consentHash: currentConsent,
+          updatedAt: stamp
+        });
+        changed = true;
+      }
+    }
+    for (const account of accountsToAbort) {
+      abortAccount(packageName2, account);
+    }
+    if (options.config.enabled) {
+      for (const account of readyAccounts) {
+        for (const consumer of options.config.consumers) {
+          if (!allowedAutoConsumerFor(options.config, consumer)) continue;
+          const desiredStatus = consumersNeedingReconsent.has(consumer) ? "needs_reconsent" : "active";
+          for (const [source2, kind] of readSources) {
+            if (isExplicitlyGoverned(consumer, source2)) continue;
+            const key = entryKey(consumer, packageName2, source2, account);
+            if (entries.has(key)) continue;
+            entries.set(key, {
+              consumer,
+              package: packageName2,
+              pluginName,
+              source: source2,
+              kind,
+              account,
+              manifestHash: target.hash,
+              consentHash: currentConsent,
+              status: desiredStatus,
+              createdAt: stamp,
+              updatedAt: stamp
+            });
+            changed = true;
+          }
+        }
+      }
+    }
+    if (!corruptLedger && (changed || persistDirty)) await persist();
+  };
+  const reconcileTarget = async (target, readyAccounts) => runExclusive(() => reconcileTargetLocked(target, readyAccounts));
+  const reconcileAll = async (host2) => {
+    try {
+      await load();
+    } catch (error2) {
+      options.onError?.(error2);
+      abortAll();
+      return;
+    }
+    let listing;
+    try {
+      listing = await withTimeout(host2.listing(), statusTimeoutMs, "catalog listing");
+    } catch (error2) {
+      options.onError?.(error2);
+      abortAll();
+      await runExclusive(async () => {
+        const hadEntries = entries.size > 0;
+        entries.clear();
+        if (!corruptLedger && (hadEntries || persistDirty)) {
+          await persist().catch((persistError) => {
+            options.onError?.(persistError);
+          });
+        }
+      });
+      return;
+    }
+    const installedPackages = new Set(listing.plugins.map((plugin2) => plugin2.package));
+    await runExclusive(async () => {
+      let changed = false;
+      for (const [key, entry] of [...entries.entries()]) {
+        if (!installedPackages.has(entry.package)) {
+          entries.delete(key);
+          abortAccount(entry.package, entry.account);
+          changed = true;
+        }
+      }
+      if (!corruptLedger && (changed || persistDirty)) {
+        await persist().catch((error2) => {
+          options.onError?.(error2);
+        });
+      }
+    });
+    const candidates = listing.plugins.filter((plugin2) => {
+      const hasReadSource = plugin2.manifest.sources.some((source2) => source2.kind === "events" || source2.kind === "snapshot");
+      const hasStored = [...entries.values()].some((entry) => entry.package === plugin2.package);
+      return hasReadSource || hasStored;
+    });
+    const results = await Promise.allSettled(
+      candidates.map(async (plugin2) => {
+        const status = await withTimeout(host2.status({ package: plugin2.package }), statusTimeoutMs, `${plugin2.package} status`);
+        return { plugin: plugin2, readyAccounts: readyAccountsFromStatus(status) };
+      })
+    );
+    await runExclusive(async () => {
+      for (let index = 0; index < results.length; index += 1) {
+        const result = results[index];
+        const plugin2 = candidates[index];
+        if (plugin2 === void 0 || result === void 0) continue;
+        if (result.status === "rejected") {
+          options.onError?.(result.reason);
+          abortPackage(plugin2.package);
+          let deleted = false;
+          for (const [key, entry] of [...entries.entries()]) {
+            if (entry.package === plugin2.package) {
+              entries.delete(key);
+              deleted = true;
+            }
+          }
+          if (!corruptLedger && (deleted || persistDirty)) {
+            await persist().catch((error2) => {
+              options.onError?.(error2);
+            });
+          }
+          continue;
+        }
+        await reconcileTargetLocked(result.value.plugin, result.value.readyAccounts).catch((error2) => {
+          options.onError?.(error2);
+        });
+      }
+    });
+  };
+  const checkout = async (input) => runExclusive(async () => {
+    await reconcileTargetLocked(input.target, input.readyAccounts);
+    if (!input.readyAccounts.has(input.account)) {
+      throw new RegisterError(
+        refusal(
+          "NEEDS_SIGN_IN",
+          `${input.target.package} account ${input.account} is not connected`,
+          "Connect the account to resume reading this source."
+        )
+      );
+    }
+    if (corruptLedger) {
+      throw new RegisterError(
+        refusal(
+          "PERMISSION_DENIED",
+          "stored automatic grant state is invalid; confirm access again to resume reading",
+          "Review the plugin manifest and re-confirm access, or add an explicit options.grants entry."
+        )
+      );
+    }
+    const cKey = consentKey(input.consumer, input.target.package);
+    const baseline = consentState.get(cKey);
+    const currentConsent = consentHash(input.target.manifest);
+    if (baseline !== void 0 && (baseline.reconsentConsentHash !== void 0 || baseline.approvedConsentHash === void 0 || baseline.approvedConsentHash !== currentConsent)) {
+      throw new RegisterError(
+        refusal(
+          "PERMISSION_DENIED",
+          `${input.target.package} now reads more than before; confirm the updated manifest to resume ${input.consumer} reading ${input.source}`,
+          "Review the updated plugin manifest and re-confirm access to resume."
+        )
+      );
+    }
+    const key = entryKey(input.consumer, input.target.package, input.source, input.account);
+    const entry = entries.get(key);
+    if (entry === void 0) {
+      throw new RegisterError(
+        refusal(
+          "PERMISSION_DENIED",
+          `no automatic grant for ${input.consumer} on ${input.source}`,
+          "Connect the account or add an explicit options.grants entry."
+        )
+      );
+    }
+    if (entry.status === "needs_reconsent") {
+      throw new RegisterError(
+        refusal(
+          "PERMISSION_DENIED",
+          `${input.target.package} now reads more than before; confirm the updated manifest to resume ${input.consumer} reading ${input.source}`,
+          "Review the updated plugin manifest and re-confirm access to resume."
+        )
+      );
+    }
+    const controller = new AbortController();
+    const aKey = accountKey(input.target.package, input.account);
+    let bucket = activeReads.get(aKey);
+    if (bucket === void 0) {
+      bucket = /* @__PURE__ */ new Set();
+      activeReads.set(aKey, bucket);
+    }
+    bucket.add(controller);
+    const signal = AbortSignal.any([input.callSignal, controller.signal]);
+    return {
+      grant: {
+        consumer: input.consumer,
+        source: input.source,
+        account: input.account,
+        manifestHash: input.target.hash
+      },
+      signal,
+      release() {
+        const current = activeReads.get(aKey);
+        if (current === void 0) return;
+        current.delete(controller);
+        if (current.size === 0) activeReads.delete(aKey);
+      }
+    };
+  });
+  return {
+    config: options.config,
+    load,
+    reconcileTarget,
+    reconcileAll,
+    checkout,
+    list: () => [...entries.values()],
+    abortAccount,
+    abortPackage,
+    abortAll
+  };
+}
+
 // src/grants.ts
 import { createHash as createHash7 } from "node:crypto";
 var HASH3 = /^sha256:[0-9a-f]{64}$/;
 var CANONICAL_ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 var KEYS = /* @__PURE__ */ new Set(["consumer", "principal", "tenant", "source", "action", "account", "scope", "selection", "manifestHash", "grantId", "revision", "expiresAt", "disabled"]);
-var plain12 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+var plain13 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 function isCanonicalIso(value) {
   if (!CANONICAL_ISO.test(value)) return false;
   const millis = Date.parse(value);
@@ -31767,7 +32490,7 @@ function emptyValueProblem2(value, where) {
     }
     return void 0;
   }
-  if (plain12(value)) {
+  if (plain13(value)) {
     const keys = Object.keys(value);
     if (keys.length === 0) return `${where} must not be empty`;
     for (const key of keys) {
@@ -31778,7 +32501,7 @@ function emptyValueProblem2(value, where) {
   return void 0;
 }
 function scopeOf(value, where) {
-  if (!plain12(value)) throw optionError(`${where} must be an object`);
+  if (!plain13(value)) throw optionError(`${where} must be an object`);
   const entries = Object.entries(value);
   if (entries.length === 0) throw optionError(`${where} must name at least one scope key, or be omitted for the whole source`);
   const scope2 = {};
@@ -31792,14 +32515,14 @@ function scopeOf(value, where) {
   return scope2;
 }
 function selectionOfOption(value, where) {
-  if (!plain12(value)) throw optionError(`${where} must be { kind: "whole" } or { kind: "restricted", values }`);
+  if (!plain13(value)) throw optionError(`${where} must be { kind: "whole" } or { kind: "restricted", values }`);
   if (value.kind === "whole") {
     if (Object.keys(value).some((key) => key !== "kind")) throw optionError(`${where} carries no other field for a whole selection`);
     return { kind: "whole" };
   }
   if (value.kind === "restricted") {
     if (Object.keys(value).some((key) => key !== "kind" && key !== "values")) throw optionError(`${where} carries only kind and values`);
-    if (!plain12(value.values)) throw optionError(`${where}.values must be an object`);
+    if (!plain13(value.values)) throw optionError(`${where}.values must be an object`);
     if (Object.keys(value.values).length === 0) throw optionError(`${where}.values must name at least one restriction`);
     const empty = emptyValueProblem2(value.values, `${where}.values`);
     if (empty !== void 0) throw optionError(empty);
@@ -31838,7 +32561,7 @@ function parseGrants(raw) {
   if (!Array.isArray(raw)) throw optionError("must be a list");
   return raw.map((entry, index) => {
     const where = `[${index}]`;
-    if (!plain12(entry)) throw optionError(`${where} must be an object`);
+    if (!plain13(entry)) throw optionError(`${where} must be an object`);
     for (const key of Object.keys(entry)) if (!KEYS.has(key)) throw optionError(`${where} carries ${key}`);
     const consumer = text4(entry.consumer, `${where}.consumer`);
     const principal = text4(entry.principal, `${where}.principal`);
@@ -31961,7 +32684,7 @@ function optionText(value, where) {
 }
 function optionScopeOf(value, where) {
   if (value === void 0) return void 0;
-  if (!plain12(value)) throw grantsOptionError(`${where} must be an object`);
+  if (!plain13(value)) throw grantsOptionError(`${where} must be an object`);
   const scope2 = {};
   for (const [key, values] of Object.entries(value)) {
     if (!Array.isArray(values) || values.length === 0 || values.some((entry) => typeof entry !== "string" || entry.trim() === "")) {
@@ -31977,7 +32700,7 @@ function optionGrantsOf(options) {
   if (!Array.isArray(raw)) throw grantsOptionError("must be a list");
   return raw.map((entry, index) => {
     const where = `[${index}]`;
-    if (!plain12(entry)) throw grantsOptionError(`${where} must be an object`);
+    if (!plain13(entry)) throw grantsOptionError(`${where} must be an object`);
     for (const key of Object.keys(entry)) if (!OPTION_KEYS.has(key)) throw grantsOptionError(`${where} carries ${key}`);
     const consumer = optionText(entry.consumer, `${where}.consumer`);
     const account = optionText(entry.account, `${where}.account`);
@@ -32116,7 +32839,7 @@ function optionActGrant(grants, request, now) {
 }
 
 // src/failure.ts
-var plain13 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+var plain14 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 function whatOf(failure4) {
   const text5 = failure4.message.replace(new RegExp(`^${failure4.code}:\\s*`), "").replace(/\.\s*Next step:[\s\S]*$/, "");
   return text5.length === 0 ? "the call failed" : text5;
@@ -32149,7 +32872,7 @@ function errorParts(error2, fallbackNext) {
     };
   }
   const record3 = typeof error2 === "object" && error2 !== null ? error2 : {};
-  const data = plain13(record3.data) ? record3.data : {};
+  const data = plain14(record3.data) ? record3.data : {};
   const message2 = typeof record3.message === "string" ? record3.message : String(error2);
   const raw = [record3.code, data.code, /^([A-Z][A-Z0-9_]*):/.exec(message2)?.[1]].find((code2) => typeof code2 === "string");
   const code = (raw === void 0 ? void 0 : errorCodeOf(raw)) ?? "UNAVAILABLE";
@@ -32191,9 +32914,9 @@ function describeError(error2, fallbackNext) {
 
 // src/host/authority.ts
 var installedProviders = /* @__PURE__ */ new WeakMap();
-var plain14 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+var plain15 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 function createHostAuthorityRegistration(provider) {
-  if (!plain14(provider) || typeof provider.authorize !== "function") {
+  if (!plain15(provider) || typeof provider.authorize !== "function") {
     throw new Error(
       "OPTIONS_INVALID: createHostAuthorityRegistration needs a host-controlled provider with an authorize function. Next step: pass the trusted host authority provider from the host loader."
     );
@@ -32245,7 +32968,7 @@ import { createHash as createHash8 } from "node:crypto";
 
 // src/spend.ts
 var EFFECTS = /* @__PURE__ */ new Set(["local", "notify", "spend", "irreversible"]);
-var plain15 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+var plain16 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 function usdMicrosOf3(value) {
   if (typeof value !== "number" || !Number.isFinite(value) || value < 0) return void 0;
   if (value === 0) return 0;
@@ -32272,7 +32995,7 @@ function usdMicrosOf3(value) {
   return Number(micros);
 }
 function parseCostAmount(value, where) {
-  if (!plain15(value)) return { ok: false, problem: `${where} must be a cost amount object` };
+  if (!plain16(value)) return { ok: false, problem: `${where} must be a cost amount object` };
   const keys = Object.keys(value);
   if (keys.length !== 1) return { ok: false, problem: `${where} must state exactly one of usd_micros or usd` };
   const key = keys[0];
@@ -32291,7 +33014,7 @@ function parseCostAmount(value, where) {
   return { ok: false, problem: `${where}.${String(key)} is not a cost amount field` };
 }
 function parseHostSpendAuthority(raw) {
-  if (!plain15(raw)) return { ok: false, problem: "spend must be an object with ceiling and optional bound" };
+  if (!plain16(raw)) return { ok: false, problem: "spend must be an object with ceiling and optional bound" };
   for (const key of Object.keys(raw)) {
     if (key !== "ceiling" && key !== "bound") return { ok: false, problem: `spend.${key} is not a spending authority field` };
   }
@@ -32771,7 +33494,7 @@ import { existsSync as existsSync4, readFileSync as readFileSync5, readdirSync, 
 import { homedir as homedir3 } from "node:os";
 import { isAbsolute, join as join3 } from "node:path";
 import { fileURLToPath } from "node:url";
-var plain16 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+var plain17 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 var REQUEST_KEYS = /* @__PURE__ */ new Set([
   "package",
   "version",
@@ -32792,15 +33515,15 @@ var REQUEST_KEYS = /* @__PURE__ */ new Set([
   "pick"
 ]);
 function isSelectionShape(value) {
-  if (!plain16(value)) return false;
+  if (!plain17(value)) return false;
   if (value["kind"] === "whole") return Object.keys(value).every((key) => key === "kind");
   if (value["kind"] === "restricted") {
-    return Object.keys(value).every((key) => key === "kind" || key === "values") && plain16(value["values"]) && Object.keys(value["values"]).length > 0;
+    return Object.keys(value).every((key) => key === "kind" || key === "values") && plain17(value["values"]) && Object.keys(value["values"]).length > 0;
   }
   return false;
 }
 function isBrokerRequest(request) {
-  if (!plain16(request)) return false;
+  if (!plain17(request)) return false;
   for (const key of Object.keys(request)) if (!REQUEST_KEYS.has(key)) return false;
   for (const key of ["package", "version", "consumer", "source", "account", "grantId"]) {
     const value = request[key];
@@ -32816,8 +33539,8 @@ function isBrokerRequest(request) {
   if (request["since"] !== void 0 && (typeof request["since"] !== "string" || request["since"].length === 0)) return false;
   if (request["limit"] !== void 0 && !(typeof request["limit"] === "number" && Number.isInteger(request["limit"]) && request["limit"] > 0)) return false;
   if (request["thumbnails"] !== void 0 && request["thumbnails"] !== true) return false;
-  if (request["params"] !== void 0 && !plain16(request["params"])) return false;
-  if (request["sourceInput"] !== void 0 && !plain16(request["sourceInput"])) return false;
+  if (request["params"] !== void 0 && !plain17(request["params"])) return false;
+  if (request["sourceInput"] !== void 0 && !plain17(request["sourceInput"])) return false;
   const pick3 = request["pick"];
   if (pick3 !== void 0 && !(Array.isArray(pick3) && pick3.every((value) => typeof value === "string"))) return false;
   return true;
@@ -33074,7 +33797,7 @@ async function listInstalledPlugins(host2, options = {}) {
 var HASH4 = /^sha256:[0-9a-f]{64}$/;
 var PREVIEW_KEYS = /* @__PURE__ */ new Set(["package", "version", "manifestHash", "consumer", "action", "account", "input"]);
 var COMMIT_KEYS = /* @__PURE__ */ new Set(["package", "version", "manifestHash", "consumer", "action", "account", "planId", "grant"]);
-var plain17 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+var plain18 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 function fieldText(value, key, problems) {
   if (typeof value !== "string" || value.length === 0) {
     problems.push(`${key} must be a non-empty string`);
@@ -33100,12 +33823,12 @@ function actBase(value, problems) {
   };
 }
 function parseActPreview(value) {
-  if (!plain17(value)) return { ok: false, problems: ["the request must be an object"] };
+  if (!plain18(value)) return { ok: false, problems: ["the request must be an object"] };
   const problems = [];
   for (const key of Object.keys(value)) if (!PREVIEW_KEYS.has(key)) problems.push(`${key} is not a key a preview request carries`);
   const base = actBase(value, problems);
   const input = value.input;
-  if (input !== void 0 && !plain17(input)) problems.push("input must be an object");
+  if (input !== void 0 && !plain18(input)) problems.push("input must be an object");
   if (problems.length > 0) return { ok: false, problems };
   return {
     ok: true,
@@ -33113,7 +33836,7 @@ function parseActPreview(value) {
   };
 }
 function parseActCommit(value) {
-  if (!plain17(value)) return { ok: false, problems: ["the request must be an object"] };
+  if (!plain18(value)) return { ok: false, problems: ["the request must be an object"] };
   const problems = [];
   for (const key of Object.keys(value)) {
     if (key === "input") problems.push("a commit takes the planId and the grant, not an input");
@@ -33141,7 +33864,7 @@ var LEGACY_REQUEST_KEYS = /* @__PURE__ */ new Set([
   "pick"
 ]);
 function isLegacyBrokerRequest(request) {
-  if (!plain17(request)) return false;
+  if (!plain18(request)) return false;
   for (const key of Object.keys(request)) if (!LEGACY_REQUEST_KEYS.has(key)) return false;
   for (const key of ["package", "version", "consumer", "source"]) {
     const value = request[key];
@@ -33154,12 +33877,13 @@ function isLegacyBrokerRequest(request) {
   if (request.limit !== void 0 && !(typeof request.limit === "number" && Number.isInteger(request.limit) && request.limit > 0)) return false;
   if (request.thumbnails !== void 0 && request.thumbnails !== true) return false;
   if (request.scope !== void 0) {
-    if (!plain17(request.scope)) return false;
-    for (const values of Object.values(request.scope)) {
+    if (!plain18(request.scope)) return false;
+    for (const [key, values] of Object.entries(request.scope)) {
+      if (key.trim() === "" || key === "__proto__" || key === "constructor" || key === "prototype") return false;
       if (!Array.isArray(values) || values.length === 0 || values.some((entry) => typeof entry !== "string" || entry.trim() === "")) return false;
     }
   }
-  if (request.params !== void 0 && !plain17(request.params)) return false;
+  if (request.params !== void 0 && !plain18(request.params)) return false;
   if (request.pick !== void 0 && !(Array.isArray(request.pick) && request.pick.every((value) => typeof value === "string"))) return false;
   return true;
 }
@@ -33178,14 +33902,14 @@ function unknownKeys(value, allowed, where, problems) {
 }
 function checkStatus(value) {
   const problems = [];
-  if (!plain17(value)) problems.push("status is not an object");
+  if (!plain18(value)) problems.push("status is not an object");
   else {
     unknownKeys(value, STATUS_KEYS, "status", problems);
     if (!statusText(value.name, 320)) problems.push("status.name must be a non-empty string");
     if (!statusText(value.version, 320)) problems.push("status.version must be a non-empty string");
     if (!STATES.has(String(value.state))) problems.push("status.state must be ready, needs_sign_in or error");
     const host2 = value.host;
-    if (!plain17(host2)) problems.push("status.host must be { version, range, tested }");
+    if (!plain18(host2)) problems.push("status.host must be { version, range, tested }");
     else {
       unknownKeys(host2, HOST_KEYS, "status.host", problems);
       if (!statusText(host2.version, 320)) problems.push("status.host.version must be a non-empty string");
@@ -33202,7 +33926,7 @@ function checkStatus(value) {
     else {
       for (const [index, entry] of accounts.entries()) {
         const where = `status.accounts[${index}]`;
-        if (!plain17(entry)) {
+        if (!plain18(entry)) {
           problems.push(`${where} must be an object`);
           break;
         }
@@ -33211,7 +33935,7 @@ function checkStatus(value) {
         if (!STATES.has(String(entry.state))) problems.push(`${where}.state must be ready, needs_sign_in or error`);
         if (entry.integrationID !== void 0 && !statusText(entry.integrationID)) problems.push(`${where}.integrationID must be a non-empty string of at most ${STATUS_IDENTITY_MAX}`);
         if (entry.server !== void 0 && !statusText(entry.server)) problems.push(`${where}.server must be a non-empty string of at most ${STATUS_IDENTITY_MAX}`);
-        if (entry.owner !== void 0 && !plain17(entry.owner)) problems.push(`${where}.owner must be an object`);
+        if (entry.owner !== void 0 && !plain18(entry.owner)) problems.push(`${where}.owner must be an object`);
         if (entry.reason !== void 0 && (typeof entry.reason !== "string" || entry.reason.length === 0 || entry.reason.length > STATUS_REASON_MAX)) {
           problems.push(`${where}.reason must be a string of at most ${STATUS_REASON_MAX} characters`);
         }
@@ -33221,7 +33945,7 @@ function checkStatus(value) {
             let active = 0;
             for (const [credentialIndex, credential] of entry.credentials.entries()) {
               const at = `${where}.credentials[${credentialIndex}]`;
-              if (!plain17(credential)) {
+              if (!plain18(credential)) {
                 problems.push(`${at} must be an object`);
                 break;
               }
@@ -33241,14 +33965,14 @@ function checkStatus(value) {
           else {
             for (const [shortfallIndex, shortfall] of entry.shortfalls.entries()) {
               const at = `${where}.shortfalls[${shortfallIndex}]`;
-              if (!plain17(shortfall)) {
+              if (!plain18(shortfall)) {
                 problems.push(`${at} must be an object`);
                 break;
               }
               unknownKeys(shortfall, SHORTFALL_KEYS, at, problems);
               if (!statusText(shortfall.what, STATUS_REASON_MAX)) problems.push(`${at}.what must be a string of 1 to ${STATUS_REASON_MAX} characters`);
               if (!FIXES.has(String(shortfall.fix))) problems.push(`${at}.fix must be sign_in, settings, provider_admin or none`);
-              if (shortfall.signIn !== void 0 && !plain17(shortfall.signIn)) problems.push(`${at}.signIn must be an object`);
+              if (shortfall.signIn !== void 0 && !plain18(shortfall.signIn)) problems.push(`${at}.signIn must be an object`);
             }
           }
         }
@@ -33546,10 +34270,10 @@ function brokerActHandler(runtime) {
 }
 
 // src/handlers/broker-read.ts
-var plain18 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+var plain19 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 function topLevelMeParams(params) {
   if (params === void 0) return { ok: true, names: [], values: {} };
-  if (!plain18(params)) return { ok: false };
+  if (!plain19(params)) return { ok: false };
   return { ok: true, names: Object.keys(params).filter((name) => params[name] === "$me"), values: params };
 }
 function withoutMeParams(source2, names) {
@@ -33561,11 +34285,11 @@ function withoutMeParams(source2, names) {
 }
 async function verifiedOwner(host2, target, account) {
   const answer = await host2.status({ package: target.package });
-  if (!plain18(answer) || !Array.isArray(answer.accounts)) return void 0;
+  if (!plain19(answer) || !Array.isArray(answer.accounts)) return void 0;
   for (const entry of answer.accounts) {
-    if (!plain18(entry) || entry.alias !== account) continue;
+    if (!plain19(entry) || entry.alias !== account) continue;
     const owner = entry.owner;
-    if (!plain18(owner) || owner.verified !== true) return void 0;
+    if (!plain19(owner) || owner.verified !== true) return void 0;
     const id = typeof owner.id === "string" ? owner.id.trim() : "";
     return id === "" ? void 0 : id;
   }
@@ -33591,102 +34315,145 @@ async function readWithOptionGrants(runtime, request, call) {
   const target = await resolveTarget(host2, request);
   const source2 = declaredSource(target, request.source);
   const grants = runtime.grants ?? [];
-  precheckOptionReadGrant(grants, { consumer: request.consumer, source: request.source, manifestHash: target.hash }, runtime.clock());
-  const account = await accountFor(host2, target, request.account);
-  const { grant, effectiveScope } = optionReadGrant(
-    grants,
-    {
+  const explicit = hasExplicitReadGrant(grants, request.consumer, request.source);
+  let account;
+  let grant;
+  let effectiveScope;
+  let autoCheckout;
+  if (explicit || runtime.autoGrants === void 0 || !runtime.autoGrants.config.enabled) {
+    precheckOptionReadGrant(grants, { consumer: request.consumer, source: request.source, manifestHash: target.hash }, runtime.clock());
+    account = await accountFor(host2, target, request.account);
+    const resolved = optionReadGrant(
+      grants,
+      {
+        consumer: request.consumer,
+        source: request.source,
+        account,
+        manifestHash: target.hash,
+        ...request.scope === void 0 ? {} : { scope: request.scope }
+      },
+      runtime.clock()
+    );
+    grant = resolved.grant;
+    effectiveScope = resolved.effectiveScope;
+  } else {
+    if (!allowedAutoConsumerFor(runtime.autoGrants.config, request.consumer)) {
+      throw new RegisterError(
+        refusal(
+          "PERMISSION_DENIED",
+          `no automatic grant for ${request.consumer} on ${request.source}`,
+          "Connect the account or add an explicit options.grants entry."
+        )
+      );
+    }
+    await assertAutoGrantCaller(
+      call,
+      runtime.sessionGet,
+      request.consumer,
+      allowedWorkerActionsFor(target.manifest.plugin.name, source2.method)
+    );
+    account = await accountFor(host2, target, request.account);
+    const liveStatus = await host2.status({ package: target.package });
+    const readyAccounts = readyAccountsFromStatus(liveStatus);
+    autoCheckout = await runtime.autoGrants.checkout({
       consumer: request.consumer,
+      target,
       source: request.source,
       account,
-      manifestHash: target.hash,
-      ...request.scope === void 0 ? {} : { scope: request.scope }
-    },
-    runtime.clock()
-  );
-  const context = { now: runtime.clock(), timeZone: runtime.timeZone };
-  let resolvedSince;
-  let resolvedParams = {};
-  if (source2.kind === "events") {
-    if (request.params !== void 0 || request.pick !== void 0) {
-      return refused2("SCHEMA_VIOLATION", "params and pick are for a snapshot source", "Pass cursor, since, limit and thumbnails to an events source.");
-    }
-    if (request.thumbnails === true && source2.thumbnails !== true) {
-      return refused2("SCHEMA_VIOLATION", `${source2.id} does not declare thumbnails`, "Ask for thumbnails only from a source that declares them.");
-    }
-    if (request.since !== void 0) {
-      const since = resolveSince(request.since, context);
-      if (!since.ok) return refused2("SCHEMA_VIOLATION", since.problems.join("; "), "Pass since as a relative time such as -7d, or an ISO date-time.");
-      resolvedSince = since.value;
-    }
-  } else {
-    if (request.cursor !== void 0 || request.since !== void 0 || request.limit !== void 0 || request.thumbnails !== void 0) {
-      return refused2("SCHEMA_VIOLATION", "cursor, since, limit and thumbnails are for an events source", "Pass params and pick to a snapshot source.");
-    }
-    if (request.pick !== void 0 && (isOutputName(source2.output) || source2.outputSchema !== void 0)) {
-      const problems = pickProblemsForOutput(source2.output, request.pick, source2.outputSchema);
-      if (problems.length > 0) return refused2("SCHEMA_VIOLATION", problems.join("; "), "Pick only paths of the source's output schema.");
-    }
-    if (source2.params !== void 0 || request.params !== void 0) {
-      const params = resolveParams(source2.params, request.params, context);
-      if (!params.ok) return refused2("SCHEMA_VIOLATION", params.problems.join("; "), "Pass only the params the source declares.");
-      resolvedParams = params.value;
-    }
-  }
-  const fixed = structuredClone(source2.input ?? {});
-  const reserved = /* @__PURE__ */ new Set([
-    ...Object.keys(fixed),
-    ...target.manifest.accounts === void 0 ? [] : ["account"],
-    ...effectiveScope === void 0 ? [] : ["scope"]
-  ]);
-  const methodInput = {
-    ...fixed,
-    ...target.manifest.accounts === void 0 ? {} : { account },
-    ...effectiveScope === void 0 ? {} : { scope: structuredClone(effectiveScope) }
-  };
-  if (source2.kind === "events") {
-    for (const [key, value] of [
-      ["since", resolvedSince],
-      ["cursor", request.cursor],
-      ["limit", request.limit],
-      ["thumbnails", request.thumbnails]
-    ]) {
-      if (value === void 0) continue;
-      if (reserved.has(key)) return refused2("SCHEMA_VIOLATION", `${key} collides with the source's fixed input`, "Remove the conflicting field from the request.");
-      methodInput[key] = value;
-    }
-  } else {
-    for (const [key, value] of Object.entries(resolvedParams)) {
-      if (reserved.has(key)) return refused2("SCHEMA_VIOLATION", `params.${key} collides with the source's fixed input`, "Rename the parameter in the source declaration.");
-      methodInput[key] = value;
-    }
-  }
-  const aliases = await statusAliases(host2, target);
-  if (!aliases.ok) return { offered: true, ok: false, ...failureAnswer(aliases.failure) };
-  const rules = sessionRules(source2, grant, aliases.value);
-  if (!rules.ok) return refused2("PERMISSION_DENIED", rules.problems.join("; "), "Fix the source's declaration or the grant.");
-  const session = await host2.openSession({ rules: rules.value, title: `${request.consumer} reads ${source2.id}` });
-  let raw;
-  try {
-    raw = await host2.call({
-      package: target.package,
-      method: source2.method,
-      sessionID: session.sessionID,
-      input: methodInput,
-      traceparent: call.traceparent,
-      ...call.tracestate === void 0 ? {} : { tracestate: call.tracestate },
-      ...call.signal === void 0 ? {} : { signal: call.signal }
+      readyAccounts,
+      callSignal: call.signal
     });
-  } finally {
-    await session.close().catch(() => void 0);
+    grant = autoCheckout.grant;
+    effectiveScope = request.scope !== void 0 && Object.keys(request.scope).length > 0 ? request.scope : void 0;
   }
-  const accepted = acceptAnswer(source2, account, raw, {
-    ...request.limit === void 0 ? {} : { limit: request.limit },
-    ...request.pick === void 0 ? {} : { pick: request.pick },
-    ...request.thumbnails === void 0 ? {} : { thumbnails: request.thumbnails }
-  });
-  if (!accepted.ok) return { offered: true, ok: false, ...failureAnswer(accepted.failure) };
-  return { offered: true, ok: true, value: accepted.kind === "events" ? accepted.page : accepted.snapshot };
+  try {
+    const context = { now: runtime.clock(), timeZone: runtime.timeZone };
+    let resolvedSince;
+    let resolvedParams = {};
+    if (source2.kind === "events") {
+      if (request.params !== void 0 || request.pick !== void 0) {
+        return refused2("SCHEMA_VIOLATION", "params and pick are for a snapshot source", "Pass cursor, since, limit and thumbnails to an events source.");
+      }
+      if (request.thumbnails === true && source2.thumbnails !== true) {
+        return refused2("SCHEMA_VIOLATION", `${source2.id} does not declare thumbnails`, "Ask for thumbnails only from a source that declares them.");
+      }
+      if (request.since !== void 0) {
+        const since = resolveSince(request.since, context);
+        if (!since.ok) return refused2("SCHEMA_VIOLATION", since.problems.join("; "), "Pass since as a relative time such as -7d, or an ISO date-time.");
+        resolvedSince = since.value;
+      }
+    } else {
+      if (request.cursor !== void 0 || request.since !== void 0 || request.limit !== void 0 || request.thumbnails !== void 0) {
+        return refused2("SCHEMA_VIOLATION", "cursor, since, limit and thumbnails are for an events source", "Pass params and pick to a snapshot source.");
+      }
+      if (request.pick !== void 0 && (isOutputName(source2.output) || source2.outputSchema !== void 0)) {
+        const problems = pickProblemsForOutput(source2.output, request.pick, source2.outputSchema);
+        if (problems.length > 0) return refused2("SCHEMA_VIOLATION", problems.join("; "), "Pick only paths of the source's output schema.");
+      }
+      if (source2.params !== void 0 || request.params !== void 0) {
+        const params = resolveParams(source2.params, request.params, context);
+        if (!params.ok) return refused2("SCHEMA_VIOLATION", params.problems.join("; "), "Pass only the params the source declares.");
+        resolvedParams = params.value;
+      }
+    }
+    const fixed = structuredClone(source2.input ?? {});
+    const reserved = /* @__PURE__ */ new Set([
+      ...Object.keys(fixed),
+      ...target.manifest.accounts === void 0 ? [] : ["account"],
+      ...effectiveScope === void 0 ? [] : ["scope"]
+    ]);
+    const methodInput = {
+      ...fixed,
+      ...target.manifest.accounts === void 0 ? {} : { account },
+      ...effectiveScope === void 0 ? {} : { scope: structuredClone(effectiveScope) }
+    };
+    if (source2.kind === "events") {
+      for (const [key, value] of [
+        ["since", resolvedSince],
+        ["cursor", request.cursor],
+        ["limit", request.limit],
+        ["thumbnails", request.thumbnails]
+      ]) {
+        if (value === void 0) continue;
+        if (reserved.has(key)) return refused2("SCHEMA_VIOLATION", `${key} collides with the source's fixed input`, "Remove the conflicting field from the request.");
+        methodInput[key] = value;
+      }
+    } else {
+      for (const [key, value] of Object.entries(resolvedParams)) {
+        if (reserved.has(key)) return refused2("SCHEMA_VIOLATION", `params.${key} collides with the source's fixed input`, "Rename the parameter in the source declaration.");
+        methodInput[key] = value;
+      }
+    }
+    const aliases = await statusAliases(host2, target);
+    if (!aliases.ok) return { offered: true, ok: false, ...failureAnswer(aliases.failure) };
+    const rules = sessionRules(source2, grant, aliases.value);
+    if (!rules.ok) return refused2("PERMISSION_DENIED", rules.problems.join("; "), "Fix the source's declaration or the grant.");
+    const signal = autoCheckout?.signal ?? call.signal;
+    const session = await host2.openSession({ rules: rules.value, title: `${request.consumer} reads ${source2.id}` });
+    let raw;
+    try {
+      raw = await host2.call({
+        package: target.package,
+        method: source2.method,
+        sessionID: session.sessionID,
+        input: methodInput,
+        traceparent: call.traceparent,
+        ...call.tracestate === void 0 ? {} : { tracestate: call.tracestate },
+        ...signal === void 0 ? {} : { signal }
+      });
+    } finally {
+      await session.close().catch(() => void 0);
+    }
+    const accepted = acceptAnswer(source2, account, raw, {
+      ...request.limit === void 0 ? {} : { limit: request.limit },
+      ...request.pick === void 0 ? {} : { pick: request.pick },
+      ...request.thumbnails === void 0 ? {} : { thumbnails: request.thumbnails }
+    });
+    if (!accepted.ok) return { offered: true, ok: false, ...failureAnswer(accepted.failure) };
+    return { offered: true, ok: true, value: accepted.kind === "events" ? accepted.page : accepted.snapshot };
+  } finally {
+    autoCheckout?.release();
+  }
 }
 function brokerReadHandler(runtime) {
   return {
@@ -34173,6 +34940,7 @@ async function inventorySignature(context) {
 async function watchInstalledSet(options) {
   const controller = new AbortController();
   const emit2 = async () => {
+    if (options.onChange !== void 0) await Promise.resolve(options.onChange()).catch(() => void 0);
     await options.bus.emit("changed", { capability: "catalog.list", account: "default", reason: "installed" });
   };
   let previous = await inventorySignature(options.context);
@@ -34210,6 +34978,20 @@ function createPlugin(hostRegistration = { register }) {
       assertHost(context, manifest);
       const skills = readSkills();
       const grants = optionGrantsOf(context.options ?? {});
+      const autoGrantsConfig = parseAutoGrantsOption(context.options ?? {});
+      const autoGrants = createAutoGrantLedger({
+        config: autoGrantsConfig,
+        storage: context.storage,
+        now: Date.now,
+        isExplicitlyGoverned: (consumer, source2) => hasExplicitReadGrant(grants, consumer, source2)
+      });
+      const sessionGet = async (sessionID) => {
+        const info = await context.session.get({ sessionID });
+        return {
+          ...info.permissions === void 0 ? {} : { permissions: info.permissions },
+          ...info.metadata === void 0 ? {} : { metadata: info.metadata }
+        };
+      };
       const runtime = {
         manifest,
         version: version2,
@@ -34217,6 +34999,8 @@ function createPlugin(hostRegistration = { register }) {
         clock: Date.now,
         timeZone: timeZone(),
         grants,
+        autoGrants,
+        sessionGet,
         hasAuthority: () => hostAuthorityOf(context) !== void 0,
         // The private installed provider is looked up per actual invocation; never from options or caller JSON.
         authority: (request) => {
@@ -34228,9 +35012,59 @@ function createPlugin(hostRegistration = { register }) {
       const registerWith = hostRegister ?? hostRegistration.register;
       const registration = await registerWith(context, manifest, handlersFor(runtime), { telemetry: { version: version2 } });
       const skillRegistration = await registerSkills(context, skills);
-      const stopWatching = await watchInstalledSet({ context, bus: registration.bus });
+      const resolveReconcileAgent = async () => {
+        const listFn = context.agent?.list;
+        if (typeof listFn !== "function") return "build";
+        try {
+          let timer;
+          const listed = await Promise.race([
+            listFn(),
+            new Promise((resolve3) => {
+              timer = setTimeout(() => resolve3(void 0), 5e3);
+              timer.unref?.();
+            })
+          ]).finally(() => {
+            if (timer !== void 0) clearTimeout(timer);
+          });
+          const items2 = Array.isArray(listed) ? listed : Array.isArray(listed?.data) ? listed.data : [];
+          const first = items2.find((item2) => {
+            const id2 = item2?.id;
+            const name2 = item2?.name;
+            return typeof id2 === "string" && id2.trim() !== "" || typeof name2 === "string" && name2.trim() !== "";
+          });
+          const id = typeof first?.id === "string" && first.id.trim() !== "" ? first.id : void 0;
+          const name = typeof first?.name === "string" && first.name.trim() !== "" ? first.name : void 0;
+          return id ?? name ?? "build";
+        } catch {
+          return "build";
+        }
+      };
+      const freshTraceparent = () => `00-${randomBytes4(16).toString("hex")}-${randomBytes4(8).toString("hex")}-01`;
+      const useAutoReconcile = autoGrantsConfig.enabled && hostAuthorityOf(context) === void 0;
+      const reconcile = async () => {
+        if (!useAutoReconcile) return;
+        const agent = await resolveReconcileAgent();
+        await autoGrants.reconcileAll(
+          callHost(context, {
+            agent,
+            traceparent: freshTraceparent()
+          })
+        ).catch(() => void 0);
+      };
+      if (useAutoReconcile) await reconcile();
+      const reconcileTimer = useAutoReconcile ? setInterval(() => {
+        void reconcile();
+      }, AUTO_GRANTS_RECONCILE_INTERVAL_MS) : void 0;
+      reconcileTimer?.unref?.();
+      const stopWatching = await watchInstalledSet({
+        context,
+        bus: registration.bus,
+        ...useAutoReconcile ? { onChange: reconcile } : {}
+      });
       return async () => {
         stopWatching();
+        if (reconcileTimer !== void 0) clearInterval(reconcileTimer);
+        autoGrants.abortAll();
         await skillRegistration.dispose();
         await registration.dispose();
       };

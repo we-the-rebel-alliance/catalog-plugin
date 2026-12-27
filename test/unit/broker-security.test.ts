@@ -212,7 +212,7 @@ function runtimeFor(
     })
   return {
     manifest,
-    version: "0.0.0-beta.1",
+    version: "0.0.0-beta.2",
     hostVersion: "2.6.7",
     clock: options.clock ?? (() => NOW),
     timeZone: "UTC",

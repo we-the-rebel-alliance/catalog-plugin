@@ -156,7 +156,8 @@ export function isLegacyBrokerRequest(request: unknown): request is LegacyBroker
   if (request.thumbnails !== undefined && request.thumbnails !== true) return false
   if (request.scope !== undefined) {
     if (!plain(request.scope)) return false
-    for (const values of Object.values(request.scope)) {
+    for (const [key, values] of Object.entries(request.scope)) {
+      if (key.trim() === "" || key === "__proto__" || key === "constructor" || key === "prototype") return false
       if (!Array.isArray(values) || values.length === 0 || values.some((entry) => typeof entry !== "string" || entry.trim() === "")) return false
     }
   }
