@@ -508,6 +508,40 @@ test("$me requires an affirmative verified owner and no status access happens be
   assert.equal(allowed.ok, true, allowed.ok ? "" : allowed.message)
   const targetCall = verified.counts.calls[0] as { readonly input: Record<string, unknown> }
   assert.equal(targetCall.input.owner, "mailto:owner@example.test")
+
+  // Authority-backed $me snapshot read rejects raw owner.id mismatch even though acceptAnswer strips owner.
+  const swappedSnapshot = fakeHost(snap, {
+    accounts: [{ alias: "default", state: "ready", owner: { id: "mailto:owner@example.test", verified: true } }],
+    answer: () => ({
+      trust: "untrusted",
+      asOf: "2026-12-22T11:00:00.000Z",
+      owner: { id: "mailto:other@example.test", label: "Other" },
+      data: { items: ["secret-item"] },
+    }),
+  })
+  const swappedAnswer = brokerAnswerOf(
+    await handlersFor(runtimeFor(swappedSnapshot.host, agentGrant, { principal: agentCaller })).broker_read?.run({ request: verifiedRequest }, makeCall()),
+  )
+  assert.equal(swappedAnswer.ok, false)
+  assert.equal(swappedAnswer.ok === false ? swappedAnswer.code : "", "ACCOUNT_MISMATCH")
+
+  // verifiedOwner rejects duplicate alias entries (including trimmed matches) and forbidden prototype owner ids.
+  for (const accounts of [
+    [
+      { alias: "default", state: "ready", owner: { id: "mailto:owner@example.test", verified: true } },
+      { alias: " default ", state: "ready", owner: { id: "mailto:other@example.test", verified: false } },
+    ],
+    [{ alias: "default", state: "ready", owner: { id: "__proto__", verified: true } }],
+  ]) {
+    const badStatus = fakeHost(snap, { accounts })
+    const badAnswer = brokerAnswerOf(
+      await handlersFor(runtimeFor(badStatus.host, agentGrant, { principal: agentCaller })).broker_read?.run({ request: verifiedRequest }, makeCall()),
+    )
+    assert.equal(badAnswer.ok, false)
+    assert.equal(badAnswer.ok === false ? badAnswer.code : "", "SCHEMA_VIOLATION")
+    assert.equal(badStatus.counts.sessions, 0)
+    assert.equal(badStatus.counts.calls.length, 0)
+  }
 })
 
 test("stale, disabled, expired, foreign-consumer and stale-manifest grants are refused before any host call", async () => {

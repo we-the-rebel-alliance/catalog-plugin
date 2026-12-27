@@ -9,7 +9,7 @@
  */
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { readInstalledManifest } from "@we-the-rebel-alliance/plugin-contract/manifest"
+import { checkManifest, manifestHash, readInstalledManifest } from "@we-the-rebel-alliance/plugin-contract/manifest"
 import type { CatalogPlugin } from "@we-the-rebel-alliance/plugin-contract/catalog"
 import type { MethodCall } from "@we-the-rebel-alliance/plugin-contract/register"
 import { dirname, join, resolve } from "node:path"
@@ -19,6 +19,8 @@ import {
   allowedWorkerActionsFor,
   createAutoGrantLedger,
   parseAutoGrantsOption,
+  readyAccountStatesFromStatus,
+  readyAccountsFromStatus,
   type AutoGrantStorage,
   type CallerSessionInfo,
 } from "../../src/auto-grants.ts"
@@ -856,4 +858,797 @@ test("artifacts worker metadata succeeds over RPC and rejects mismatched role", 
   const badRes = (await handler.run({ request }, fakeCall("rpc", "ses_artifacts_bad"))) as { ok: boolean; code?: string }
   assert.equal(badRes.ok, false)
   assert.equal(badRes.code, "PERMISSION_DENIED")
+})
+
+test("readyAccountStatesFromStatus pins trimmed owner.id and fails closed on conflicting or forbidden owners", () => {
+  const states = readyAccountStatesFromStatus({
+    accounts: [
+      { alias: "work", state: "ready", owner: { id: "  owner-1  " } },
+      { alias: "work", state: "ready", owner: { id: "owner-1" } },
+      { alias: "swap", state: "ready", owner: { id: "owner-a" } },
+      { alias: "swap", state: "ready", owner: { id: "owner-b" } },
+      { alias: "proto", state: "ready", owner: { id: "__proto__" } },
+      { alias: "ctor", state: "ready", owner: { id: "constructor" } },
+      { alias: "badtype", state: "ready", owner: { id: 42 } },
+      { alias: "noowner", state: "ready" },
+    ],
+  })
+  assert.deepEqual(states.get("work"), { ownerId: "owner-1" })
+  assert.equal(states.has("swap"), false, "conflicting duplicate owner ids must fail closed")
+  assert.equal(states.has("proto"), false, "forbidden prototype owner id must fail closed")
+  assert.equal(states.has("ctor"), false, "forbidden constructor owner id must fail closed")
+  assert.equal(states.has("badtype"), false, "non-string owner id must fail closed")
+  assert.deepEqual(states.get("noowner"), {})
+
+  const aliases = readyAccountsFromStatus({
+    accounts: [
+      { alias: "work", state: "ready", owner: { id: "owner-1" } },
+      { alias: "swap", state: "ready", owner: { id: "owner-a" } },
+      { alias: "swap", state: "ready", owner: { id: "owner-b" } },
+    ],
+  })
+  assert.equal(aliases.has("work"), true)
+  assert.equal(aliases.has("swap"), false)
+})
+
+test("owner.id is pinned on connect, legacy v2 entries upgrade cleanly, and owner swap aborts and resets without clearing consentState", async () => {
+  const storage = memoryStorage()
+  const stamp = new Date(NOW).toISOString()
+  const { consentHash } = await import("@we-the-rebel-alliance/plugin-contract/manifest")
+  const currentConsent = consentHash(harbour.manifest)
+
+  // Existing v2 entry without ownerId loads cleanly and pins ownerId once live status reports it.
+  await storage.set("catalog.autoGrants.v1", {
+    version: 2,
+    entries: [
+      {
+        consumer: "memory",
+        package: harbour.package,
+        pluginName: harbour.manifest.plugin.name,
+        source: "harbour.notes",
+        kind: "events",
+        account: "work",
+        manifestHash: harbour.hash,
+        consentHash: currentConsent,
+        status: "active",
+        createdAt: stamp,
+        updatedAt: stamp,
+      },
+    ],
+    consentState: [{ consumer: "memory", package: harbour.package, approvedConsentHash: currentConsent, updatedAt: stamp }],
+  })
+  let currentTime = NOW
+  const ledger = createAutoGrantLedger({ config: parseAutoGrantsOption({}), storage, now: () => currentTime })
+  const ownersA = new Map([["work", { ownerId: "owner-a" }]])
+  currentTime = NOW + 1_000
+  await ledger.reconcileTarget(harbour, new Set(["work"]), ownersA)
+  const pinned = ledger.list().find((entry) => entry.consumer === "memory" && entry.source === "harbour.notes")
+  assert.equal(pinned?.ownerId, "owner-a")
+  assert.equal(pinned?.updatedAt, new Date(NOW + 1_000).toISOString())
+
+  // Keep consentState paused under a widened manifest to verify owner swap keeps consentState intact.
+  const widened = makeTarget(harbour, { extraSource: true, hash: `sha256:${"d".repeat(64)}` })
+  currentTime = NOW + 2_000
+  await ledger.reconcileTarget(widened, new Set(["work"]), ownersA)
+  assert.ok(ledger.list().every((entry) => entry.status === "needs_reconsent" && entry.ownerId === "owner-a"))
+
+  // Reset to active on a fresh ledger to test in-flight abort + replacement on owner swap.
+  const swapStorage = memoryStorage()
+  let swapTime = NOW
+  const swapLedger = createAutoGrantLedger({ config: parseAutoGrantsOption({}), storage: swapStorage, now: () => swapTime })
+  await swapLedger.reconcileTarget(harbour, new Set(["work"]), new Map([["work", { ownerId: "owner-a" }]]))
+  const checkedOut = await swapLedger.checkout({
+    consumer: "memory",
+    target: harbour,
+    source: "harbour.notes",
+    account: "work",
+    readyAccounts: new Set(["work"]),
+    readyAccountOwners: new Map([["work", { ownerId: "owner-a" }]]),
+    callSignal: new AbortController().signal,
+  })
+  assert.equal(checkedOut.ownerId, "owner-a")
+  let aborted = false
+  checkedOut.signal.addEventListener("abort", () => {
+    aborted = true
+  })
+
+  // Owner swaps from owner-a to owner-b during reconcileTarget.
+  swapTime = NOW + 5_000
+  await swapLedger.reconcileTarget(harbour, new Set(["work"]), new Map([["work", { ownerId: "owner-b" }]]))
+  checkedOut.release()
+  assert.equal(aborted, true, "owner swap must abort in-flight reads for the old owner")
+  const replaced = swapLedger.list().find((entry) => entry.consumer === "memory" && entry.source === "harbour.notes")
+  assert.equal(replaced?.ownerId, "owner-b")
+  assert.equal(replaced?.createdAt, new Date(NOW + 5_000).toISOString(), "must issue a fresh entry rather than reusing the old one")
+
+  // Owner disappears from live status: revokes old entry, aborts active reads, starts afresh without old ownerId.
+  const activeB = await swapLedger.checkout({
+    consumer: "memory",
+    target: harbour,
+    source: "harbour.notes",
+    account: "work",
+    readyAccounts: new Set(["work"]),
+    readyAccountOwners: new Map([["work", { ownerId: "owner-b" }]]),
+    callSignal: new AbortController().signal,
+  })
+  let abortedB = false
+  activeB.signal.addEventListener("abort", () => {
+    abortedB = true
+  })
+  swapTime = NOW + 10_000
+  await swapLedger.reconcileTarget(harbour, new Set(["work"]), new Map([["work", {}]]))
+  activeB.release()
+  assert.equal(abortedB, true, "owner disappearance must abort in-flight reads")
+  const clearedOwner = swapLedger.list().find((entry) => entry.consumer === "memory" && entry.source === "harbour.notes")
+  assert.equal(clearedOwner?.ownerId, undefined)
+  assert.equal(clearedOwner?.createdAt, new Date(NOW + 10_000).toISOString())
+
+  // checkout throws ACCOUNT_MISMATCH and clears the stale entry when owner changes before reconcile.
+  await swapLedger.reconcileTarget(harbour, new Set(["work"]), new Map([["work", { ownerId: "owner-c" }]]))
+  await assert.rejects(
+    swapLedger.checkout({
+      consumer: "memory",
+      target: harbour,
+      source: "harbour.notes",
+      account: "work",
+      readyAccounts: new Set(["work"]),
+      readyAccountOwners: new Map([["work", { ownerId: "owner-d" }]]),
+      callSignal: new AbortController().signal,
+    }),
+    /ACCOUNT_MISMATCH/,
+  )
+  assert.equal(swapLedger.list().some((entry) => entry.account === "work"), false)
+  // Next call for owner-d starts afresh with owner-d pinned.
+  const freshD = await swapLedger.checkout({
+    consumer: "memory",
+    target: harbour,
+    source: "harbour.notes",
+    account: "work",
+    readyAccounts: new Set(["work"]),
+    readyAccountOwners: new Map([["work", { ownerId: "owner-d" }]]),
+    callSignal: new AbortController().signal,
+  })
+  assert.equal(freshD.ownerId, "owner-d")
+  freshD.release()
+})
+
+test("broker_read returns ACCOUNT_MISMATCH and revokes stale entry when page owner.id differs from pinned ownerId", async () => {
+  const storage = memoryStorage()
+  const ledger = createAutoGrantLedger({ config: parseAutoGrantsOption({}), storage, now: () => NOW })
+  let pageOwner = "mailto:owner-a@example.test"
+  const host: CallHost = {
+    async listing() {
+      return { trust: "untrusted", plugins: [harbour], problems: [] }
+    },
+    async installed(name) {
+      return name === harbour.package ? harbour : undefined
+    },
+    async status() {
+      return {
+        name: harbour.manifest.plugin.name,
+        version: harbour.version,
+        host: { version: "2.6.7", range: "2.6.7", tested: [] },
+        state: "ready",
+        accounts: [{ alias: "work", state: "ready", owner: { id: "mailto:owner-a@example.test" } }],
+        unguardedAgents: [],
+        nextStep: null,
+      }
+    },
+    async openSession() {
+      return { sessionID: "ses_target", async close() {} }
+    },
+    async call(request) {
+      return {
+        trust: "untrusted",
+        source: harbour.manifest.plugin.name,
+        account: (request.input.account as string) ?? "work",
+        owner: { id: pageOwner, label: "Owner" },
+        events: [],
+        cursor: "cur_1",
+        more: false,
+      }
+    },
+  }
+  const runtime: HandlerRuntime = {
+    manifest,
+    version,
+    hostVersion: "2.6.7",
+    clock: () => NOW,
+    timeZone: "UTC",
+    grants: [],
+    autoGrants: ledger,
+    sessionGet: async () => workerSession("memory"),
+    hasAuthority: () => false,
+    authority: async () => undefined,
+    host: () => host,
+  }
+  const handler = brokerReadOf(runtime)
+  const request = {
+    package: harbour.package,
+    version: harbour.version,
+    manifestHash: harbour.hash,
+    consumer: "memory",
+    source: "harbour.notes",
+    account: "work",
+    limit: 10,
+  }
+  const first = (await handler.run({ request }, fakeCall("rpc", "ses_worker"))) as { readonly ok: boolean }
+  assert.equal(first.ok, true)
+  assert.equal(ledger.list().find((entry) => entry.consumer === "memory" && entry.source === "harbour.notes")?.ownerId, "mailto:owner-a@example.test")
+
+  pageOwner = "mailto:owner-b@example.test"
+  const mismatch = (await handler.run({ request }, fakeCall("rpc", "ses_worker"))) as {
+    readonly ok: boolean
+    readonly code?: string
+    readonly value?: unknown
+  }
+  assert.equal(mismatch.ok, false)
+  assert.equal(mismatch.code, "ACCOUNT_MISMATCH")
+  assert.equal(mismatch.value, undefined, "wrong owner data must never be returned")
+  assert.equal(ledger.list().some((entry) => entry.account === "work"), false, "stale entry must be revoked")
+})
+
+test("invalid stored ownerId and 3+ duplicate consentState records fail closed without overwriting corrupt storage", async () => {
+  const stamp = new Date(NOW).toISOString()
+  const hashA = `sha256:${"1".repeat(64)}`
+  const hashB = `sha256:${"2".repeat(64)}`
+  const hashC = `sha256:${"3".repeat(64)}`
+
+  // Invalid stored ownerId marks ledger corrupt and persist() refuses to overwrite storage.
+  let writes = 0
+  const corruptOwnerStorage: AutoGrantStorage = {
+    async get() {
+      return {
+        version: 2,
+        entries: [
+          {
+            consumer: "memory",
+            package: harbour.package,
+            pluginName: harbour.manifest.plugin.name,
+            source: "harbour.notes",
+            kind: "events",
+            account: "work",
+            ownerId: "  untrimmed  ",
+            manifestHash: harbour.hash,
+            consentHash: hashA,
+            status: "active",
+            createdAt: stamp,
+            updatedAt: stamp,
+          },
+        ],
+        consentState: [],
+      }
+    },
+    async set() {
+      writes += 1
+    },
+  }
+  const corruptLedger = createAutoGrantLedger({ config: parseAutoGrantsOption({}), storage: corruptOwnerStorage, now: () => NOW })
+  await corruptLedger.reconcileTarget(harbour, new Set(["work"]), new Map([["work", { ownerId: "owner-a" }]]))
+  await corruptLedger.revokeAccount(harbour.package, "work")
+  assert.equal(writes, 0, "corrupt ledger guard in persist() must prevent overwriting stored state")
+
+  // 3+ duplicate consentState records preserve the earlier reconsentConsentHash even when later duplicates carry approvedConsentHash.
+  const dupStorage = memoryStorage()
+  await dupStorage.set("catalog.autoGrants.v1", {
+    version: 2,
+    entries: [],
+    consentState: [
+      { consumer: "memory", package: harbour.package, approvedConsentHash: hashA, updatedAt: stamp },
+      { consumer: "memory", package: harbour.package, reconsentConsentHash: hashB, updatedAt: stamp },
+      { consumer: "memory", package: harbour.package, approvedConsentHash: hashC, updatedAt: stamp },
+    ],
+  })
+  const dupLedger = createAutoGrantLedger({ config: parseAutoGrantsOption({}), storage: dupStorage, now: () => NOW })
+  const other = makeTarget(harbour, { package: "@we-the-rebel-alliance/other-plugin", name: "other" })
+  // Reconciling another package persists the parsed tombstone for harbour untouched.
+  await dupLedger.reconcileTarget(other, new Set(["work"]))
+  const persisted = (await dupStorage.get("catalog.autoGrants.v1")) as {
+    readonly consentState: ReadonlyArray<{ readonly consumer: string; readonly package: string; readonly reconsentConsentHash?: string }>
+  }
+  assert.equal(
+    persisted.consentState.find((row) => row.consumer === "memory" && row.package === harbour.package)?.reconsentConsentHash,
+    hashB,
+    "3+ duplicate consentState records must preserve the earlier reconsentConsentHash",
+  )
+  await dupLedger.reconcileTarget(harbour, new Set(["work"]))
+  assert.equal(dupLedger.list().find((entry) => entry.consumer === "memory" && entry.source === "harbour.notes")?.status, "needs_reconsent")
+})
+
+function makeSnapshotTarget(): CatalogPlugin {
+  const checked = checkManifest({
+    version: 2,
+    plugin: {
+      name: "snap",
+      title: "Snap",
+      summary: "A synthetic snapshot plugin for auto-grant tests.",
+      vendor: { id: "snap", name: "Snap", domain: "snap.example" },
+      icons: [{ src: "assets/icon.svg", type: "image/svg+xml" }],
+      host: { opencode: "2.6.7", tested: [] },
+    },
+    options: {
+      type: "object",
+      properties: {
+        access: { type: "string", enum: ["all", "ask-changes", "read-only"], default: "all" },
+        allowUntestedHost: { type: "boolean", default: false },
+      },
+      additionalProperties: false,
+    },
+    methods: {
+      status: { class: "read", accounts: "none" },
+      read_items: { class: "read", accounts: "none" },
+    },
+    sources: [
+      {
+        id: "snap.items",
+        kind: "snapshot",
+        category: "document",
+        private: true,
+        operations: ["snap.items.read"],
+        cost: { class: "free" },
+        output: "x-snap/items",
+        outputSchema: {
+          type: "object",
+          properties: { items: { type: "array", items: { type: "string" } } },
+          required: ["items"],
+          additionalProperties: true,
+        },
+        method: "read_items",
+      },
+    ],
+    actions: [],
+    events: {},
+  })
+  assert.ok(checked.ok, checked.ok ? "" : checked.problems.join("; "))
+  return {
+    target: "@synthetic/snap-plugin",
+    package: "@synthetic/snap-plugin",
+    version: "0.0.0",
+    directory: "/synthetic/snap",
+    manifest: checked.value,
+    hash: manifestHash(checked.value),
+  }
+}
+
+test("readyAccountStatesFromStatus fails closed on trimmed alias collisions, blank/malformed owners, and presence mismatches", () => {
+  const states = readyAccountStatesFromStatus({
+    accounts: [
+      { alias: "work", state: "ready", owner: { id: "owner-a" } },
+      { alias: " work ", state: "needs_sign_in" },
+      { alias: "swaptrim", state: "ready", owner: { id: "owner-a" } },
+      { alias: " swaptrim ", state: "ready", owner: { id: "owner-b" } },
+      { alias: "emptyid", state: "ready", owner: { id: "" } },
+      { alias: "blankid", state: "ready", owner: { id: "   " } },
+      { alias: "protokey", state: "ready", owner: { id: "prototype" } },
+      { alias: "nullowner", state: "ready", owner: null },
+      { alias: "strowner", state: "ready", owner: "bad" },
+      { alias: "arrowned", state: "ready", owner: [] },
+      { alias: "numowner", state: "ready", owner: 42 },
+      { alias: "missingid", state: "ready", owner: {} },
+      { alias: "presence", state: "ready", owner: { id: "owner-a" } },
+      { alias: "presence", state: "ready" },
+      { alias: "presenceblank", state: "ready", owner: { id: "owner-a" } },
+      { alias: "presenceblank", state: "ready", owner: { id: "   " } },
+      { alias: "ok", state: "ready", owner: { id: "owner-ok" } },
+    ],
+  })
+  assert.equal(states.has("work"), false, "trimmed alias collision with conflicting state must fail closed")
+  assert.equal(states.has("swaptrim"), false, "trimmed alias collision with conflicting owner must fail closed")
+  assert.equal(states.has("emptyid"), false, "empty owner.id must fail closed")
+  assert.equal(states.has("blankid"), false, "whitespace-only owner.id must fail closed")
+  assert.equal(states.has("protokey"), false, "prototype owner.id must fail closed")
+  assert.equal(states.has("nullowner"), false, "null owner must fail closed")
+  assert.equal(states.has("strowner"), false, "string owner must fail closed")
+  assert.equal(states.has("arrowned"), false, "array owner must fail closed")
+  assert.equal(states.has("numowner"), false, "number owner must fail closed")
+  assert.equal(states.has("missingid"), false, "owner object missing id must fail closed")
+  assert.equal(states.has("presence"), false, "duplicate entry missing owner must fail closed against pinned entry")
+  assert.equal(states.has("presenceblank"), false, "duplicate entry with blank owner.id must fail closed against pinned entry")
+  assert.deepEqual(states.get("ok"), { ownerId: "owner-ok" })
+})
+
+test("broker_read checks raw snapshot owner.id for mismatch and malformed owner even though acceptAnswer strips owner", async () => {
+  const snap = makeSnapshotTarget()
+  const storage = memoryStorage()
+  const ledger = createAutoGrantLedger({ config: parseAutoGrantsOption({}), storage, now: () => NOW })
+  let statusOwner: { readonly id: string } | undefined = { id: "mailto:owner-a@example.test" }
+  let rawOwner: unknown = { id: "mailto:owner-a@example.test", label: "Owner A" }
+  const host: CallHost = {
+    async listing() {
+      return { trust: "untrusted", plugins: [snap], problems: [] }
+    },
+    async installed(name) {
+      return name === snap.package ? snap : undefined
+    },
+    async status() {
+      return {
+        name: snap.manifest.plugin.name,
+        version: snap.version,
+        host: { version: "2.6.7", range: "2.6.7", tested: [] },
+        state: "ready",
+        accounts: [{ alias: "default", state: "ready", ...(statusOwner === undefined ? {} : { owner: statusOwner }) }],
+        unguardedAgents: [],
+        nextStep: null,
+      }
+    },
+    async openSession() {
+      return { sessionID: "ses_snap", async close() {} }
+    },
+    async call() {
+      return {
+        trust: "untrusted",
+        asOf: new Date(NOW).toISOString(),
+        data: { items: ["secret-item"] },
+        ...(rawOwner === undefined ? {} : { owner: rawOwner }),
+      }
+    },
+  }
+  const runtime: HandlerRuntime = {
+    manifest,
+    version,
+    hostVersion: "2.6.7",
+    clock: () => NOW,
+    timeZone: "UTC",
+    grants: [],
+    autoGrants: ledger,
+    sessionGet: async () => workerSession("memory"),
+    hasAuthority: () => false,
+    authority: async () => undefined,
+    host: () => host,
+  }
+  const handler = brokerReadOf(runtime)
+  const request = {
+    package: snap.package,
+    version: snap.version,
+    manifestHash: snap.hash,
+    consumer: "memory",
+    source: "snap.items",
+    account: "default",
+  }
+
+  const ok = (await handler.run({ request }, fakeCall("rpc", "ses_worker"))) as { readonly ok: boolean }
+  assert.equal(ok.ok, true)
+  assert.equal(
+    ledger.list().find((entry) => entry.consumer === "memory" && entry.source === "snap.items")?.ownerId,
+    "mailto:owner-a@example.test",
+  )
+
+  // Raw owner.id swap on snapshot (acceptAnswer strips owner from snapshot output).
+  rawOwner = { id: "mailto:owner-b@example.test", label: "Owner B" }
+  const swapped = (await handler.run({ request }, fakeCall("rpc", "ses_worker"))) as {
+    readonly ok: boolean
+    readonly code?: string
+    readonly value?: unknown
+  }
+  assert.equal(swapped.ok, false)
+  assert.equal(swapped.code, "ACCOUNT_MISMATCH")
+  assert.equal(swapped.value, undefined, "wrong owner snapshot data must never be returned")
+  assert.equal(ledger.list().some((entry) => entry.package === snap.package), false, "stale pinned entry must be revoked")
+
+  // Re-pin owner-a and send malformed raw owner: revokes and refuses with ACCOUNT_MISMATCH.
+  rawOwner = { id: "mailto:owner-a@example.test", label: "Owner A" }
+  assert.equal(((await handler.run({ request }, fakeCall("rpc", "ses_worker"))) as { readonly ok: boolean }).ok, true)
+  for (const badOwner of [null, "bad", { id: "   " }, { id: "__proto__" }, { label: "no id" }]) {
+    rawOwner = badOwner
+    const bad = (await handler.run({ request }, fakeCall("rpc", "ses_worker"))) as {
+      readonly ok: boolean
+      readonly code?: string
+      readonly value?: unknown
+    }
+    assert.equal(bad.ok, false)
+    assert.equal(bad.code, "ACCOUNT_MISMATCH")
+    assert.equal(bad.value, undefined)
+    assert.equal(ledger.list().some((entry) => entry.package === snap.package), false)
+    // Re-pin for next iteration.
+    rawOwner = { id: "mailto:owner-a@example.test", label: "Owner A" }
+    assert.equal(((await handler.run({ request }, fakeCall("rpc", "ses_worker"))) as { readonly ok: boolean }).ok, true)
+  }
+
+  // Unpinned snapshot with malformed raw owner fails closed with SCHEMA_VIOLATION.
+  statusOwner = undefined
+  await ledger.reconcileTarget(snap, new Set(["default"]), new Map([["default", {}]]))
+  rawOwner = { id: "   " }
+  const unpinnedBad = (await handler.run({ request }, fakeCall("rpc", "ses_worker"))) as {
+    readonly ok: boolean
+    readonly code?: string
+    readonly value?: unknown
+  }
+  assert.equal(unpinnedBad.ok, false)
+  assert.equal(unpinnedBad.code, "SCHEMA_VIOLATION")
+  assert.equal(unpinnedBad.value, undefined)
+})
+
+test("readWithOptionGrants refuses data when host.call resolves after autoCheckout.signal was aborted", async () => {
+  const storage = memoryStorage()
+  const ledger = createAutoGrantLedger({ config: parseAutoGrantsOption({}), storage, now: () => NOW })
+  let mode: "swap" | "unavailable" = "swap"
+  const host: CallHost = {
+    async listing() {
+      return { trust: "untrusted", plugins: [harbour], problems: [] }
+    },
+    async installed(name) {
+      return name === harbour.package ? harbour : undefined
+    },
+    async status() {
+      return {
+        name: harbour.manifest.plugin.name,
+        version: harbour.version,
+        host: { version: "2.6.7", range: "2.6.7", tested: [] },
+        state: "ready",
+        accounts: [{ alias: "work", state: "ready", owner: { id: "mailto:owner-a@example.test" } }],
+        unguardedAgents: [],
+        nextStep: null,
+      }
+    },
+    async openSession() {
+      return { sessionID: "ses_target", async close() {} }
+    },
+    async call() {
+      // Simulate a target plugin that ignores AbortSignal and resolves after revocation/abort.
+      if (mode === "swap") {
+        ledger.abortAccount(harbour.package, "work")
+      } else {
+        ledger.abortPackage(harbour.package)
+      }
+      return {
+        trust: "untrusted",
+        source: harbour.manifest.plugin.name,
+        account: "work",
+        owner: { id: "mailto:owner-a@example.test", label: "Owner A" },
+        events: [],
+        cursor: "cur_1",
+        more: false,
+      }
+    },
+  }
+  const runtime: HandlerRuntime = {
+    manifest,
+    version,
+    hostVersion: "2.6.7",
+    clock: () => NOW,
+    timeZone: "UTC",
+    grants: [],
+    autoGrants: ledger,
+    sessionGet: async () => workerSession("memory"),
+    hasAuthority: () => false,
+    authority: async () => undefined,
+    host: () => host,
+  }
+  const handler = brokerReadOf(runtime)
+  const request = {
+    package: harbour.package,
+    version: harbour.version,
+    manifestHash: harbour.hash,
+    consumer: "memory",
+    source: "harbour.notes",
+    account: "work",
+    limit: 10,
+  }
+
+  mode = "swap"
+  const abortedSwap = (await handler.run({ request }, fakeCall("rpc", "ses_worker"))) as {
+    readonly ok: boolean
+    readonly code?: string
+    readonly value?: unknown
+  }
+  assert.equal(abortedSwap.ok, false)
+  assert.equal(abortedSwap.code, "ACCOUNT_MISMATCH")
+  assert.equal(abortedSwap.value, undefined, "must never return data after abortAccount")
+
+  mode = "unavailable"
+  const abortedPkg = (await handler.run({ request }, fakeCall("rpc", "ses_worker"))) as {
+    readonly ok: boolean
+    readonly code?: string
+    readonly value?: unknown
+  }
+  assert.equal(abortedPkg.ok, false)
+  assert.equal(abortedPkg.code, "PERMISSION_DENIED")
+  assert.equal(abortedPkg.value, undefined, "must never return data after abortPackage")
+})
+
+test("stale reconcileAll status response does not overwrite newer owner-b pin, abort owner-b, or resurrect revoked owner-a", async () => {
+  const storage = memoryStorage()
+  const ledger = createAutoGrantLedger({ config: parseAutoGrantsOption({}), storage, now: () => NOW })
+  await ledger.reconcileTarget(harbour, new Set(["work"]), new Map([["work", { ownerId: "owner-a" }]]))
+
+  let releaseStaleStatus!: () => void
+  let statusStarted!: () => void
+  const started = new Promise<void>((resolve) => {
+    statusStarted = resolve
+  })
+  const waitForStale = new Promise<void>((resolve) => {
+    releaseStaleStatus = resolve
+  })
+
+  const staleReconcile = ledger.reconcileAll({
+    async listing() {
+      return { trust: "untrusted", plugins: [harbour], problems: [] }
+    },
+    async status() {
+      statusStarted()
+      await waitForStale
+      return {
+        name: harbour.manifest.plugin.name,
+        version: harbour.version,
+        host: { version: "2.6.7", range: "2.6.7", tested: [] },
+        state: "ready",
+        accounts: [{ alias: "work", state: "ready", owner: { id: "owner-a" } }],
+        unguardedAgents: [],
+        nextStep: null,
+      }
+    },
+  })
+  await started
+
+  // While reconcileAll awaits stale owner-a status, the owner swaps to owner-b with an active checkout.
+  await ledger.reconcileTarget(harbour, new Set(["work"]), new Map([["work", { ownerId: "owner-b" }]]))
+  const activeB = await ledger.checkout({
+    consumer: "memory",
+    target: harbour,
+    source: "harbour.notes",
+    account: "work",
+    readyAccounts: new Set(["work"]),
+    readyAccountOwners: new Map([["work", { ownerId: "owner-b" }]]),
+    callSignal: new AbortController().signal,
+  })
+  let abortedB = false
+  activeB.signal.addEventListener("abort", () => {
+    abortedB = true
+  })
+
+  releaseStaleStatus()
+  await staleReconcile
+  activeB.release()
+  assert.equal(abortedB, false, "stale owner-a status must not abort owner-b")
+  assert.equal(
+    ledger.list().find((entry) => entry.consumer === "memory" && entry.source === "harbour.notes")?.ownerId,
+    "owner-b",
+    "stale owner-a status must not overwrite owner-b pin",
+  )
+
+  // Stale reconcileAll must also not resurrect an account revoked mid-flight.
+  let releaseResurrect!: () => void
+  let resurrectStarted!: () => void
+  const resStarted = new Promise<void>((resolve) => {
+    resurrectStarted = resolve
+  })
+  const waitResurrect = new Promise<void>((resolve) => {
+    releaseResurrect = resolve
+  })
+  const staleResurrect = ledger.reconcileAll({
+    async listing() {
+      return { trust: "untrusted", plugins: [harbour], problems: [] }
+    },
+    async status() {
+      resurrectStarted()
+      await waitResurrect
+      return {
+        name: harbour.manifest.plugin.name,
+        version: harbour.version,
+        host: { version: "2.6.7", range: "2.6.7", tested: [] },
+        state: "ready",
+        accounts: [{ alias: "work", state: "ready", owner: { id: "owner-a" } }],
+        unguardedAgents: [],
+        nextStep: null,
+      }
+    },
+  })
+  await resStarted
+  await ledger.revokeAccount(harbour.package, "work")
+  releaseResurrect()
+  await staleResurrect
+  assert.equal(
+    ledger.list().some((entry) => entry.package === harbour.package && entry.account === "work"),
+    false,
+    "stale status must not resurrect revoked account",
+  )
+
+  // Stale rejected status must not wipe a newer owner-b pin either.
+  let rejectStale!: (error: Error) => void
+  let rejectStarted!: () => void
+  const rejStarted = new Promise<void>((resolve) => {
+    rejectStarted = resolve
+  })
+  const waitReject = new Promise<never>((_resolve, reject) => {
+    rejectStale = reject
+  })
+  const staleFail = ledger.reconcileAll({
+    async listing() {
+      return { trust: "untrusted", plugins: [harbour], problems: [] }
+    },
+    async status() {
+      rejectStarted()
+      return waitReject
+    },
+  })
+  await rejStarted
+  await ledger.reconcileTarget(harbour, new Set(["work"]), new Map([["work", { ownerId: "owner-b" }]]))
+  rejectStale(new Error("stale status failure"))
+  await staleFail
+  assert.equal(
+    ledger.list().find((entry) => entry.consumer === "memory" && entry.source === "harbour.notes")?.ownerId,
+    "owner-b",
+    "stale status rejection must not delete newer owner-b pin",
+  )
+})
+
+test("checkout merges input.ownerId when readyAccountOwners omits owner for input.account and fails closed on conflicts or invalid owners", async () => {
+  const storage = memoryStorage()
+  const ledger = createAutoGrantLedger({ config: parseAutoGrantsOption({}), storage, now: () => NOW })
+
+  // readyAccountOwners has an entry with no ownerId: input.ownerId must still be merged and pinned.
+  const emptyEntryMap = new Map<string, { readonly ownerId?: string }>([["work", {}]])
+  const first = await ledger.checkout({
+    consumer: "memory",
+    target: harbour,
+    source: "harbour.notes",
+    account: "work",
+    readyAccounts: new Set(["work"]),
+    readyAccountOwners: emptyEntryMap,
+    ownerId: "owner-a",
+    callSignal: new AbortController().signal,
+  })
+  assert.equal(first.ownerId, "owner-a")
+  assert.equal(emptyEntryMap.get("work")?.ownerId, undefined, "caller map must not be mutated")
+  first.release()
+
+  // readyAccountOwners omits the account key entirely: input.ownerId still pins owner-a.
+  const emptyMap = new Map<string, { readonly ownerId?: string }>()
+  const second = await ledger.checkout({
+    consumer: "memory",
+    target: harbour,
+    source: "harbour.notes",
+    account: "work",
+    readyAccounts: new Set(["work"]),
+    readyAccountOwners: emptyMap,
+    ownerId: "owner-a",
+    callSignal: new AbortController().signal,
+  })
+  assert.equal(second.ownerId, "owner-a")
+  second.release()
+
+  // Conflicting input.ownerId vs readyAccountOwners revokes and throws ACCOUNT_MISMATCH.
+  await assert.rejects(
+    ledger.checkout({
+      consumer: "memory",
+      target: harbour,
+      source: "harbour.notes",
+      account: "work",
+      readyAccounts: new Set(["work"]),
+      readyAccountOwners: new Map([["work", { ownerId: "owner-b" }]]),
+      ownerId: "owner-a",
+      callSignal: new AbortController().signal,
+    }),
+    /ACCOUNT_MISMATCH/,
+  )
+  assert.equal(ledger.list().some((entry) => entry.account === "work"), false)
+
+  // Invalid direct input.ownerId fails closed with ACCOUNT_MISMATCH.
+  await assert.rejects(
+    ledger.checkout({
+      consumer: "memory",
+      target: harbour,
+      source: "harbour.notes",
+      account: "work",
+      readyAccounts: new Set(["work"]),
+      ownerId: "   ",
+      callSignal: new AbortController().signal,
+    }),
+    /ACCOUNT_MISMATCH/,
+  )
+
+  // Invalid ownerId inside readyAccountOwners fails closed with ACCOUNT_MISMATCH instead of creating an unpinned entry.
+  await assert.rejects(
+    ledger.checkout({
+      consumer: "memory",
+      target: harbour,
+      source: "harbour.notes",
+      account: "work",
+      readyAccounts: new Set(["work"]),
+      readyAccountOwners: new Map([["work", { ownerId: "__proto__" }]]),
+      callSignal: new AbortController().signal,
+    }),
+    /ACCOUNT_MISMATCH/,
+  )
+  assert.equal(ledger.list().some((entry) => entry.account === "work"), false)
 })

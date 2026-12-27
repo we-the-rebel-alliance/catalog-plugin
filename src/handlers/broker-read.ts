@@ -41,8 +41,9 @@ import {
   allowedAutoConsumerFor,
   allowedWorkerActionsFor,
   assertAutoGrantCaller,
+  FORBIDDEN_KEYS,
   hasExplicitReadGrant,
-  readyAccountsFromStatus,
+  readyAccountStatesFromStatus,
   type AutoGrantCheckout,
 } from "../auto-grants.ts"
 import {
@@ -85,23 +86,62 @@ async function verifiedOwner(
   target: { readonly package: string },
   account: string,
 ): Promise<string | undefined> {
+  const targetAlias = account.trim()
+  if (targetAlias === "" || FORBIDDEN_KEYS.has(targetAlias)) return undefined
   const answer = await host.status({ package: target.package })
   if (!plain(answer) || !Array.isArray(answer.accounts)) return undefined
+  let matched: string | undefined
+  let seen = 0
   for (const entry of answer.accounts) {
-    if (!plain(entry) || entry.alias !== account) continue
+    if (!plain(entry) || typeof entry.alias !== "string") continue
+    if (entry.alias.trim() !== targetAlias) continue
+    seen += 1
+    if (seen > 1) return undefined
     const owner = entry.owner
     if (!plain(owner) || owner.verified !== true) return undefined
-    const id = typeof owner.id === "string" ? owner.id.trim() : ""
-    return id === "" ? undefined : id
+    if (typeof owner.id !== "string") return undefined
+    const id = owner.id.trim()
+    if (id === "" || FORBIDDEN_KEYS.has(id)) return undefined
+    matched = id
   }
-  return undefined
+  return matched
 }
 
 function refused(code: Parameters<typeof refusal>[0], what: string, next: string) {
   return { offered: true as const, ok: false as const, ...errorAnswer(new RegisterError(refusal(code, what, next))) }
 }
 
-function cursorKey(caller: CallerIdentity, request: { readonly consumer: string; readonly package: string; readonly source: string; readonly account: string; readonly grantId: string }, cursor: string): HostCursorKey {
+type ReturnedOwnerResult =
+  | { readonly state: "absent" }
+  | { readonly state: "valid"; readonly id: string }
+  | { readonly state: "invalid" }
+
+function returnedOwnerId(value: unknown): ReturnedOwnerResult {
+  if (!plain(value) || !Object.hasOwn(value, "owner") || value.owner === undefined) {
+    return { state: "absent" }
+  }
+  const owner = value.owner
+  if (!plain(owner)) return { state: "invalid" }
+  if (!Object.hasOwn(owner, "id") || owner.id === undefined) return { state: "invalid" }
+  const raw = owner.id
+  if (typeof raw !== "string") return { state: "invalid" }
+  const trimmed = raw.trim()
+  if (trimmed.length === 0 || FORBIDDEN_KEYS.has(trimmed)) return { state: "invalid" }
+  return { state: "valid", id: trimmed }
+}
+
+function cursorKey(
+  caller: CallerIdentity,
+  request: {
+    readonly consumer: string
+    readonly package: string
+    readonly source: string
+    readonly account: string
+    readonly grantId: string
+    readonly ownerId?: string
+  },
+  cursor: string,
+): HostCursorKey {
   return {
     cursor,
     principal: caller.principal,
@@ -110,6 +150,7 @@ function cursorKey(caller: CallerIdentity, request: { readonly consumer: string;
     package: request.package,
     source: request.source,
     account: request.account,
+    ...(request.ownerId === undefined ? {} : { ownerId: request.ownerId }),
     grantId: request.grantId,
   }
 }
@@ -160,13 +201,15 @@ async function readWithOptionGrants(runtime: HandlerRuntime, request: LegacyBrok
     )
     account = await accountFor(host, target, request.account)
     const liveStatus = await host.status({ package: target.package })
-    const readyAccounts = readyAccountsFromStatus(liveStatus)
+    const readyAccountOwners = readyAccountStatesFromStatus(liveStatus)
+    const readyAccounts = new Set(readyAccountOwners.keys())
     autoCheckout = await runtime.autoGrants.checkout({
       consumer: request.consumer,
       target,
       source: request.source,
       account,
       readyAccounts,
+      readyAccountOwners,
       callSignal: call.signal,
     })
     grant = autoCheckout.grant
@@ -250,13 +293,48 @@ async function readWithOptionGrants(runtime: HandlerRuntime, request: LegacyBrok
     } finally {
       await session.close().catch(() => undefined)
     }
+    if (autoCheckout?.signal.aborted === true) {
+      const reasonText =
+        autoCheckout.signal.reason instanceof Error
+          ? autoCheckout.signal.reason.message
+          : typeof autoCheckout.signal.reason === "string"
+            ? autoCheckout.signal.reason
+            : ""
+      const code = reasonText === "account status unavailable" ? "PERMISSION_DENIED" : "ACCOUNT_MISMATCH"
+      return refused(
+        code,
+        `${target.package} account ${account} changed while reading`,
+        "Re-read the source afresh for the current signed-in owner.",
+      )
+    }
+    if (autoCheckout?.ownerId !== undefined && runtime.autoGrants !== undefined) {
+      const rawOwner = returnedOwnerId(raw)
+      if (rawOwner.state === "invalid" || (rawOwner.state === "valid" && rawOwner.id !== autoCheckout.ownerId)) {
+        await runtime.autoGrants.revokeAccount(target.package, account)
+        return refused(
+          "ACCOUNT_MISMATCH",
+          rawOwner.state === "invalid"
+            ? `${target.package} account ${account} answered with an invalid owner`
+            : `${target.package} account ${account} answered for a different owner`,
+          "Re-read the source afresh for the current signed-in owner.",
+        )
+      }
+    }
     const accepted = acceptAnswer(source, account, raw, {
       ...(request.limit === undefined ? {} : { limit: request.limit }),
       ...(request.pick === undefined ? {} : { pick: request.pick }),
       ...(request.thumbnails === undefined ? {} : { thumbnails: request.thumbnails }),
     })
     if (!accepted.ok) return { offered: true as const, ok: false as const, ...failureAnswer(accepted.failure) }
-    return { offered: true as const, ok: true as const, value: accepted.kind === "events" ? accepted.page : accepted.snapshot }
+    if (autoCheckout?.ownerId === undefined && returnedOwnerId(raw).state === "invalid") {
+      return refused(
+        "SCHEMA_VIOLATION",
+        `${source.id}'s answer carries an invalid owner`,
+        "Report it to the plugin's maintainers.",
+      )
+    }
+    const value = accepted.kind === "events" ? accepted.page : accepted.snapshot
+    return { offered: true as const, ok: true as const, value }
   } finally {
     autoCheckout?.release()
   }
@@ -365,6 +443,7 @@ export function brokerReadHandler(runtime: HandlerRuntime): MethodHandler {
 
         let begun: Awaited<ReturnType<typeof beginReadPolicy>>
         let me = caller.me
+        let pinnedOwnerId: string | undefined
         const meInfo = topLevelMeParams(request.params)
         const meNames = meInfo.ok ? meInfo.names : []
         const validMeRequest =
@@ -393,10 +472,12 @@ export function brokerReadHandler(runtime: HandlerRuntime): MethodHandler {
             )
           }
           me = owner
+          pinnedOwnerId = owner
           begun = await preflight(owner)
         }
         if (!begun.ok) return { offered: true, ok: false, ...failureAnswer(begun.failure) }
         const plan: ReadPolicyPlan = begun.value
+        const cursorScope = pinnedOwnerId === undefined ? request : { ...request, ownerId: pinnedOwnerId }
 
         // The caller's supplied cache partition key must be the plan's key, never another binding or request.
         if (request.cacheKey !== plan.cacheKey) {
@@ -410,7 +491,7 @@ export function brokerReadHandler(runtime: HandlerRuntime): MethodHandler {
           if (store === undefined) {
             return refused("UNAVAILABLE", "the trusted host cursor store is unavailable for this cursor", "Restart the source from the beginning; install a durable host cursor store.")
           }
-          const key = cursorKey(caller, request, request.cursor)
+          const key = cursorKey(caller, cursorScope, request.cursor)
           let stored: ReadCursorRecord | undefined
           try {
             stored = await store.get(key)
@@ -473,11 +554,18 @@ export function brokerReadHandler(runtime: HandlerRuntime): MethodHandler {
 
         // Validate the target account alias after the policy preflight; the target status is cached for the read.
         await accountFor(host, target, request.account)
+        let rawAnswer: unknown
+        let hasRawAnswer = false
         const readHost: ReadHost = {
           policy: hostPolicy,
           openSession: host.openSession,
           status: host.status,
-          call: host.call,
+          async call(callRequest) {
+            const answer = await host.call(callRequest)
+            rawAnswer = answer
+            hasRawAnswer = true
+            return answer
+          },
         }
         const context: { readonly now: number; readonly timeZone: string; readonly me?: string } = {
           now: contextNow,
@@ -507,6 +595,24 @@ export function brokerReadHandler(runtime: HandlerRuntime): MethodHandler {
         }
         const outcome = await read(readHost, readRequest)
         if (!outcome.ok) return { offered: true, ok: false, ...failureAnswer(outcome.failure) }
+        const rawOwner = returnedOwnerId(hasRawAnswer ? rawAnswer : undefined)
+        if (pinnedOwnerId !== undefined) {
+          if (rawOwner.state === "invalid" || (rawOwner.state === "valid" && rawOwner.id !== pinnedOwnerId)) {
+            return refused(
+              "ACCOUNT_MISMATCH",
+              rawOwner.state === "invalid"
+                ? `${target.package} account ${request.account} answered with an invalid owner`
+                : `${target.package} account ${request.account} answered for a different owner`,
+              "Re-read the source afresh for the current signed-in owner.",
+            )
+          }
+        } else if (rawOwner.state === "invalid") {
+          return refused(
+            "SCHEMA_VIOLATION",
+            `${source.id}'s answer carries an invalid owner`,
+            "Report it to the plugin's maintainers.",
+          )
+        }
         if (outcome.kind === "events") {
           const nextCursor = outcome.page.cursor
           if (typeof nextCursor === "string" && nextCursor.length > 0) {
@@ -528,7 +634,7 @@ export function brokerReadHandler(runtime: HandlerRuntime): MethodHandler {
               return refused("UNAVAILABLE", "the trusted host cursor store is unavailable for the next cursor", "Restart the source from the beginning; install a durable host cursor store.")
             }
             try {
-              await store.set(cursorKey(caller, request, nextCursor), committed.value)
+              await store.set(cursorKey(caller, cursorScope, nextCursor), committed.value)
             } catch {
               return refused("UNAVAILABLE", "the trusted host cursor store could not save the next cursor", "Try again later, or restart the source from the beginning.")
             }

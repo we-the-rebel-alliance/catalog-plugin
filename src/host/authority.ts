@@ -29,6 +29,8 @@ export interface HostInvocation {
   readonly source?: string
   readonly action?: string
   readonly account?: string
+  /** Lasting provider owner id for `account`, when known from live status. */
+  readonly ownerId?: string
   /** Present on an action call: preview writes nothing; commit dispatches the confirmed plan. */
   readonly phase?: "preview" | "commit"
   /** Present on an action commit: the target plan the host approved. */
@@ -44,6 +46,8 @@ export interface HostCursorKey {
   readonly package: string
   readonly source: string
   readonly account: string
+  /** Lasting provider owner id for `account`, when known from live status. */
+  readonly ownerId?: string
   readonly grantId: string
 }
 
@@ -138,6 +142,7 @@ export function invocationFrom(
     readonly source?: string
     readonly action?: string
     readonly account?: string
+    readonly ownerId?: string
     readonly phase?: "preview" | "commit"
     readonly planId?: string
   },
@@ -157,6 +162,7 @@ export function invocationFrom(
     ...(route.source === undefined ? {} : { source: route.source }),
     ...(route.action === undefined ? {} : { action: route.action }),
     ...(route.account === undefined ? {} : { account: route.account }),
+    ...(route.ownerId === undefined ? {} : { ownerId: route.ownerId }),
     ...(route.phase === undefined ? {} : { phase: route.phase }),
     ...(route.planId === undefined ? {} : { planId: route.planId }),
   }
