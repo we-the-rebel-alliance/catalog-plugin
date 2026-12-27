@@ -38,6 +38,14 @@ import {
 import { refusal, RegisterError, type MethodCall, type MethodHandler } from "@we-the-rebel-alliance/plugin-contract/register"
 import { failureAnswer, errorAnswer } from "../failure.ts"
 import {
+  allowedAutoConsumerFor,
+  allowedWorkerActionsFor,
+  assertAutoGrantCaller,
+  hasExplicitReadGrant,
+  readyAccountsFromStatus,
+  type AutoGrantCheckout,
+} from "../auto-grants.ts"
+import {
   checkReadGrant,
   grantIdFor,
   optionReadGrant,
@@ -106,109 +114,152 @@ function cursorKey(caller: CallerIdentity, request: { readonly consumer: string;
   }
 }
 
-/** Execute a read configured through `options.grants` on plain OpenCode. */
+/** Execute a read configured through `options.grants` or automatic connection-derived grants on plain OpenCode. */
 async function readWithOptionGrants(runtime: HandlerRuntime, request: LegacyBrokerRequest, call: MethodCall) {
   const host = runtime.host(call)
   const target = await resolveTarget(host, request)
   const source = declaredSource(target, request.source)
   const grants = runtime.grants ?? []
-  // Refuse a missing, wrong-manifest, disabled or expired grant before touching status or a session.
-  precheckOptionReadGrant(grants, { consumer: request.consumer, source: request.source, manifestHash: target.hash }, runtime.clock())
-  const account = await accountFor(host, target, request.account)
-  const { grant, effectiveScope } = optionReadGrant(
-    grants,
-    {
+  const explicit = hasExplicitReadGrant(grants, request.consumer, request.source)
+  let account: string
+  let grant: ReturnType<typeof optionReadGrant>["grant"]
+  let effectiveScope: Readonly<Record<string, readonly string[]>> | undefined
+  let autoCheckout: AutoGrantCheckout | undefined
+  if (explicit || runtime.autoGrants === undefined || !runtime.autoGrants.config.enabled) {
+    // Refuse a missing, wrong-manifest, disabled or expired grant before touching status or a session.
+    precheckOptionReadGrant(grants, { consumer: request.consumer, source: request.source, manifestHash: target.hash }, runtime.clock())
+    account = await accountFor(host, target, request.account)
+    const resolved = optionReadGrant(
+      grants,
+      {
+        consumer: request.consumer,
+        source: request.source,
+        account,
+        manifestHash: target.hash,
+        ...(request.scope === undefined ? {} : { scope: request.scope }),
+      },
+      runtime.clock(),
+    )
+    grant = resolved.grant
+    effectiveScope = resolved.effectiveScope
+  } else {
+    if (!allowedAutoConsumerFor(runtime.autoGrants.config, request.consumer)) {
+      throw new RegisterError(
+        refusal(
+          "PERMISSION_DENIED",
+          `no automatic grant for ${request.consumer} on ${request.source}`,
+          "Connect the account or add an explicit options.grants entry.",
+        ),
+      )
+    }
+    await assertAutoGrantCaller(
+      call,
+      runtime.sessionGet,
+      request.consumer,
+      allowedWorkerActionsFor(target.manifest.plugin.name, source.method),
+    )
+    account = await accountFor(host, target, request.account)
+    const liveStatus = await host.status({ package: target.package })
+    const readyAccounts = readyAccountsFromStatus(liveStatus)
+    autoCheckout = await runtime.autoGrants.checkout({
       consumer: request.consumer,
+      target,
       source: request.source,
       account,
-      manifestHash: target.hash,
-      ...(request.scope === undefined ? {} : { scope: request.scope }),
-    },
-    runtime.clock(),
-  )
-  const context = { now: runtime.clock(), timeZone: runtime.timeZone }
-  let resolvedSince: string | undefined
-  let resolvedParams: Record<string, unknown> = {}
-  if (source.kind === "events") {
-    if (request.params !== undefined || request.pick !== undefined) {
-      return refused("SCHEMA_VIOLATION", "params and pick are for a snapshot source", "Pass cursor, since, limit and thumbnails to an events source.")
-    }
-    if (request.thumbnails === true && source.thumbnails !== true) {
-      return refused("SCHEMA_VIOLATION", `${source.id} does not declare thumbnails`, "Ask for thumbnails only from a source that declares them.")
-    }
-    if (request.since !== undefined) {
-      const since = resolveSince(request.since, context)
-      if (!since.ok) return refused("SCHEMA_VIOLATION", since.problems.join("; "), "Pass since as a relative time such as -7d, or an ISO date-time.")
-      resolvedSince = since.value
-    }
-  } else {
-    if (request.cursor !== undefined || request.since !== undefined || request.limit !== undefined || request.thumbnails !== undefined) {
-      return refused("SCHEMA_VIOLATION", "cursor, since, limit and thumbnails are for an events source", "Pass params and pick to a snapshot source.")
-    }
-    if (request.pick !== undefined && (isOutputName(source.output) || source.outputSchema !== undefined)) {
-      const problems = pickProblemsForOutput(source.output, request.pick, source.outputSchema)
-      if (problems.length > 0) return refused("SCHEMA_VIOLATION", problems.join("; "), "Pick only paths of the source's output schema.")
-    }
-    if (source.params !== undefined || request.params !== undefined) {
-      const params = resolveParams(source.params, request.params, context)
-      if (!params.ok) return refused("SCHEMA_VIOLATION", params.problems.join("; "), "Pass only the params the source declares.")
-      resolvedParams = params.value
-    }
-  }
-  const fixed = structuredClone((source.input ?? {}) as Record<string, unknown>)
-  const reserved = new Set([
-    ...Object.keys(fixed),
-    ...(target.manifest.accounts === undefined ? [] : ["account"]),
-    ...(effectiveScope === undefined ? [] : ["scope"]),
-  ])
-  const methodInput: Record<string, unknown> = {
-    ...fixed,
-    ...(target.manifest.accounts === undefined ? {} : { account }),
-    ...(effectiveScope === undefined ? {} : { scope: structuredClone(effectiveScope) }),
-  }
-  if (source.kind === "events") {
-    for (const [key, value] of [
-      ["since", resolvedSince],
-      ["cursor", request.cursor],
-      ["limit", request.limit],
-      ["thumbnails", request.thumbnails],
-    ] as const) {
-      if (value === undefined) continue
-      if (reserved.has(key)) return refused("SCHEMA_VIOLATION", `${key} collides with the source's fixed input`, "Remove the conflicting field from the request.")
-      methodInput[key] = value
-    }
-  } else {
-    for (const [key, value] of Object.entries(resolvedParams)) {
-      if (reserved.has(key)) return refused("SCHEMA_VIOLATION", `params.${key} collides with the source's fixed input`, "Rename the parameter in the source declaration.")
-      methodInput[key] = value
-    }
-  }
-  const aliases = await statusAliases(host, target)
-  if (!aliases.ok) return { offered: true as const, ok: false as const, ...failureAnswer(aliases.failure) }
-  const rules = sessionRules(source, grant, aliases.value)
-  if (!rules.ok) return refused("PERMISSION_DENIED", rules.problems.join("; "), "Fix the source's declaration or the grant.")
-  const session = await host.openSession({ rules: rules.value, title: `${request.consumer} reads ${source.id}` })
-  let raw: unknown
-  try {
-    raw = await host.call({
-      package: target.package,
-      method: source.method,
-      sessionID: session.sessionID,
-      input: methodInput,
-      traceparent: call.traceparent,
-      ...(call.tracestate === undefined ? {} : { tracestate: call.tracestate }),
-      ...(call.signal === undefined ? {} : { signal: call.signal }),
+      readyAccounts,
+      callSignal: call.signal,
     })
-  } finally {
-    await session.close().catch(() => undefined)
+    grant = autoCheckout.grant
+    effectiveScope = request.scope !== undefined && Object.keys(request.scope).length > 0 ? request.scope : undefined
   }
-  const accepted = acceptAnswer(source, account, raw, {
-    ...(request.limit === undefined ? {} : { limit: request.limit }),
-    ...(request.pick === undefined ? {} : { pick: request.pick }),
-    ...(request.thumbnails === undefined ? {} : { thumbnails: request.thumbnails }),
-  })
-  if (!accepted.ok) return { offered: true as const, ok: false as const, ...failureAnswer(accepted.failure) }
-  return { offered: true as const, ok: true as const, value: accepted.kind === "events" ? accepted.page : accepted.snapshot }
+  try {
+    const context = { now: runtime.clock(), timeZone: runtime.timeZone }
+    let resolvedSince: string | undefined
+    let resolvedParams: Record<string, unknown> = {}
+    if (source.kind === "events") {
+      if (request.params !== undefined || request.pick !== undefined) {
+        return refused("SCHEMA_VIOLATION", "params and pick are for a snapshot source", "Pass cursor, since, limit and thumbnails to an events source.")
+      }
+      if (request.thumbnails === true && source.thumbnails !== true) {
+        return refused("SCHEMA_VIOLATION", `${source.id} does not declare thumbnails`, "Ask for thumbnails only from a source that declares them.")
+      }
+      if (request.since !== undefined) {
+        const since = resolveSince(request.since, context)
+        if (!since.ok) return refused("SCHEMA_VIOLATION", since.problems.join("; "), "Pass since as a relative time such as -7d, or an ISO date-time.")
+        resolvedSince = since.value
+      }
+    } else {
+      if (request.cursor !== undefined || request.since !== undefined || request.limit !== undefined || request.thumbnails !== undefined) {
+        return refused("SCHEMA_VIOLATION", "cursor, since, limit and thumbnails are for an events source", "Pass params and pick to a snapshot source.")
+      }
+      if (request.pick !== undefined && (isOutputName(source.output) || source.outputSchema !== undefined)) {
+        const problems = pickProblemsForOutput(source.output, request.pick, source.outputSchema)
+        if (problems.length > 0) return refused("SCHEMA_VIOLATION", problems.join("; "), "Pick only paths of the source's output schema.")
+      }
+      if (source.params !== undefined || request.params !== undefined) {
+        const params = resolveParams(source.params, request.params, context)
+        if (!params.ok) return refused("SCHEMA_VIOLATION", params.problems.join("; "), "Pass only the params the source declares.")
+        resolvedParams = params.value
+      }
+    }
+    const fixed = structuredClone((source.input ?? {}) as Record<string, unknown>)
+    const reserved = new Set([
+      ...Object.keys(fixed),
+      ...(target.manifest.accounts === undefined ? [] : ["account"]),
+      ...(effectiveScope === undefined ? [] : ["scope"]),
+    ])
+    const methodInput: Record<string, unknown> = {
+      ...fixed,
+      ...(target.manifest.accounts === undefined ? {} : { account }),
+      ...(effectiveScope === undefined ? {} : { scope: structuredClone(effectiveScope) }),
+    }
+    if (source.kind === "events") {
+      for (const [key, value] of [
+        ["since", resolvedSince],
+        ["cursor", request.cursor],
+        ["limit", request.limit],
+        ["thumbnails", request.thumbnails],
+      ] as const) {
+        if (value === undefined) continue
+        if (reserved.has(key)) return refused("SCHEMA_VIOLATION", `${key} collides with the source's fixed input`, "Remove the conflicting field from the request.")
+        methodInput[key] = value
+      }
+    } else {
+      for (const [key, value] of Object.entries(resolvedParams)) {
+        if (reserved.has(key)) return refused("SCHEMA_VIOLATION", `params.${key} collides with the source's fixed input`, "Rename the parameter in the source declaration.")
+        methodInput[key] = value
+      }
+    }
+    const aliases = await statusAliases(host, target)
+    if (!aliases.ok) return { offered: true as const, ok: false as const, ...failureAnswer(aliases.failure) }
+    const rules = sessionRules(source, grant, aliases.value)
+    if (!rules.ok) return refused("PERMISSION_DENIED", rules.problems.join("; "), "Fix the source's declaration or the grant.")
+    const signal = autoCheckout?.signal ?? call.signal
+    const session = await host.openSession({ rules: rules.value, title: `${request.consumer} reads ${source.id}` })
+    let raw: unknown
+    try {
+      raw = await host.call({
+        package: target.package,
+        method: source.method,
+        sessionID: session.sessionID,
+        input: methodInput,
+        traceparent: call.traceparent,
+        ...(call.tracestate === undefined ? {} : { tracestate: call.tracestate }),
+        ...(signal === undefined ? {} : { signal }),
+      })
+    } finally {
+      await session.close().catch(() => undefined)
+    }
+    const accepted = acceptAnswer(source, account, raw, {
+      ...(request.limit === undefined ? {} : { limit: request.limit }),
+      ...(request.pick === undefined ? {} : { pick: request.pick }),
+      ...(request.thumbnails === undefined ? {} : { thumbnails: request.thumbnails }),
+    })
+    if (!accepted.ok) return { offered: true as const, ok: false as const, ...failureAnswer(accepted.failure) }
+    return { offered: true as const, ok: true as const, value: accepted.kind === "events" ? accepted.page : accepted.snapshot }
+  } finally {
+    autoCheckout?.release()
+  }
 }
 
 /** `broker_read`: the target's page or snapshot, under the trusted host authority or `options.grants`. */

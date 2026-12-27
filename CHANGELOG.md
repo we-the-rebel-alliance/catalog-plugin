@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.0.0-beta.2 (2026-12-27)
+
+- **Automatic read grants:** adds `options.autoGrants` (default `{ "enabled": true, "consumers": ["memory", "decisions", "artifacts"] }`) backed by a durable `context.storage` ledger for declared read-only `events` and `snapshot` sources (never actions). No plugin is named or exempted.
+- **Worker-only access:** auto-grants require `call.door === "rpc"` (never model tool or Code Mode calls), strict last-match-wins `DENY_ALL` read-only session rules, and matching consumer role metadata (`memory.role === "source-sync"`, `decisions.role === "source-broker"`, `artifacts.role === "source-sync"`).
+- **Safe upgrades and disconnect:** display-only upgrades (unchanged `consentHash`) continue without asking; widening upgrades pause as `needs_reconsent`. Disconnecting removes the durable entry, aborts in-flight reads, and reconciles on startup and every 30 seconds. Explicit `options.grants` entries always take precedence (`disabled: true` wins).
+
 ## 0.0.0-beta.1 (2026-12-27)
 
 - **Contract:** moves to `plugin-contract` v0.0.0-beta.3, commit `adf52f959f68bab604d8a28c457f7d60a1517986`.

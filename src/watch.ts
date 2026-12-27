@@ -34,9 +34,14 @@ async function inventorySignature(context: Pick<WatchContext, "plugin">): Promis
  * Watch the installed set and emit one `changed` per change. Returns the stop function; a closed host ends the stream
  * and the nudge is lost, which is what the contract expects: pull is the truth, push is only a nudge.
  */
-export async function watchInstalledSet(options: { readonly context: WatchContext; readonly bus: Bus }): Promise<() => void> {
+export async function watchInstalledSet(options: {
+  readonly context: WatchContext
+  readonly bus: Bus
+  readonly onChange?: () => Promise<void> | void
+}): Promise<() => void> {
   const controller = new AbortController()
   const emit = async (): Promise<void> => {
+    if (options.onChange !== undefined) await Promise.resolve(options.onChange()).catch(() => undefined)
     await options.bus.emit("changed", { capability: "catalog.list", account: "default", reason: "installed" })
   }
   let previous = await inventorySignature(options.context)

@@ -1,14 +1,23 @@
 # Configuration
 
-The catalogue has three options. It declares no account.
+The catalogue has four options. It declares no account.
 
 <!-- generated:configuration -->
 | Option | Type | Default | Description |
 |---|---|---|---|
 | `access` | `all` \| `ask-changes` \| `read-only` | `"all"` | How much the plugin's methods may do. |
 | `allowUntestedHost` | boolean | `false` | No effect in the beta, which supports OpenCode 2.6.7 and starts on other releases as untested. |
+| `autoGrants` | object | `{"enabled":true,"consumers":["memory","decisions","artifacts"]}` | Automatic read-only grants for connected accounts, usable only by allowed consumer background workers over RPC. |
 | `grants` | array | `[]` | The consumer grants this person consented to: one consumer, one source or action, one account, one scope, the installed manifest hash and an optional expiry. |
 <!-- /generated:configuration -->
+
+## Automatic read grants
+
+When `autoGrants` is omitted, it defaults to `{ "enabled": true, "consumers": ["memory", "decisions", "artifacts"] }`. Connecting an account on any installed plugin grants read-only access on declared `events` and `snapshot` sources (never actions) to the listed consumer background workers over RPC. No plugin is named or exempted. Tool and Code Mode calls, and sessions that are not strictly fenced with `DENY_ALL` and read-only rules, are refused.
+
+Explicit `options.grants` entries always take precedence over automatic grants (including `disabled: true`). When a plugin upgrades with an unchanged `consentHash` (display-only changes), access continues without asking; when `consentHash` changes, every source of that plugin (including newly added sources) pauses as `needs_reconsent`, and disconnecting or reconnecting does not clear that pause.
+
+On OpenCode 2.6.x, `ctx.rpc` does not carry cryptographic caller plugin identity, so session rules and role metadata act as defense-in-depth; hosts that need cryptographic caller attestation should install a trusted host authority.
 
 Set them under the plugin's entry in `opencode.json`.
 
@@ -35,7 +44,7 @@ The defaults, in `opencode.json`:
 ```json
 {
   "plugins": [
-    { "package": "github:we-the-rebel-alliance/catalog-plugin#v0.0.0-beta.1", "options": { "access": "all" } }
+    { "package": "github:we-the-rebel-alliance/catalog-plugin#v0.0.0-beta.2", "options": { "access": "all" } }
   ]
 }
 ```
@@ -45,7 +54,7 @@ A person who wants every brokered write to ask, and no other change:
 ```json
 {
   "plugins": [
-    { "package": "github:we-the-rebel-alliance/catalog-plugin#v0.0.0-beta.1", "options": { "access": "ask-changes" } }
+    { "package": "github:we-the-rebel-alliance/catalog-plugin#v0.0.0-beta.2", "options": { "access": "ask-changes" } }
   ]
 }
 ```

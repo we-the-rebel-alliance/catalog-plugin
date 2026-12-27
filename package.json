@@ -1,6 +1,6 @@
 {
   "name": "@we-the-rebel-alliance/catalog-plugin",
-  "version": "0.0.0-beta.1",
+  "version": "0.0.0-beta.2",
   "private": true,
   "description": "One trusted door for apps to the installed OpenCode plugins: their status, a fenced read and a previewed action",
   "license": "MIT",
@@ -76,6 +76,43 @@
           "type": "boolean",
           "default": false,
           "description": "No effect in the beta, which supports OpenCode 2.6.7 and starts on other releases as untested."
+        },
+        "autoGrants": {
+          "type": "object",
+          "default": {
+            "enabled": true,
+            "consumers": [
+              "memory",
+              "decisions",
+              "artifacts"
+            ]
+          },
+          "description": "Automatic read-only grants for connected accounts, usable only by allowed consumer background workers over RPC.",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "default": true,
+              "description": "Create read-only grants for connected accounts automatically."
+            },
+            "consumers": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "memory",
+                  "decisions",
+                  "artifacts"
+                ]
+              },
+              "default": [
+                "memory",
+                "decisions",
+                "artifacts"
+              ],
+              "description": "Consumer background workers eligible for automatic read-only grants."
+            }
+          },
+          "additionalProperties": false
         },
         "grants": {
           "type": "array",
