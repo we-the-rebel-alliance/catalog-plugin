@@ -1,6 +1,6 @@
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
-// @we-the-rebel-alliance/catalog-plugin 0.0.0-beta.2. Built by scripts/build.mjs; do not edit.
+// @we-the-rebel-alliance/catalog-plugin 0.0.0-beta.3. Built by scripts/build.mjs; do not edit.
 var __create = Object.create;
 var __defProp = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
@@ -31868,25 +31868,51 @@ async function assertAutoGrantCaller(call, sessionReader, consumer, allowedActio
     );
   }
 }
-function readyAccountsFromStatus(status) {
-  const statesByAlias = /* @__PURE__ */ new Map();
-  if (!plain12(status)) return /* @__PURE__ */ new Set();
+function normalizeOwnerId(value) {
+  if (typeof value !== "string") return void 0;
+  const trimmed = value.trim();
+  if (trimmed.length === 0 || FORBIDDEN_KEYS.has(trimmed)) return void 0;
+  return trimmed;
+}
+function readyAccountStatesFromStatus(status) {
+  const byAlias = /* @__PURE__ */ new Map();
+  if (!plain12(status)) return /* @__PURE__ */ new Map();
   const accounts = status.accounts;
-  if (!Array.isArray(accounts)) return /* @__PURE__ */ new Set();
+  if (!Array.isArray(accounts)) return /* @__PURE__ */ new Map();
   for (const entry of accounts) {
     if (!plain12(entry)) continue;
-    if (typeof entry.alias !== "string" || entry.alias.trim() === "") continue;
+    if (typeof entry.alias !== "string") continue;
+    const alias = entry.alias.trim();
+    if (alias === "" || FORBIDDEN_KEYS.has(alias)) continue;
     const state = typeof entry.state === "string" ? entry.state : "unknown";
-    let states = statesByAlias.get(entry.alias);
-    if (states === void 0) {
-      states = /* @__PURE__ */ new Set();
-      statesByAlias.set(entry.alias, states);
+    let bucket = byAlias.get(alias);
+    if (bucket === void 0) {
+      bucket = { states: /* @__PURE__ */ new Set(), ownerIds: /* @__PURE__ */ new Set(), sawOwnerId: false, sawMissingOwnerId: false, invalidOwner: false };
+      byAlias.set(alias, bucket);
     }
-    states.add(state);
+    bucket.states.add(state);
+    if (!Object.hasOwn(entry, "owner") || entry.owner === void 0) {
+      bucket.sawMissingOwnerId = true;
+      continue;
+    }
+    if (!plain12(entry.owner) || !Object.hasOwn(entry.owner, "id") || typeof entry.owner.id !== "string") {
+      bucket.invalidOwner = true;
+      continue;
+    }
+    const trimmed = entry.owner.id.trim();
+    if (trimmed.length === 0 || FORBIDDEN_KEYS.has(trimmed)) {
+      bucket.invalidOwner = true;
+      continue;
+    }
+    bucket.sawOwnerId = true;
+    bucket.ownerIds.add(trimmed);
   }
-  const ready = /* @__PURE__ */ new Set();
-  for (const [alias, states] of statesByAlias) {
-    if (states.size === 1 && states.has("ready")) ready.add(alias);
+  const ready = /* @__PURE__ */ new Map();
+  for (const [alias, bucket] of byAlias) {
+    if (bucket.states.size !== 1 || !bucket.states.has("ready")) continue;
+    if (bucket.invalidOwner || bucket.ownerIds.size > 1 || bucket.sawOwnerId && bucket.sawMissingOwnerId) continue;
+    const ownerId = bucket.ownerIds.size === 1 ? [...bucket.ownerIds][0] : void 0;
+    ready.set(alias, ownerId === void 0 ? {} : { ownerId });
   }
   return ready;
 }
@@ -31900,7 +31926,7 @@ function accountKey(packageName2, account) {
   return `${packageName2}\0${account}`;
 }
 var isConsumer = (value) => typeof value === "string" && ALLOWED_AUTO_CONSUMER_SET.has(value);
-var isNonEmptyText = (value) => typeof value === "string" && value.trim().length > 0 && !FORBIDDEN_KEYS.has(value);
+var isNonEmptyText = (value) => typeof value === "string" && value.trim().length > 0 && !FORBIDDEN_KEYS.has(value.trim());
 var isSha256 = (value) => typeof value === "string" && SHA256_RE.test(value);
 var isIsoStamp = (value) => {
   if (typeof value !== "string" || !ISO_RE.test(value)) return false;
@@ -31917,6 +31943,14 @@ function parseStoredEntry(item2) {
   if (!isNonEmptyText(item2.package) || !isNonEmptyText(item2.pluginName) || !isNonEmptyText(item2.source) || !isNonEmptyText(item2.account) || !isSha256(item2.manifestHash) || !isSha256(item2.consentHash) || !isIsoStamp(item2.createdAt) || !isIsoStamp(item2.updatedAt)) {
     return void 0;
   }
+  let ownerId;
+  if (Object.hasOwn(item2, "ownerId") && item2.ownerId !== void 0) {
+    if (typeof item2.ownerId !== "string") return void 0;
+    if (item2.ownerId.length === 0 || item2.ownerId !== item2.ownerId.trim() || FORBIDDEN_KEYS.has(item2.ownerId)) {
+      return void 0;
+    }
+    ownerId = item2.ownerId;
+  }
   return {
     consumer: item2.consumer,
     package: item2.package,
@@ -31924,6 +31958,7 @@ function parseStoredEntry(item2) {
     source: item2.source,
     kind: item2.kind,
     account: item2.account,
+    ...ownerId !== void 0 ? { ownerId } : {},
     manifestHash: item2.manifestHash,
     consentHash: item2.consentHash,
     status: item2.status,
@@ -31993,12 +32028,15 @@ function parseStoredState(raw, stamp) {
         const key = consentKey(parsed.consumer, parsed.package);
         if (byConsentKey.has(key) || duplicateConsentKeys.has(key)) {
           const prev = byConsentKey.get(key);
+          const prevDup = duplicateConsentKeys.get(key);
           byConsentKey.delete(key);
-          const dupHash = parsed.reconsentConsentHash ?? prev?.reconsentConsentHash ?? parsed.approvedConsentHash ?? prev?.approvedConsentHash;
+          const reconsentHash = parsed.reconsentConsentHash ?? prev?.reconsentConsentHash ?? prevDup?.reconsentHash;
+          const fallbackHash = parsed.approvedConsentHash ?? prev?.approvedConsentHash ?? prevDup?.fallbackHash;
           duplicateConsentKeys.set(key, {
             consumer: parsed.consumer,
             package: parsed.package,
-            ...dupHash !== void 0 ? { hash: dupHash } : {}
+            ...reconsentHash !== void 0 ? { reconsentHash } : {},
+            ...fallbackHash !== void 0 ? { fallbackHash } : {}
           });
           continue;
         }
@@ -32007,18 +32045,20 @@ function parseStoredState(raw, stamp) {
     }
   }
   for (const [key, dup] of duplicateConsentKeys) {
+    const hash2 = dup.reconsentHash ?? dup.fallbackHash;
     byConsentKey.set(key, {
       consumer: dup.consumer,
       package: dup.package,
-      ...dup.hash !== void 0 ? { reconsentConsentHash: dup.hash } : {},
+      ...hash2 !== void 0 ? { reconsentConsentHash: hash2 } : {},
       updatedAt: stamp
     });
   }
   for (const [key, dup] of duplicateEntryOwners) {
+    const existingDup = byConsentKey.get(key);
     byConsentKey.set(key, {
       consumer: dup.consumer,
       package: dup.package,
-      reconsentConsentHash: dup.hash,
+      reconsentConsentHash: existingDup?.reconsentConsentHash ?? dup.hash,
       updatedAt: stamp
     });
   }
@@ -32074,12 +32114,17 @@ function createAutoGrantLedger(options) {
   const entries = /* @__PURE__ */ new Map();
   const consentState = /* @__PURE__ */ new Map();
   const activeReads = /* @__PURE__ */ new Map();
+  const packageEpoch = /* @__PURE__ */ new Map();
+  let globalEpoch = 0;
   let loaded = false;
   let loadPromise;
   let corruptLedger = false;
   let persistDirty = false;
   let queue = Promise.resolve();
   let persistChain = Promise.resolve();
+  const bumpPackageEpoch = (packageName2) => {
+    packageEpoch.set(packageName2, (packageEpoch.get(packageName2) ?? 0) + 1);
+  };
   const runExclusive = async (fn) => {
     const previous = queue;
     let release;
@@ -32094,6 +32139,7 @@ function createAutoGrantLedger(options) {
     }
   };
   const persist = async () => {
+    if (corruptLedger) return;
     const storage = options.storage;
     if (storage === void 0) return;
     const snapshot = {
@@ -32122,6 +32168,7 @@ function createAutoGrantLedger(options) {
     activeReads.delete(key);
   };
   const abortPackage = (packageName2) => {
+    bumpPackageEpoch(packageName2);
     const prefix = `${packageName2}\0`;
     for (const [key, set2] of [...activeReads.entries()]) {
       if (!key.startsWith(prefix)) continue;
@@ -32132,6 +32179,7 @@ function createAutoGrantLedger(options) {
     }
   };
   const abortAll = () => {
+    globalEpoch += 1;
     for (const set2 of activeReads.values()) {
       for (const controller of set2) controller.abort(new Error("catalog disposed"));
     }
@@ -32156,15 +32204,38 @@ function createAutoGrantLedger(options) {
           entries.set(entryKey(entry.consumer, entry.package, entry.source, entry.account), entry);
         }
         loaded = true;
-      } catch (error2) {
-        throw error2;
       } finally {
         loadPromise = void 0;
       }
     })();
     return loadPromise;
   };
-  const reconcileTargetLocked = async (target, readyAccounts) => {
+  const revokeAccountLocked = async (packageName2, account) => {
+    bumpPackageEpoch(packageName2);
+    abortAccount(packageName2, account);
+    let deleted = false;
+    for (const [key, entry] of [...entries.entries()]) {
+      if (entry.package === packageName2 && entry.account === account) {
+        entries.delete(key);
+        deleted = true;
+      }
+    }
+    if (!corruptLedger && (deleted || persistDirty)) {
+      await persist().catch((error2) => {
+        options.onError?.(error2);
+      });
+    }
+  };
+  const revokeAccount = async (packageName2, account) => {
+    bumpPackageEpoch(packageName2);
+    abortAccount(packageName2, account);
+    await runExclusive(() => revokeAccountLocked(packageName2, account));
+  };
+  const liveOwnerFor = (readyAccountOwners, account) => {
+    if (readyAccountOwners === void 0) return void 0;
+    return normalizeOwnerId(readyAccountOwners.get(account)?.ownerId);
+  };
+  const reconcileTargetLocked = async (target, readyAccounts, readyAccountOwners) => {
     await load();
     const pluginName = target.manifest.plugin.name;
     const packageName2 = target.package;
@@ -32234,23 +32305,37 @@ function createAutoGrantLedger(options) {
         changed = true;
         continue;
       }
+      const hasLiveOwners = readyAccountOwners !== void 0;
+      const liveOwnerId = liveOwnerFor(readyAccountOwners, entry.account);
+      if (hasLiveOwners && entry.ownerId !== void 0 && liveOwnerId !== entry.ownerId) {
+        entries.delete(key);
+        accountsToAbort.add(entry.account);
+        changed = true;
+        continue;
+      }
+      const ownerToPin = hasLiveOwners && entry.ownerId === void 0 ? liveOwnerId : void 0;
+      const shouldPinOwner = ownerToPin !== void 0;
       if (consumersNeedingReconsent.has(entry.consumer)) {
-        if (entry.status !== "needs_reconsent" || entry.consentHash !== currentConsent || entry.manifestHash !== target.hash) {
+        if (entry.status !== "needs_reconsent" || entry.consentHash !== currentConsent || entry.manifestHash !== target.hash || shouldPinOwner) {
           entries.set(key, {
             ...entry,
+            ...ownerToPin !== void 0 ? { ownerId: ownerToPin } : {},
             status: "needs_reconsent",
             manifestHash: target.hash,
             consentHash: currentConsent,
             updatedAt: stamp
           });
           changed = true;
-          accountsToAbort.add(entry.account);
+          if (entry.status !== "needs_reconsent" || entry.consentHash !== currentConsent || entry.manifestHash !== target.hash) {
+            accountsToAbort.add(entry.account);
+          }
         }
         continue;
       }
-      if (entry.manifestHash !== target.hash || entry.status !== "active") {
+      if (entry.manifestHash !== target.hash || entry.status !== "active" || shouldPinOwner) {
         entries.set(key, {
           ...entry,
+          ...ownerToPin !== void 0 ? { ownerId: ownerToPin } : {},
           status: "active",
           manifestHash: target.hash,
           consentHash: currentConsent,
@@ -32264,6 +32349,7 @@ function createAutoGrantLedger(options) {
     }
     if (options.config.enabled) {
       for (const account of readyAccounts) {
+        const ownerId = liveOwnerFor(readyAccountOwners, account);
         for (const consumer of options.config.consumers) {
           if (!allowedAutoConsumerFor(options.config, consumer)) continue;
           const desiredStatus = consumersNeedingReconsent.has(consumer) ? "needs_reconsent" : "active";
@@ -32278,6 +32364,7 @@ function createAutoGrantLedger(options) {
               source: source2,
               kind,
               account,
+              ...ownerId !== void 0 ? { ownerId } : {},
               manifestHash: target.hash,
               consentHash: currentConsent,
               status: desiredStatus,
@@ -32289,9 +32376,10 @@ function createAutoGrantLedger(options) {
         }
       }
     }
+    if (changed) bumpPackageEpoch(packageName2);
     if (!corruptLedger && (changed || persistDirty)) await persist();
   };
-  const reconcileTarget = async (target, readyAccounts) => runExclusive(() => reconcileTargetLocked(target, readyAccounts));
+  const reconcileTarget = async (target, readyAccounts, readyAccountOwners) => runExclusive(() => reconcileTargetLocked(target, readyAccounts, readyAccountOwners));
   const reconcileAll = async (host2) => {
     try {
       await load();
@@ -32307,6 +32395,7 @@ function createAutoGrantLedger(options) {
       options.onError?.(error2);
       abortAll();
       await runExclusive(async () => {
+        abortAll();
         const hadEntries = entries.size > 0;
         entries.clear();
         if (!corruptLedger && (hadEntries || persistDirty)) {
@@ -32318,11 +32407,12 @@ function createAutoGrantLedger(options) {
       return;
     }
     const installedPackages = new Set(listing.plugins.map((plugin2) => plugin2.package));
-    await runExclusive(async () => {
+    const candidates = await runExclusive(async () => {
       let changed = false;
       for (const [key, entry] of [...entries.entries()]) {
         if (!installedPackages.has(entry.package)) {
           entries.delete(key);
+          bumpPackageEpoch(entry.package);
           abortAccount(entry.package, entry.account);
           changed = true;
         }
@@ -32332,29 +32422,38 @@ function createAutoGrantLedger(options) {
           options.onError?.(error2);
         });
       }
-    });
-    const candidates = listing.plugins.filter((plugin2) => {
-      const hasReadSource = plugin2.manifest.sources.some((source2) => source2.kind === "events" || source2.kind === "snapshot");
-      const hasStored = [...entries.values()].some((entry) => entry.package === plugin2.package);
-      return hasReadSource || hasStored;
+      return listing.plugins.filter((plugin2) => {
+        const hasReadSource = plugin2.manifest.sources.some((source2) => source2.kind === "events" || source2.kind === "snapshot");
+        const hasStored = [...entries.values()].some((entry) => entry.package === plugin2.package);
+        return hasReadSource || hasStored;
+      }).map((plugin2) => ({
+        plugin: plugin2,
+        epochBefore: packageEpoch.get(plugin2.package) ?? 0,
+        globalEpochBefore: globalEpoch
+      }));
     });
     const results = await Promise.allSettled(
-      candidates.map(async (plugin2) => {
+      candidates.map(async ({ plugin: plugin2 }) => {
         const status = await withTimeout(host2.status({ package: plugin2.package }), statusTimeoutMs, `${plugin2.package} status`);
-        return { plugin: plugin2, readyAccounts: readyAccountsFromStatus(status) };
+        const readyAccountOwners = readyAccountStatesFromStatus(status);
+        return { plugin: plugin2, readyAccounts: new Set(readyAccountOwners.keys()), readyAccountOwners };
       })
     );
     await runExclusive(async () => {
       for (let index = 0; index < results.length; index += 1) {
         const result = results[index];
-        const plugin2 = candidates[index];
-        if (plugin2 === void 0 || result === void 0) continue;
+        const candidate = candidates[index];
+        if (candidate === void 0 || result === void 0) continue;
+        const pkg = candidate.plugin.package;
+        if ((packageEpoch.get(pkg) ?? 0) !== candidate.epochBefore || globalEpoch !== candidate.globalEpochBefore) {
+          continue;
+        }
         if (result.status === "rejected") {
           options.onError?.(result.reason);
-          abortPackage(plugin2.package);
+          abortPackage(pkg);
           let deleted = false;
           for (const [key, entry] of [...entries.entries()]) {
-            if (entry.package === plugin2.package) {
+            if (entry.package === pkg) {
               entries.delete(key);
               deleted = true;
             }
@@ -32366,14 +32465,71 @@ function createAutoGrantLedger(options) {
           }
           continue;
         }
-        await reconcileTargetLocked(result.value.plugin, result.value.readyAccounts).catch((error2) => {
+        await reconcileTargetLocked(result.value.plugin, result.value.readyAccounts, result.value.readyAccountOwners).catch((error2) => {
           options.onError?.(error2);
         });
       }
     });
   };
   const checkout = async (input) => runExclusive(async () => {
-    await reconcileTargetLocked(input.target, input.readyAccounts);
+    await load();
+    const hasDirectOwner = Object.hasOwn(input, "ownerId") && input.ownerId !== void 0;
+    const directOwnerId = hasDirectOwner ? normalizeOwnerId(input.ownerId) : void 0;
+    const rawMapState = input.readyAccountOwners !== void 0 ? input.readyAccountOwners.get(input.account) : void 0;
+    const hasMapOwnerValue = rawMapState !== void 0 && Object.hasOwn(rawMapState, "ownerId") && rawMapState.ownerId !== void 0;
+    const mapOwnerId = hasMapOwnerValue ? normalizeOwnerId(rawMapState.ownerId) : void 0;
+    const hasOwnerInfo = hasDirectOwner || input.readyAccountOwners !== void 0;
+    let effectiveOwners = input.readyAccountOwners;
+    if (hasMapOwnerValue && mapOwnerId === void 0) {
+      await revokeAccountLocked(input.target.package, input.account);
+      throw new RegisterError(
+        refusal(
+          "ACCOUNT_MISMATCH",
+          `${input.target.package} account ${input.account} reported a conflicting or invalid owner identity`,
+          "Re-read the source afresh for the current signed-in owner."
+        )
+      );
+    }
+    if (hasDirectOwner) {
+      if (directOwnerId === void 0 || hasMapOwnerValue && mapOwnerId !== directOwnerId) {
+        await revokeAccountLocked(input.target.package, input.account);
+        throw new RegisterError(
+          refusal(
+            "ACCOUNT_MISMATCH",
+            `${input.target.package} account ${input.account} reported a conflicting or invalid owner identity`,
+            "Re-read the source afresh for the current signed-in owner."
+          )
+        );
+      }
+      if (effectiveOwners === void 0) {
+        effectiveOwners = /* @__PURE__ */ new Map([[input.account, { ownerId: directOwnerId }]]);
+      } else if (!hasMapOwnerValue) {
+        const mergedOwners = new Map(effectiveOwners);
+        mergedOwners.set(input.account, { ownerId: directOwnerId });
+        effectiveOwners = mergedOwners;
+      }
+    }
+    const liveOwnerId = hasDirectOwner ? directOwnerId : mapOwnerId;
+    if (hasOwnerInfo && input.readyAccounts.has(input.account)) {
+      let pinnedMismatch = false;
+      for (const entry2 of entries.values()) {
+        if (entry2.package === input.target.package && entry2.account === input.account && entry2.ownerId !== void 0 && entry2.ownerId !== liveOwnerId) {
+          pinnedMismatch = true;
+          break;
+        }
+      }
+      if (pinnedMismatch) {
+        await revokeAccountLocked(input.target.package, input.account);
+        throw new RegisterError(
+          refusal(
+            "ACCOUNT_MISMATCH",
+            `${input.target.package} account ${input.account} is now signed in as a different owner`,
+            "Re-read the source afresh for the current signed-in owner."
+          )
+        );
+      }
+    }
+    await reconcileTargetLocked(input.target, input.readyAccounts, effectiveOwners);
     if (!input.readyAccounts.has(input.account)) {
       throw new RegisterError(
         refusal(
@@ -32440,6 +32596,7 @@ function createAutoGrantLedger(options) {
         account: input.account,
         manifestHash: input.target.hash
       },
+      ...entry.ownerId !== void 0 ? { ownerId: entry.ownerId } : {},
       signal,
       release() {
         const current = activeReads.get(aKey);
@@ -32456,6 +32613,7 @@ function createAutoGrantLedger(options) {
     reconcileAll,
     checkout,
     list: () => [...entries.values()],
+    revokeAccount,
     abortAccount,
     abortPackage,
     abortAll
@@ -32958,6 +33116,7 @@ function invocationFrom(call, route, check2) {
     ...route.source === void 0 ? {} : { source: route.source },
     ...route.action === void 0 ? {} : { action: route.action },
     ...route.account === void 0 ? {} : { account: route.account },
+    ...route.ownerId === void 0 ? {} : { ownerId: route.ownerId },
     ...route.phase === void 0 ? {} : { phase: route.phase },
     ...route.planId === void 0 ? {} : { planId: route.planId }
   };
@@ -34284,19 +34443,41 @@ function withoutMeParams(source2, names) {
   };
 }
 async function verifiedOwner(host2, target, account) {
+  const targetAlias = account.trim();
+  if (targetAlias === "" || FORBIDDEN_KEYS.has(targetAlias)) return void 0;
   const answer = await host2.status({ package: target.package });
   if (!plain19(answer) || !Array.isArray(answer.accounts)) return void 0;
+  let matched;
+  let seen = 0;
   for (const entry of answer.accounts) {
-    if (!plain19(entry) || entry.alias !== account) continue;
+    if (!plain19(entry) || typeof entry.alias !== "string") continue;
+    if (entry.alias.trim() !== targetAlias) continue;
+    seen += 1;
+    if (seen > 1) return void 0;
     const owner = entry.owner;
     if (!plain19(owner) || owner.verified !== true) return void 0;
-    const id = typeof owner.id === "string" ? owner.id.trim() : "";
-    return id === "" ? void 0 : id;
+    if (typeof owner.id !== "string") return void 0;
+    const id = owner.id.trim();
+    if (id === "" || FORBIDDEN_KEYS.has(id)) return void 0;
+    matched = id;
   }
-  return void 0;
+  return matched;
 }
 function refused2(code, what, next) {
   return { offered: true, ok: false, ...errorAnswer(new RegisterError(refusal(code, what, next))) };
+}
+function returnedOwnerId(value) {
+  if (!plain19(value) || !Object.hasOwn(value, "owner") || value.owner === void 0) {
+    return { state: "absent" };
+  }
+  const owner = value.owner;
+  if (!plain19(owner)) return { state: "invalid" };
+  if (!Object.hasOwn(owner, "id") || owner.id === void 0) return { state: "invalid" };
+  const raw = owner.id;
+  if (typeof raw !== "string") return { state: "invalid" };
+  const trimmed = raw.trim();
+  if (trimmed.length === 0 || FORBIDDEN_KEYS.has(trimmed)) return { state: "invalid" };
+  return { state: "valid", id: trimmed };
 }
 function cursorKey(caller, request, cursor) {
   return {
@@ -34307,6 +34488,7 @@ function cursorKey(caller, request, cursor) {
     package: request.package,
     source: request.source,
     account: request.account,
+    ...request.ownerId === void 0 ? {} : { ownerId: request.ownerId },
     grantId: request.grantId
   };
 }
@@ -34354,13 +34536,15 @@ async function readWithOptionGrants(runtime, request, call) {
     );
     account = await accountFor(host2, target, request.account);
     const liveStatus = await host2.status({ package: target.package });
-    const readyAccounts = readyAccountsFromStatus(liveStatus);
+    const readyAccountOwners = readyAccountStatesFromStatus(liveStatus);
+    const readyAccounts = new Set(readyAccountOwners.keys());
     autoCheckout = await runtime.autoGrants.checkout({
       consumer: request.consumer,
       target,
       source: request.source,
       account,
       readyAccounts,
+      readyAccountOwners,
       callSignal: call.signal
     });
     grant = autoCheckout.grant;
@@ -34408,20 +34592,20 @@ async function readWithOptionGrants(runtime, request, call) {
       ...effectiveScope === void 0 ? {} : { scope: structuredClone(effectiveScope) }
     };
     if (source2.kind === "events") {
-      for (const [key, value] of [
+      for (const [key, value2] of [
         ["since", resolvedSince],
         ["cursor", request.cursor],
         ["limit", request.limit],
         ["thumbnails", request.thumbnails]
       ]) {
-        if (value === void 0) continue;
+        if (value2 === void 0) continue;
         if (reserved.has(key)) return refused2("SCHEMA_VIOLATION", `${key} collides with the source's fixed input`, "Remove the conflicting field from the request.");
-        methodInput[key] = value;
+        methodInput[key] = value2;
       }
     } else {
-      for (const [key, value] of Object.entries(resolvedParams)) {
+      for (const [key, value2] of Object.entries(resolvedParams)) {
         if (reserved.has(key)) return refused2("SCHEMA_VIOLATION", `params.${key} collides with the source's fixed input`, "Rename the parameter in the source declaration.");
-        methodInput[key] = value;
+        methodInput[key] = value2;
       }
     }
     const aliases = await statusAliases(host2, target);
@@ -34444,13 +34628,41 @@ async function readWithOptionGrants(runtime, request, call) {
     } finally {
       await session.close().catch(() => void 0);
     }
+    if (autoCheckout?.signal.aborted === true) {
+      const reasonText = autoCheckout.signal.reason instanceof Error ? autoCheckout.signal.reason.message : typeof autoCheckout.signal.reason === "string" ? autoCheckout.signal.reason : "";
+      const code = reasonText === "account status unavailable" ? "PERMISSION_DENIED" : "ACCOUNT_MISMATCH";
+      return refused2(
+        code,
+        `${target.package} account ${account} changed while reading`,
+        "Re-read the source afresh for the current signed-in owner."
+      );
+    }
+    if (autoCheckout?.ownerId !== void 0 && runtime.autoGrants !== void 0) {
+      const rawOwner = returnedOwnerId(raw);
+      if (rawOwner.state === "invalid" || rawOwner.state === "valid" && rawOwner.id !== autoCheckout.ownerId) {
+        await runtime.autoGrants.revokeAccount(target.package, account);
+        return refused2(
+          "ACCOUNT_MISMATCH",
+          rawOwner.state === "invalid" ? `${target.package} account ${account} answered with an invalid owner` : `${target.package} account ${account} answered for a different owner`,
+          "Re-read the source afresh for the current signed-in owner."
+        );
+      }
+    }
     const accepted = acceptAnswer(source2, account, raw, {
       ...request.limit === void 0 ? {} : { limit: request.limit },
       ...request.pick === void 0 ? {} : { pick: request.pick },
       ...request.thumbnails === void 0 ? {} : { thumbnails: request.thumbnails }
     });
     if (!accepted.ok) return { offered: true, ok: false, ...failureAnswer(accepted.failure) };
-    return { offered: true, ok: true, value: accepted.kind === "events" ? accepted.page : accepted.snapshot };
+    if (autoCheckout?.ownerId === void 0 && returnedOwnerId(raw).state === "invalid") {
+      return refused2(
+        "SCHEMA_VIOLATION",
+        `${source2.id}'s answer carries an invalid owner`,
+        "Report it to the plugin's maintainers."
+      );
+    }
+    const value = accepted.kind === "events" ? accepted.page : accepted.snapshot;
+    return { offered: true, ok: true, value };
   } finally {
     autoCheckout?.release();
   }
@@ -34551,6 +34763,7 @@ function brokerReadHandler(runtime) {
         });
         let begun;
         let me = caller.me;
+        let pinnedOwnerId;
         const meInfo = topLevelMeParams(request.params);
         const meNames = meInfo.ok ? meInfo.names : [];
         const validMeRequest = meInfo.ok && meNames.length > 0 && meNames.every((name) => compiled.value.params !== void 0 && compiled.value.params[name]?.me === true);
@@ -34575,10 +34788,12 @@ function brokerReadHandler(runtime) {
             );
           }
           me = owner;
+          pinnedOwnerId = owner;
           begun = await preflight(owner);
         }
         if (!begun.ok) return { offered: true, ok: false, ...failureAnswer(begun.failure) };
         const plan = begun.value;
+        const cursorScope = pinnedOwnerId === void 0 ? request : { ...request, ownerId: pinnedOwnerId };
         if (request.cacheKey !== plan.cacheKey) {
           return refused2("PERMISSION_DENIED", "the supplied cache key belongs to another binding, request or viewer", "Read again within the current binding and request.");
         }
@@ -34588,7 +34803,7 @@ function brokerReadHandler(runtime) {
           if (store === void 0) {
             return refused2("UNAVAILABLE", "the trusted host cursor store is unavailable for this cursor", "Restart the source from the beginning; install a durable host cursor store.");
           }
-          const key = cursorKey(caller, request, request.cursor);
+          const key = cursorKey(caller, cursorScope, request.cursor);
           let stored;
           try {
             stored = await store.get(key);
@@ -34637,11 +34852,18 @@ function brokerReadHandler(runtime) {
           ...priorRecord === void 0 ? {} : { cursor: priorRecord }
         };
         await accountFor(host2, target, request.account);
+        let rawAnswer;
+        let hasRawAnswer = false;
         const readHost = {
           policy: hostPolicy,
           openSession: host2.openSession,
           status: host2.status,
-          call: host2.call
+          async call(callRequest) {
+            const answer = await host2.call(callRequest);
+            rawAnswer = answer;
+            hasRawAnswer = true;
+            return answer;
+          }
         };
         const context = {
           now: contextNow,
@@ -34671,6 +34893,22 @@ function brokerReadHandler(runtime) {
         };
         const outcome = await read(readHost, readRequest);
         if (!outcome.ok) return { offered: true, ok: false, ...failureAnswer(outcome.failure) };
+        const rawOwner = returnedOwnerId(hasRawAnswer ? rawAnswer : void 0);
+        if (pinnedOwnerId !== void 0) {
+          if (rawOwner.state === "invalid" || rawOwner.state === "valid" && rawOwner.id !== pinnedOwnerId) {
+            return refused2(
+              "ACCOUNT_MISMATCH",
+              rawOwner.state === "invalid" ? `${target.package} account ${request.account} answered with an invalid owner` : `${target.package} account ${request.account} answered for a different owner`,
+              "Re-read the source afresh for the current signed-in owner."
+            );
+          }
+        } else if (rawOwner.state === "invalid") {
+          return refused2(
+            "SCHEMA_VIOLATION",
+            `${source2.id}'s answer carries an invalid owner`,
+            "Report it to the plugin's maintainers."
+          );
+        }
         if (outcome.kind === "events") {
           const nextCursor = outcome.page.cursor;
           if (typeof nextCursor === "string" && nextCursor.length > 0) {
@@ -34689,7 +34927,7 @@ function brokerReadHandler(runtime) {
               return refused2("UNAVAILABLE", "the trusted host cursor store is unavailable for the next cursor", "Restart the source from the beginning; install a durable host cursor store.");
             }
             try {
-              await store.set(cursorKey(caller, request, nextCursor), committed.value);
+              await store.set(cursorKey(caller, cursorScope, nextCursor), committed.value);
             } catch {
               return refused2("UNAVAILABLE", "the trusted host cursor store could not save the next cursor", "Try again later, or restart the source from the beginning.");
             }

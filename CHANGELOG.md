@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.0.0-beta.3 (2026-12-27)
+
+- **Owner-keyed auto-grants:** stores each account's lasting `owner.id` beside its alias in the durable auto-grant ledger while staying backwards-compatible with existing v2 entries lacking `ownerId`. Adds `readyAccountStatesFromStatus` (keeping `readyAccountsFromStatus` derived from it) and fails closed on conflicting duplicate states, conflicting duplicate `owner.id` values, malformed values, or forbidden prototype keys.
+- **Owner-swap revocation:** when live status reports a different or vanished `owner.id` for an alias, `reconcileTarget` deletes the old entry, aborts in-flight reads, and issues a fresh entry while keeping plugin `consentState` intact. `checkout` and `broker_read` return `ACCOUNT_MISMATCH`, abort in-flight reads, and revoke stale entries (via `revokeAccount`) without returning the wrong owner's data.
+- **Authority and cursor hooks:** adds optional `ownerId` to `HostInvocation` and `HostCursorKey` (threaded through `cursorKey` when known) and checks returned `owner.id` against a pinned `$me` verified owner in `broker_read`.
+- **Ledger hardening:** guards `persist()` itself when the ledger is marked corrupt, calls `abortAll()` inside `runExclusive` when clearing entries after a listing failure, and preserves earlier `reconsentConsentHash` values across three or more duplicate `consentState` records.
+
 ## 0.0.0-beta.2 (2026-12-27)
 
 - **Automatic read grants:** adds `options.autoGrants` (default `{ "enabled": true, "consumers": ["memory", "decisions", "artifacts"] }`) backed by a durable `context.storage` ledger for declared read-only `events` and `snapshot` sources (never actions). No plugin is named or exempted.
