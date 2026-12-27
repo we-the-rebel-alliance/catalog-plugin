@@ -17,7 +17,7 @@ When `autoGrants` is omitted, it defaults to `{ "enabled": true, "consumers": ["
 
 Explicit `options.grants` entries always take precedence over automatic grants (including `disabled: true`). When a plugin upgrades with an unchanged `consentHash` (display-only changes), access continues without asking; when `consentHash` changes, every source of that plugin (including newly added sources) pauses as `needs_reconsent`, and disconnecting or reconnecting does not clear that pause.
 
-On OpenCode 2.6.x, `ctx.rpc` does not carry cryptographic caller plugin identity, so session rules and role metadata act as defense-in-depth; hosts that need cryptographic caller attestation should install a trusted host authority.
+On OpenCode 2.6.x, `ctx.rpc` does not carry cryptographic caller plugin identity, so session rules and role metadata act as defence-in-depth; hosts that need cryptographic caller attestation should install a trusted host authority.
 
 Set them under the plugin's entry in `opencode.json`.
 
