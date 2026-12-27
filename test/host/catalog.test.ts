@@ -320,6 +320,32 @@ test("broker.act previews, then commits with a valid grant, and refuses without 
   assert.ok(!wrongPlan.ok)
   assert.equal(wrongPlan.code, "GRANT_INVALID", wrongPlan.message)
   assert.match(wrongPlan.message, /plan|digest|grant/i)
+
+  // Both broker_act and broker_act_commit refuse a request naming another version than the installed plugin.
+  const wrongPreviewVersion = await harness.call("broker_act", {
+    request: { ...base, version: "9.9.9", input: { text: "example-wrong-version" } },
+  })
+  assert.equal(wrongPreviewVersion.ok, false)
+  assert.ok(!wrongPreviewVersion.ok)
+  assert.equal(wrongPreviewVersion.code, "PERMISSION_DENIED", wrongPreviewVersion.message)
+  assert.match(wrongPreviewVersion.message, /is installed at .*, not 9\.9\.9/)
+
+  const wrongCommitVersion = await harness.call(
+    "broker_act_commit",
+    {
+      request: {
+        ...base,
+        version: "9.9.9",
+        planId: sixth.planId,
+        grant: grantFor({ planId: sixth.planId, manifest: brass.hash }),
+      },
+    },
+    { answerAsk: true },
+  )
+  assert.equal(wrongCommitVersion.ok, false)
+  assert.ok(!wrongCommitVersion.ok)
+  assert.equal(wrongCommitVersion.code, "PERMISSION_DENIED", wrongCommitVersion.message)
+  assert.match(wrongCommitVersion.message, /is installed at .*, not 9\.9\.9/)
 })
 
 test("broker.act gates a target action with effects spend on a structured bound and measured usage", async () => {

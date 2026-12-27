@@ -212,7 +212,7 @@ function runtimeFor(
     })
   return {
     manifest,
-    version: "0.0.0-beta",
+    version: "0.0.0-beta.1",
     hostVersion: "2.6.7",
     clock: options.clock ?? (() => NOW),
     timeZone: "UTC",
@@ -1056,6 +1056,26 @@ test("action preview and commit refusals leave zero target effects; a valid comm
   assert.ok(staleAnswer instanceof Error)
   assert.match(staleAnswer.message, /^PERMISSION_DENIED:/)
   assert.deepEqual(stale.counts, { status: 0, sessions: 0, calls: [], closed: 0 })
+
+  const wrongPreviewVersion = fakeHost(brass)
+  const wrongPreviewHandlers = handlersFor(runtimeFor(wrongPreviewVersion.host, [grantSpec]))
+  const wrongPreviewAnswer = await wrongPreviewHandlers.broker_act
+    ?.run({ request: { ...actionBase, version: "9.9.9", input: { text: "example-wrong-version" } } }, makeCall())
+    .catch((error: unknown) => error)
+  assert.ok(wrongPreviewAnswer instanceof Error)
+  assert.match(wrongPreviewAnswer.message, /^PERMISSION_DENIED:/)
+  assert.match(wrongPreviewAnswer.message, /is installed at .*, not 9\.9\.9/)
+  assert.deepEqual(wrongPreviewVersion.counts, { status: 0, sessions: 0, calls: [], closed: 0 })
+
+  const wrongCommitVersion = fakeHost(brass)
+  const wrongCommitHandlers = handlersFor(runtimeFor(wrongCommitVersion.host, [grantSpec]))
+  const wrongCommitAnswer = await wrongCommitHandlers.broker_act_commit
+    ?.run({ request: { ...actionBase, version: "9.9.9", planId: "plan-1", grant: "example-grant" } }, makeCall())
+    .catch((error: unknown) => error)
+  assert.ok(wrongCommitAnswer instanceof Error)
+  assert.match(wrongCommitAnswer.message, /^PERMISSION_DENIED:/)
+  assert.match(wrongCommitAnswer.message, /is installed at .*, not 9\.9\.9/)
+  assert.deepEqual(wrongCommitVersion.counts, { status: 0, sessions: 0, calls: [], closed: 0 })
 
   const allowed = fakeHost(brass)
   const allowedHandlers = handlersFor(runtimeFor(allowed.host, [grantSpec]))

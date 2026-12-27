@@ -239,7 +239,7 @@ test("a tag creates the Release through the reusable workflow", () => {
   assert.ok(release, "the release workflow calls the reusable plugin release")
   assert.equal(
     release.uses,
-    "we-the-rebel-alliance/.github/.github/workflows/reusable-plugin-release.yml@df619fa03ec7fcd69cf0c415170edc204c6418b9",
+    "we-the-rebel-alliance/.github/.github/workflows/reusable-plugin-release.yml@676c58ee37ae4d3661ffca68150f37bfe84adabc",
     "the call is pinned to the reviewed commit",
   )
   assert.deepEqual(release.with, { runner: "boxd-public" })

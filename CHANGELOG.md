@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.0.0-beta.1 (2026-12-27)
+
+- **Contract:** moves to `plugin-contract` v0.0.0-beta.3, commit `adf52f959f68bab604d8a28c457f7d60a1517986`.
+- **Release workflow:** pins `reusable-plugin-release.yml` to commit `676c58ee37ae4d3661ffca68150f37bfe84adabc` so every packed file in the release tarball is readable.
+- **Tests:** verifies that `broker_act` and `broker_act_commit` refuse requests naming a different plugin version than the installed version with `PERMISSION_DENIED` and zero target calls.
+
 ## 0.0.0-beta (2026-12-27)
 
 - **Contract:** moves to `plugin-contract` v0.0.0-beta.1, commit `db6f0b6c3d407022e0ec8527df9063589a33fc10`.
