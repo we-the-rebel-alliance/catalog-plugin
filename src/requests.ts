@@ -11,6 +11,7 @@
  * never the catalog's.
  */
 import { isBrokerRequest } from "@we-the-rebel-alliance/plugin-contract/catalog"
+import { TESTED_OPENCODE } from "@we-the-rebel-alliance/plugin-contract/manifest"
 
 /** A value checked, or every problem with it. */
 type Parsed<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly problems: readonly string[] }
@@ -46,7 +47,7 @@ const COMMIT_KEYS = new Set(["package", "version", "manifestHash", "consumer", "
 
 const plain = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value)
 
-function text(value: unknown, key: string, problems: string[]): string | undefined {
+function fieldText(value: unknown, key: string, problems: string[]): string | undefined {
   if (typeof value !== "string" || value.length === 0) {
     problems.push(`${key} must be a non-empty string`)
     return undefined
@@ -56,13 +57,13 @@ function text(value: unknown, key: string, problems: string[]): string | undefin
 
 /** The fields every act request shares; undefined while a problem already names them. */
 function actBase(value: Record<string, unknown>, problems: string[]): Partial<ActBase> {
-  const packageName = text(value.package, "package", problems)
-  const version = text(value.version, "version", problems)
-  const manifestHash = text(value.manifestHash, "manifestHash", problems)
+  const packageName = fieldText(value.package, "package", problems)
+  const version = fieldText(value.version, "version", problems)
+  const manifestHash = fieldText(value.manifestHash, "manifestHash", problems)
   if (manifestHash !== undefined && !HASH.test(manifestHash)) problems.push("manifestHash must be sha256: followed by 64 lowercase hex characters")
-  const consumer = text(value.consumer, "consumer", problems)
-  const action = text(value.action, "action", problems)
-  const account = value.account === undefined ? undefined : text(value.account, "account", problems)
+  const consumer = fieldText(value.consumer, "consumer", problems)
+  const action = fieldText(value.action, "action", problems)
+  const account = value.account === undefined ? undefined : fieldText(value.account, "account", problems)
   return {
     ...(packageName === undefined ? {} : { package: packageName }),
     ...(version === undefined ? {} : { version }),
@@ -97,44 +98,174 @@ export function parseActCommit(value: unknown): Parsed<ActCommitRequest> {
     else if (!COMMIT_KEYS.has(key)) problems.push(`${key} is not a key a commit request carries`)
   }
   const base = actBase(value, problems)
-  const planId = text(value.planId, "planId", problems)
-  const grant = value.grant === undefined ? undefined : text(value.grant, "grant", problems)
+  const planId = fieldText(value.planId, "planId", problems)
+  const grant = value.grant === undefined ? undefined : fieldText(value.grant, "grant", problems)
   if (problems.length > 0) return { ok: false, problems }
-  if (planId === undefined) return { ok: false, problems: ["planId must be a non-empty string"] }
-  return { ok: true, value: { ...(base as ActBase), planId, ...(grant === undefined ? {} : { grant }) } }
+  return { ok: true, value: { ...(base as ActBase), planId: planId as string, ...(grant === undefined ? {} : { grant }) } }
 }
 
 /** Re-exported so one module names the read request's checker. */
 export { isBrokerRequest }
 
+/** One read request using the `options.grants` shape (without host-authority `grantId`, `selection`, `cacheKey`). */
+export interface LegacyBrokerRequest {
+  readonly package: string
+  readonly version: string
+  readonly manifestHash: string
+  readonly consumer: string
+  readonly source: string
+  readonly account?: string
+  readonly cursor?: string
+  readonly since?: string
+  readonly limit?: number
+  readonly thumbnails?: true
+  readonly scope?: Readonly<Record<string, readonly string[]>>
+  readonly params?: Readonly<Record<string, unknown>>
+  readonly pick?: readonly string[]
+}
+
+const LEGACY_REQUEST_KEYS = new Set([
+  "package",
+  "version",
+  "manifestHash",
+  "consumer",
+  "source",
+  "account",
+  "cursor",
+  "since",
+  "limit",
+  "thumbnails",
+  "scope",
+  "params",
+  "pick",
+])
+
+/** True when `request` has the `options.grants` broker read request shape and no unknown keys. */
+export function isLegacyBrokerRequest(request: unknown): request is LegacyBrokerRequest {
+  if (!plain(request)) return false
+  for (const key of Object.keys(request)) if (!LEGACY_REQUEST_KEYS.has(key)) return false
+  for (const key of ["package", "version", "consumer", "source"] as const) {
+    const value = request[key]
+    if (typeof value !== "string" || value.length === 0) return false
+  }
+  if (typeof request.manifestHash !== "string" || !HASH.test(request.manifestHash)) return false
+  if (request.account !== undefined && (typeof request.account !== "string" || request.account.length === 0)) return false
+  if (request.cursor !== undefined && (typeof request.cursor !== "string" || request.cursor.length === 0)) return false
+  if (request.since !== undefined && (typeof request.since !== "string" || request.since.length === 0)) return false
+  if (request.limit !== undefined && !(typeof request.limit === "number" && Number.isInteger(request.limit) && request.limit > 0)) return false
+  if (request.thumbnails !== undefined && request.thumbnails !== true) return false
+  if (request.scope !== undefined) {
+    if (!plain(request.scope)) return false
+    for (const values of Object.values(request.scope)) {
+      if (!Array.isArray(values) || values.length === 0 || values.some((entry) => typeof entry !== "string" || entry.trim() === "")) return false
+    }
+  }
+  if (request.params !== undefined && !plain(request.params)) return false
+  if (request.pick !== undefined && !(Array.isArray(request.pick) && request.pick.every((value) => typeof value === "string"))) return false
+  return true
+}
+
 /** The account states a status answer reports (contract §5). */
 const STATES = new Set(["ready", "needs_sign_in", "error"])
+const FIXES = new Set(["sign_in", "settings", "provider_admin", "none"])
+const STATUS_IDENTITY_MAX = 320
+const STATUS_REASON_MAX = 160
+const STATUS_KEYS = new Set(["name", "version", "host", "state", "accounts", "unguardedAgents", "nextStep"])
+const HOST_KEYS = new Set(["version", "range", "tested", "note"])
+const ACCOUNT_KEYS = new Set(["alias", "state", "integrationID", "server", "credentials", "owner", "reason", "shortfalls"])
+const CREDENTIAL_KEYS = new Set(["credentialID", "active", "email", "workspace", "user"])
+const SHORTFALL_KEYS = new Set(["what", "fix", "signIn"])
+const statusText = (value: unknown, max = STATUS_IDENTITY_MAX): value is string => typeof value === "string" && value.length > 0 && value.length <= max
+
+/** Only the keys a status object defines; an unknown key would relay untrusted content the contract does not name. */
+function unknownKeys(value: Record<string, unknown>, allowed: ReadonlySet<string>, where: string, problems: string[]): void {
+  for (const key of Object.keys(value)) if (!allowed.has(key)) problems.push(`${where} carries the unknown key ${key}`)
+}
 
 /**
- * A target plugin's `status` answer, checked against the keys contract §11 defines. The catalog relays it; it does not
- * invent one, and a status it cannot read is reported as refused rather than guessed.
+ * A target plugin's `status` answer, checked strictly against the shape contract §11 defines. The catalog relays it;
+ * it does not invent one, and a status it cannot read is reported as refused rather than guessed.
  */
 export function checkStatus(value: unknown): { readonly ok: true; readonly status: unknown } | { readonly ok: false; readonly code: "SCHEMA_VIOLATION"; readonly message: string } {
   const problems: string[] = []
   if (!plain(value)) problems.push("status is not an object")
   else {
-    if (typeof value.name !== "string" || value.name.length === 0) problems.push("status.name must be a non-empty string")
-    if (typeof value.version !== "string" || value.version.length === 0) problems.push("status.version must be a non-empty string")
+    unknownKeys(value, STATUS_KEYS, "status", problems)
+    if (!statusText(value.name, 320)) problems.push("status.name must be a non-empty string")
+    if (!statusText(value.version, 320)) problems.push("status.version must be a non-empty string")
     if (!STATES.has(String(value.state))) problems.push("status.state must be ready, needs_sign_in or error")
     const host = value.host
-    if (!plain(host) || typeof host.version !== "string" || typeof host.range !== "string" || !Array.isArray(host.tested)) problems.push("status.host must be { version, range, tested }")
+    if (!plain(host)) problems.push("status.host must be { version, range, tested }")
+    else {
+      unknownKeys(host, HOST_KEYS, "status.host", problems)
+      if (!statusText(host.version, 320)) problems.push("status.host.version must be a non-empty string")
+      if (!statusText(host.range, 320)) problems.push("status.host.range must be a non-empty string")
+      if (!Array.isArray(host.tested) || host.tested.length > 1 || host.tested.some((entry) => entry !== TESTED_OPENCODE)) {
+        problems.push(`status.host.tested must be [] or ["${TESTED_OPENCODE}"]`)
+      }
+      if (host.note !== undefined && (typeof host.note !== "string" || host.note.length === 0 || host.note.length > 300)) {
+        problems.push("status.host.note must be a string of 1 to 300 characters")
+      }
+    }
     const accounts = value.accounts
     if (!Array.isArray(accounts)) problems.push("status.accounts must be a list")
     else {
       for (const [index, entry] of accounts.entries()) {
-        if (!plain(entry) || typeof entry.alias !== "string" || !STATES.has(String(entry.state))) {
-          problems.push(`status.accounts[${index}] must be { alias, state }`)
+        const where = `status.accounts[${index}]`
+        if (!plain(entry)) {
+          problems.push(`${where} must be an object`)
           break
+        }
+        unknownKeys(entry, ACCOUNT_KEYS, where, problems)
+        if (!statusText(entry.alias, 64)) problems.push(`${where}.alias must be a non-empty string`)
+        if (!STATES.has(String(entry.state))) problems.push(`${where}.state must be ready, needs_sign_in or error`)
+        if (entry.integrationID !== undefined && !statusText(entry.integrationID)) problems.push(`${where}.integrationID must be a non-empty string of at most ${STATUS_IDENTITY_MAX}`)
+        if (entry.server !== undefined && !statusText(entry.server)) problems.push(`${where}.server must be a non-empty string of at most ${STATUS_IDENTITY_MAX}`)
+        if (entry.owner !== undefined && !plain(entry.owner)) problems.push(`${where}.owner must be an object`)
+        if (entry.reason !== undefined && (typeof entry.reason !== "string" || entry.reason.length === 0 || entry.reason.length > STATUS_REASON_MAX)) {
+          problems.push(`${where}.reason must be a string of at most ${STATUS_REASON_MAX} characters`)
+        }
+        if (entry.credentials !== undefined) {
+          if (!Array.isArray(entry.credentials) || entry.credentials.length === 0) problems.push(`${where}.credentials must be a non-empty list`)
+          else {
+            let active = 0
+            for (const [credentialIndex, credential] of entry.credentials.entries()) {
+              const at = `${where}.credentials[${credentialIndex}]`
+              if (!plain(credential)) {
+                problems.push(`${at} must be an object`)
+                break
+              }
+              unknownKeys(credential, CREDENTIAL_KEYS, at, problems)
+              if (!statusText(credential.credentialID)) problems.push(`${at}.credentialID must be a non-empty string of at most ${STATUS_IDENTITY_MAX}`)
+              if (typeof credential.active !== "boolean") problems.push(`${at}.active must be a boolean`)
+              else if (credential.active) active++
+              for (const key of ["email", "workspace", "user"] as const) {
+                if (credential[key] !== undefined && !statusText(credential[key])) problems.push(`${at}.${key} must be a non-empty string of at most ${STATUS_IDENTITY_MAX}`)
+              }
+            }
+            if (active > 1) problems.push(`${where}.credentials has more than one active credential`)
+          }
+        }
+        if (entry.shortfalls !== undefined) {
+          if (!Array.isArray(entry.shortfalls) || entry.shortfalls.length === 0) problems.push(`${where}.shortfalls must be a non-empty list`)
+          else {
+            for (const [shortfallIndex, shortfall] of entry.shortfalls.entries()) {
+              const at = `${where}.shortfalls[${shortfallIndex}]`
+              if (!plain(shortfall)) {
+                problems.push(`${at} must be an object`)
+                break
+              }
+              unknownKeys(shortfall, SHORTFALL_KEYS, at, problems)
+              if (!statusText(shortfall.what, STATUS_REASON_MAX)) problems.push(`${at}.what must be a string of 1 to ${STATUS_REASON_MAX} characters`)
+              if (!FIXES.has(String(shortfall.fix))) problems.push(`${at}.fix must be sign_in, settings, provider_admin or none`)
+              if (shortfall.signIn !== undefined && !plain(shortfall.signIn)) problems.push(`${at}.signIn must be an object`)
+            }
+          }
         }
       }
     }
-    if (!Array.isArray(value.unguardedAgents)) problems.push("status.unguardedAgents must be a list")
-    if (value.nextStep !== null && value.nextStep !== undefined && typeof value.nextStep !== "string") problems.push("status.nextStep must be a string or null")
+    if (!Array.isArray(value.unguardedAgents) || value.unguardedAgents.some((entry) => typeof entry !== "string")) problems.push("status.unguardedAgents must be a list of strings")
+    if (!Object.hasOwn(value, "nextStep") || (value.nextStep !== null && typeof value.nextStep !== "string")) problems.push("status.nextStep must be a string or null")
   }
   if (problems.length > 0) return { ok: false, code: "SCHEMA_VIOLATION", message: `SCHEMA_VIOLATION: the status answer breaks contract §11: ${problems[0]}. Next step: report it to the plugin's maintainers.` }
   return { ok: true, status: value }

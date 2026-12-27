@@ -1,7 +1,7 @@
 # Capabilities
 
 The catalogue declares five methods, no source and no action. The action an app offers to a person is the target
-plugin's own `actions` entry, read from the manifest `catalog.list` returns; the catalogue's `broker_act` and
+plugin's own `actions` entry, read from the manifest `tools.catalog.list` returns; the catalogue's `broker_act` and
 `broker_act_commit` are the transport pair that runs that action through the contract's `act` module. The catalogue
 declares no action of its own: the broker carries the target's plan id and grant inside the request, so it cannot also
 be a contract action without replacing that protocol.
@@ -24,8 +24,8 @@ plugin-contract's docs name the broker calls `broker.read` and `broker.act`. A m
 
 ### Sources
 
-| Source | Kind | Reads or output | Method | Cost |
-|---|---|---|---|---|
+| Source | Kind | Reads or output | Method | Category | Private | Operations | Cost |
+|---|---|---|---|---|---|---|---|
 
 ### Actions
 
@@ -45,8 +45,9 @@ generated access rules, and a next step. It reads no installed plugin and no con
 
 The contract's `CatalogListing`, from `listInstalledPlugins` (contract §14): every package the host reports, its
 manifest read from the package on disk, validated and hashed, and each plugin's own `status` answer. A package that
-cannot be read is reported in `problems` beside the ones that were; a plugin whose status cannot be read carries
-`status.ok: false` rather than failing the list.
+cannot be read is reported in redacted `problems` beside the ones that were; a plugin whose status cannot be read
+carries `status.ok: false` rather than failing the list. Relayed status answers keep the exact contract shape with no
+unknown keys, and the listing exposes no local package directory.
 
 The hash is the same `sha256:…` value a grant stores. A changed manifest changes the hash, so an app asks the person
 again before it reads or acts under the new one.
@@ -61,45 +62,90 @@ contract's own resolution if it needs one.
 
 ## `broker_read`
 
-One read of a named plugin's source for a consumer, through the contract's `read` module. The request is the contract's
-`BrokerRequest` (contract §14): `consumer` is the grant key, and `package`, `version` and `manifestHash` describe the
-source's installed manifest. The catalogue compares them with the installed copy and refuses another declaration with
+One read of a named plugin's source for a consumer, through the contract's `read` module and frozen v2 read policy. The
+request is the contract's v2 `BrokerRequest` (contract §14): `consumer` is the grant key, `package`, `version` and
+`manifestHash` describe the installed manifest, and `grantId`, the canonical `selection`, `cacheKey` and any resolved
+`params`, `pick`, `since`, `limit`, `thumbnails` or `cursor` describe the read. The catalogue compares the manifest with
+the installed copy, refuses a foreign source identity before any grant lookup, and refuses another declaration with
 `PERMISSION_DENIED`.
 
-Before the target is called, the catalogue reads the target's `status` for its account aliases and resolves `account`:
-one account may be omitted, several make it required (`ACCOUNT_REQUIRED`), and an alias the target does not have is
-`ACCOUNT_UNKNOWN`. It then looks the **person's grant** up from `options.grants` by `consumer`: the grant must name the
-source, the resolved account and the installed manifest hash, and its scope must cover the request. An ungranted
-consumer, another consumer's grant, another account, another manifest or a scope outside the grant is `PERMISSION_DENIED`;
-a disabled grant is `SOURCE_DISABLED`. The request can never supply or widen a grant. The read then runs in a session
-whose rules are exactly the grant's: deny everything, allow the source's method and its declared operations for the
-granted account. The catalogue never adds an operation and never substitutes an account.
+On stock OpenCode the grants are the person's `options.grants`. With a host authority, the catalogue supplies the trusted server-side read policy through its private host authority provider, installed on the
+plugin context before setup and consulted afresh for each actual invocation and authority checkpoint. It supplies the
+verified host principal, current grants, authenticated destination, feed parameters, optional host capabilities and
+durable cursor store. No authority comes from plugin options, permission rules, manifest metadata or caller JSON; a
+missing, malformed or unavailable provider refuses closed with `PERMISSION_DENIED`. When it is installed, `options.grants` is not used.
 
-The answer is the contract's `BrokerAnswer`. A refused read keeps its contract code in `ok: false`, so a consumer's
-`sourceReader` transport passes it through without reading a second shape.
+Its authority resolver binds the grant to the verified host principal and tenant, the requested consumer, source,
+account, manifest hash and `grantId`, with its revision, enabled state and exact canonical UTC ISO expiry. Feed
+parameters are included consistently in authority evidence, the binding id and cursor/cache hashes. A missing, stale,
+expired or dropped selection is `PERMISSION_DENIED`; a disabled grant is `SOURCE_DISABLED`; malformed, empty or partial
+selections and missing required snapshot params are `SCHEMA_VIOLATION`; invalid shapes are `INPUT_INVALID`. All of these
+are refused before any target `status` or session is opened. Empty `{}`, empty lists, unknown keys, dropped restrictions
+and wider values never widen or inherit a grant.
+
+Declared snapshot parameters are preserved, including relative windows and typed `$me` conditions: non-`$me` params are
+validated before any status lookup, and `$me` resolves only against the verified caller, or an affirmative
+`verified: true` target account owner when the verified caller has no person id. The request can never supply a
+principal, tenant, grant or context. The supplied `cacheKey` must equal the plan's partition key. Events cursors use the
+contract's stored cursor record and `verifyCursorCommit`, carry expiry bound to the grant, persist only in the trusted
+host cursor store, and refuse missing or changed state with an explicit restart; a caller's cursor is never restamped.
+After preflight, the catalogue reads the target's `status` for its account aliases (one granted alias is named by the
+plan; an unknown alias is `ACCOUNT_UNKNOWN`) and runs the target in a session whose rules are exactly the grant's. The
+catalogue never adds an operation and never substitutes an account.
+
+The answer is the contract's `BrokerAnswer`. Every refusal, including a malformed request, unknown package, stale
+version, hash or grant, foreign source, bad selection or params, and an account refusal, keeps its contract code in
+`ok: false` with `offered: true`; the method never throws a transport error for a denial. A consumer's `sourceReader`
+therefore passes the refusal through without falling back to a more permissive embedded read. The refusal's `message`
+and `next` are redacted. The catalogue keeps no result cache; a cached broker answer must echo the matching `cacheKey`
+and pass fresh authority checks.
 
 ## `broker_act`
 
 The preview of a named plugin's action for a consumer, through the contract's `act` module. The request names the
-target action and carries the caller's input, which the target's preview method checks. The answer is the target's
-preview: `output`, the optional confirm fields, and the `planId` and `method` the commit will use. A preview writes
-nothing.
+target action and carries the caller's input, which the target's preview method checks. On stock OpenCode the grant comes
+from `options.grants`. With a host authority, the call needs a verified host principal and tenant bound to the action
+grant; an unverifiable caller is refused before any target status or session. A foreign action identity, a stale manifest and
+a missing, expired, disabled or foreign-caller grant are refused before the target's status or a session. The answer is
+the target's preview: `output`, the optional confirm fields, and the `planId` and `method` the commit will use. A
+preview writes nothing.
+
+The catalogue checks the target action's combined `effects` from the installed, validated manifest before any target
+status, session or plan. With a host authority, an action whose effects include `spend` is brokered only when the
+provider supplies a finite current spending ceiling and the target's preview answers a positive structured USD cost
+bound, either `{ "usd_micros": n }` or `{ "usd": n }` convertible exactly to whole micros, no greater than that ceiling.
+A missing, prose, zero, malformed or over-ceiling bound refuses as `BUDGET_EXCEEDED`; the catalogue never invents a
+bound, ceiling or price. Actions without `spend` keep their ordinary path and need no spending authority. The target
+plugin and executing host own the later plan, confirmation, provider call and measured usage; the catalogue only requires
+and checks the evidence.
 
 The plan id is the target plugin's: its own `register` minted it and holds the plan. The catalogue keeps no plan of its
 own, so a preview and its commit may be separated by a reload of the catalogue without losing the target's plan.
 
 ## `broker_act_commit`
 
-The commit of the previewed action, through the contract's `act` module. It takes the target's `planId` and the
-host-signed grant for exactly `{ planId }`, and passes them to the target's commit method in the target's RPC envelope
+The commit of the previewed action, through the contract's `act` module. It takes the target's `planId` and, from a host
+with its own authority, the signed grant for exactly `{ planId }`, and passes them to the target's commit method in the target's RPC envelope
 (`{ sessionID, input: { planId }, grant, consumer }`).
 
 The catalogue does not verify the grant, does not read its claims and keeps no copy. The target plugin's `register`
-verifies the audience, consumer, capability, action, account, manifest hash, input digest, lifetime, confirmation and
-single use, and spends the plan. A commit without a grant is refused before any target call; a replayed grant and a
-grant signed for another plan are `GRANT_INVALID` from the target. A plan that already committed answers its first
+verifies the audience, consumer, capability, action, account, manifest hash, input digest, lifetime, confirmation, key
+revocation state and single use, and spends the plan. On stock OpenCode there is no signed grant: the catalogue asks
+the person, and then the target plugin asks too. With a host authority, a commit without a verified caller or a signed
+grant is refused. A stale manifest, a foreign action or a missing, expired or disabled grant is always refused before any
+target method call. A forged, revoked, replayed or
+wrong-plan grant is `GRANT_INVALID` from the target and writes nothing. A plan that already committed answers its first
 result without re-executing, so a repeated commit is replay-safe; `PLAN_USED` covers only a commit in flight or one that
 failed after starting.
+
+With a host authority, the commit of an action whose effects include `spend` is dispatched only after the provider
+supplies the current ceiling and the host-approved bound for that plan, with the bound positive and no greater than the
+ceiling. The target's commit answer must carry structured measured USD usage in `result.cost`, as `{ "usd_micros": n }`
+or `{ "usd": n }` convertible exactly to whole micros, no greater than the approved bound and current ceiling. Missing or
+unconvertible usage refuses as `SCHEMA_VIOLATION`; usage over the bound or ceiling refuses as `BUDGET_EXCEEDED`. Those
+post-dispatch refusals say not to retry automatically and to reconcile with the provider, because the outcome may be
+uncertain. The target plugin and executing host own the plan, confirmation, provider call, replay protection and
+authoritative measurement; the catalogue keeps no plan, approves no bound of its own and never invents usage.
 
 The method is class `write` with `effect: ask`: it changes the target, and it always asks the person before forwarding.
 Under `access: read-only` it is off even with a valid grant. The call needs a session whose agent exists: the

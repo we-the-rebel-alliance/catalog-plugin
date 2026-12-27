@@ -1,70 +1,493 @@
 /**
  * `broker_read`: one read of a named plugin's source, for a consumer.
  *
- * The request is the contract's one `BrokerRequest` (contract §14): `consumer` is the grant key, and
- * `package`, `version` and `manifestHash` describe the source's installed manifest. The read runs through the
- * contract's `read` module: the source is declared, the person's grant (looked up by consumer in `options.grants`)
- * covers the source, account and scope, and the call runs in a session fenced by exactly that grant's rules. The
- * request can narrow the grant but never supply or widen it, and the target's own `access` setting stays final.
+ * The request is the contract's v2 `BrokerRequest` (contract §14). The catalogue first asks the private trusted host
+ * authority resolver for this actual invocation; without it, or when it is malformed or refuses, the read fails
+ * closed. The provider supplies the verified principal, current grants, authenticated destination and durable cursor
+ * store. No authority is taken from plugin options, permission rules, manifest metadata, request JSON or call.principal.
  *
- * A refused read is the contract's `BrokerAnswer` with `ok: false`, so a consumer's broker transport can pass it
- * through without reading a second shape. A malformed request, or one for a plugin or manifest that is not installed,
- * is a refusal from this method itself.
+ * Every authority, selection and snapshot-parameter check runs before any target status or session. Declared `$me`
+ * conditions are resolved through typed source declarations: non-`$me` params are validated before any status lookup,
+ * and a target status owner is used only when it affirmatively reports `verified: true`.
+ *
+ * The supplied cache partition key must equal the plan's key. Events cursors use the contract's stored cursor record
+ * and `verifyCursorCommit`, bind their expiry to the grant authority, and persist only in the trusted host cursor
+ * store; missing or unbound state refuses with an explicit restart. A caller's cursor is never restamped.
+ *
+ * Every refusal is a contract `BrokerAnswer` with `offered: true, ok: false`, including target and account refusals.
  */
-import { read } from "@we-the-rebel-alliance/plugin-contract/read"
-import type { MethodHandler } from "@we-the-rebel-alliance/plugin-contract/register"
-import { isBrokerRequest } from "../requests.ts"
-import { readGrant } from "../grants.ts"
-import { accountFor, resolveTarget } from "../host/target.ts"
-import { OBJECT, REQUEST, refuseInput } from "./shared.ts"
+import { sessionRules } from "@we-the-rebel-alliance/plugin-contract/access"
+import { canonicalJson, consentHash } from "@we-the-rebel-alliance/plugin-contract/manifest"
+import { isOutputName } from "@we-the-rebel-alliance/plugin-contract/outputs"
+import { resolveParams, resolveSince } from "@we-the-rebel-alliance/plugin-contract/params"
+import { pickProblemsForOutput } from "@we-the-rebel-alliance/plugin-contract/pick"
+import { acceptAnswer, read, statusAliases, type ReadHost, type ReadRequest } from "@we-the-rebel-alliance/plugin-contract/read"
+import {
+  beginReadPolicy,
+  checkCursorRecord,
+  compileReadPolicySource,
+  createCursorRecord,
+  resolveReadPolicyParams,
+  resolveSelection,
+  verifyCursorCommit,
+  type ReadCursorRecord,
+  type ReadPolicyAttachment,
+  type ReadPolicyPlan,
+  type ReadPolicySource,
+} from "@we-the-rebel-alliance/plugin-contract/read-policy"
+import { refusal, RegisterError, type MethodCall, type MethodHandler } from "@we-the-rebel-alliance/plugin-contract/register"
+import { failureAnswer, errorAnswer } from "../failure.ts"
+import {
+  checkReadGrant,
+  grantIdFor,
+  optionReadGrant,
+  precheckOptionReadGrant,
+  revisionFor,
+  selectionFor,
+  type GrantSpec,
+} from "../grants.ts"
+import { invocationFrom, type HostCursorKey } from "../host/authority.ts"
+import { accountFor, declaredSource, resolveTarget } from "../host/target.ts"
+import { catalogReadPolicy, resolveAuthority, type CallerIdentity } from "../host/policy.ts"
+import { isBrokerRequest, isLegacyBrokerRequest, type LegacyBrokerRequest } from "../requests.ts"
+import { OBJECT, REQUEST } from "./shared.ts"
 import type { HandlerRuntime } from "./index.ts"
 
-/** `broker_read`: the target's page or snapshot, under the request's grant. */
+const plain = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value)
+
+/** Top-level `$me` values and the param object, using the contract's whole-value marker condition. */
+function topLevelMeParams(params: unknown): { readonly ok: true; readonly names: readonly string[]; readonly values: Record<string, unknown> } | { readonly ok: false } {
+  if (params === undefined) return { ok: true, names: [], values: {} }
+  if (!plain(params)) return { ok: false }
+  return { ok: true, names: Object.keys(params).filter((name) => params[name] === "$me"), values: params }
+}
+
+/** A typed source copy without the `$me` params already checked by their declarations, for pre-status validation. */
+function withoutMeParams(source: ReadPolicySource, names: readonly string[]): ReadPolicySource {
+  if (names.length === 0 || source.params === undefined) return source
+  return {
+    ...source,
+    params: Object.fromEntries(Object.entries(source.params).filter(([name]) => !names.includes(name))),
+  }
+}
+
+/** An affirmative provider-verified owner id for the account from the target's status, when one exists. */
+async function verifiedOwner(
+  host: { status(request: { readonly package: string }): Promise<unknown> },
+  target: { readonly package: string },
+  account: string,
+): Promise<string | undefined> {
+  const answer = await host.status({ package: target.package })
+  if (!plain(answer) || !Array.isArray(answer.accounts)) return undefined
+  for (const entry of answer.accounts) {
+    if (!plain(entry) || entry.alias !== account) continue
+    const owner = entry.owner
+    if (!plain(owner) || owner.verified !== true) return undefined
+    const id = typeof owner.id === "string" ? owner.id.trim() : ""
+    return id === "" ? undefined : id
+  }
+  return undefined
+}
+
+function refused(code: Parameters<typeof refusal>[0], what: string, next: string) {
+  return { offered: true as const, ok: false as const, ...errorAnswer(new RegisterError(refusal(code, what, next))) }
+}
+
+function cursorKey(caller: CallerIdentity, request: { readonly consumer: string; readonly package: string; readonly source: string; readonly account: string; readonly grantId: string }, cursor: string): HostCursorKey {
+  return {
+    cursor,
+    principal: caller.principal,
+    tenant: caller.tenant,
+    consumer: request.consumer,
+    package: request.package,
+    source: request.source,
+    account: request.account,
+    grantId: request.grantId,
+  }
+}
+
+/** Execute a read configured through `options.grants` on plain OpenCode. */
+async function readWithOptionGrants(runtime: HandlerRuntime, request: LegacyBrokerRequest, call: MethodCall) {
+  const host = runtime.host(call)
+  const target = await resolveTarget(host, request)
+  const source = declaredSource(target, request.source)
+  const grants = runtime.grants ?? []
+  // Refuse a missing, wrong-manifest, disabled or expired grant before touching status or a session.
+  precheckOptionReadGrant(grants, { consumer: request.consumer, source: request.source, manifestHash: target.hash }, runtime.clock())
+  const account = await accountFor(host, target, request.account)
+  const { grant, effectiveScope } = optionReadGrant(
+    grants,
+    {
+      consumer: request.consumer,
+      source: request.source,
+      account,
+      manifestHash: target.hash,
+      ...(request.scope === undefined ? {} : { scope: request.scope }),
+    },
+    runtime.clock(),
+  )
+  const context = { now: runtime.clock(), timeZone: runtime.timeZone }
+  let resolvedSince: string | undefined
+  let resolvedParams: Record<string, unknown> = {}
+  if (source.kind === "events") {
+    if (request.params !== undefined || request.pick !== undefined) {
+      return refused("SCHEMA_VIOLATION", "params and pick are for a snapshot source", "Pass cursor, since, limit and thumbnails to an events source.")
+    }
+    if (request.thumbnails === true && source.thumbnails !== true) {
+      return refused("SCHEMA_VIOLATION", `${source.id} does not declare thumbnails`, "Ask for thumbnails only from a source that declares them.")
+    }
+    if (request.since !== undefined) {
+      const since = resolveSince(request.since, context)
+      if (!since.ok) return refused("SCHEMA_VIOLATION", since.problems.join("; "), "Pass since as a relative time such as -7d, or an ISO date-time.")
+      resolvedSince = since.value
+    }
+  } else {
+    if (request.cursor !== undefined || request.since !== undefined || request.limit !== undefined || request.thumbnails !== undefined) {
+      return refused("SCHEMA_VIOLATION", "cursor, since, limit and thumbnails are for an events source", "Pass params and pick to a snapshot source.")
+    }
+    if (request.pick !== undefined && (isOutputName(source.output) || source.outputSchema !== undefined)) {
+      const problems = pickProblemsForOutput(source.output, request.pick, source.outputSchema)
+      if (problems.length > 0) return refused("SCHEMA_VIOLATION", problems.join("; "), "Pick only paths of the source's output schema.")
+    }
+    if (source.params !== undefined || request.params !== undefined) {
+      const params = resolveParams(source.params, request.params, context)
+      if (!params.ok) return refused("SCHEMA_VIOLATION", params.problems.join("; "), "Pass only the params the source declares.")
+      resolvedParams = params.value
+    }
+  }
+  const fixed = structuredClone((source.input ?? {}) as Record<string, unknown>)
+  const reserved = new Set([
+    ...Object.keys(fixed),
+    ...(target.manifest.accounts === undefined ? [] : ["account"]),
+    ...(effectiveScope === undefined ? [] : ["scope"]),
+  ])
+  const methodInput: Record<string, unknown> = {
+    ...fixed,
+    ...(target.manifest.accounts === undefined ? {} : { account }),
+    ...(effectiveScope === undefined ? {} : { scope: structuredClone(effectiveScope) }),
+  }
+  if (source.kind === "events") {
+    for (const [key, value] of [
+      ["since", resolvedSince],
+      ["cursor", request.cursor],
+      ["limit", request.limit],
+      ["thumbnails", request.thumbnails],
+    ] as const) {
+      if (value === undefined) continue
+      if (reserved.has(key)) return refused("SCHEMA_VIOLATION", `${key} collides with the source's fixed input`, "Remove the conflicting field from the request.")
+      methodInput[key] = value
+    }
+  } else {
+    for (const [key, value] of Object.entries(resolvedParams)) {
+      if (reserved.has(key)) return refused("SCHEMA_VIOLATION", `params.${key} collides with the source's fixed input`, "Rename the parameter in the source declaration.")
+      methodInput[key] = value
+    }
+  }
+  const aliases = await statusAliases(host, target)
+  if (!aliases.ok) return { offered: true as const, ok: false as const, ...failureAnswer(aliases.failure) }
+  const rules = sessionRules(source, grant, aliases.value)
+  if (!rules.ok) return refused("PERMISSION_DENIED", rules.problems.join("; "), "Fix the source's declaration or the grant.")
+  const session = await host.openSession({ rules: rules.value, title: `${request.consumer} reads ${source.id}` })
+  let raw: unknown
+  try {
+    raw = await host.call({
+      package: target.package,
+      method: source.method,
+      sessionID: session.sessionID,
+      input: methodInput,
+      traceparent: call.traceparent,
+      ...(call.tracestate === undefined ? {} : { tracestate: call.tracestate }),
+      ...(call.signal === undefined ? {} : { signal: call.signal }),
+    })
+  } finally {
+    await session.close().catch(() => undefined)
+  }
+  const accepted = acceptAnswer(source, account, raw, {
+    ...(request.limit === undefined ? {} : { limit: request.limit }),
+    ...(request.pick === undefined ? {} : { pick: request.pick }),
+    ...(request.thumbnails === undefined ? {} : { thumbnails: request.thumbnails }),
+  })
+  if (!accepted.ok) return { offered: true as const, ok: false as const, ...failureAnswer(accepted.failure) }
+  return { offered: true as const, ok: true as const, value: accepted.kind === "events" ? accepted.page : accepted.snapshot }
+}
+
+/** `broker_read`: the target's page or snapshot, under the trusted host authority or `options.grants`. */
 export function brokerReadHandler(runtime: HandlerRuntime): MethodHandler {
   return {
-    description: "Read one source of an installed plugin for a consumer, under that consumer's grant: events with a cursor, or a snapshot.",
+    description: "Read one plugin's source for a consumer under its grant. Input: { request } with consumer, package, version, manifestHash, source and optional account, scope, params, pick, since, cursor, limit, thumbnails; v2 adds grantId, selection, cacheKey. Returns offered BrokerAnswer.",
     input: REQUEST,
     output: OBJECT,
     async run(input, call) {
-      const request = input.request
-      if (!isBrokerRequest(request)) {
-        refuseInput(["request is not the broker request shape: consumer, package, version, manifestHash and source are required, and no key outside the request is allowed"])
-      }
-      const host = runtime.host(call)
-      const target = await resolveTarget(host, request)
-      const account = await accountFor(host, target, request.account)
-      // The person's grant is looked up by consumer; the request can never supply one.
-      const grant = readGrant(runtime.grants, {
-        consumer: request.consumer,
-        source: request.source,
-        account,
-        manifestHash: target.hash,
-        ...(request.scope === undefined ? {} : { scope: request.scope }),
-      })
-      const outcome = await read(host, {
-        installed: target,
-        source: request.source,
-        grant,
-        consumer: request.consumer,
-        ...(request.scope === undefined ? {} : { scope: request.scope }),
-        ...(request.cursor === undefined ? {} : { cursor: request.cursor }),
-        ...(request.since === undefined ? {} : { since: request.since }),
-        ...(request.limit === undefined ? {} : { limit: request.limit }),
-        ...(request.pick === undefined ? {} : { pick: request.pick }),
-        context: { now: runtime.clock(), timeZone: runtime.timeZone },
-        signal: call.signal,
-      })
-      if (!outcome.ok) {
-        return {
-          offered: true,
-          ok: false,
-          code: outcome.failure.code,
-          message: outcome.failure.message,
-          next: outcome.failure.next,
-          ...(outcome.failure.retryAfterSec === undefined ? {} : { retryAfterSec: outcome.failure.retryAfterSec }),
+      try {
+        const request = input.request
+        const useAuthority = runtime.hasAuthority === undefined ? true : runtime.hasAuthority()
+        if (!useAuthority && !isBrokerRequest(request)) {
+          if (!isLegacyBrokerRequest(request)) {
+            throw new RegisterError(
+              refusal(
+                "INPUT_INVALID",
+                "request is not the broker request shape: consumer, package, version, manifestHash and source are required, and no key outside the request is allowed",
+                "Pass only the request the method's schema describes.",
+              ),
+            )
+          }
+          return await readWithOptionGrants(runtime, request, call)
         }
+        if (!isBrokerRequest(request)) {
+          const problems = ["request is not the v2 broker request shape: consumer, package, version, manifestHash, source, account, grantId, selection and cacheKey are required, and no key outside the request is allowed"]
+          throw new RegisterError(refusal("INPUT_INVALID", problems.join("; "), "Pass only the request the method's schema describes."))
+        }
+        const invocation = invocationFrom(call, {
+          consumer: request.consumer,
+          package: request.package,
+          source: request.source,
+          account: request.account,
+        })
+        const initial = await resolveAuthority(runtime.authority, invocation)
+        if (!initial.ok) return refused(initial.code as Parameters<typeof refusal>[0], initial.what, initial.next)
+        const authority = initial.value
+        const caller = authority.caller
+        const host = runtime.host(call)
+        const target = await resolveTarget(host, request)
+        const source = declaredSource(target, request.source)
+        const hostPolicy = catalogReadPolicy({ target, authority: runtime.authority, invocation, clock: runtime.clock })
+        const compiled = compileReadPolicySource(source)
+        if (!compiled.ok) return { offered: true, ok: false, ...failureAnswer(compiled.failure) }
+
+        // Refuse a stale/disabled/expired grant or foreign caller binding before any status or session.
+        let grant: GrantSpec
+        try {
+          grant = checkReadGrant(
+            authority.grants,
+            {
+              consumer: request.consumer,
+              principal: caller.principal,
+              tenant: caller.tenant,
+              source: request.source,
+              account: request.account,
+              manifestHash: target.hash,
+              grantId: request.grantId,
+            },
+            runtime.clock(),
+          )
+        } catch (error) {
+          return { offered: true, ok: false, ...errorAnswer(error, "Ask the person to grant the installed manifest for this consumer.") }
+        }
+        const resolvedSelection = resolveSelection(compiled.value.scope, selectionFor(grant), request.selection)
+        if (!resolvedSelection.ok) return { offered: true, ok: false, ...failureAnswer(resolvedSelection.failure) }
+
+        const eventsSource = compiled.value.kind === "events"
+        const cursorStore = authority.cursors
+        if (eventsSource && cursorStore === undefined) {
+          return refused(
+            "UNAVAILABLE",
+            "the trusted host cursor store is unavailable for this events read",
+            "Install a durable host cursor store in the trusted host authority provider; restart from the beginning.",
+          )
+        }
+
+        const contextNow = runtime.clock()
+        const feed: Record<string, unknown> = {
+          ...(request.since === undefined ? {} : { since: request.since }),
+          ...(request.limit === undefined ? {} : { limit: request.limit }),
+          ...(request.thumbnails === undefined ? {} : { thumbnails: request.thumbnails }),
+          ...(request.cursor === undefined ? {} : { cursor: request.cursor }),
+          ...(request.pick === undefined ? {} : { pick: [...request.pick] }),
+        }
+        const preflight = (me: string | undefined) =>
+          beginReadPolicy({
+            source: compiled.value,
+            authority: hostPolicy.authority,
+            plugin: target.manifest.plugin.name,
+            package: target.package,
+            version: target.version,
+            manifestHash: target.hash,
+            consentHash: consentHash(target.manifest),
+            consumer: request.consumer,
+            account: request.account,
+            grantId: request.grantId,
+            selection: resolvedSelection.value,
+            ...(request.params === undefined ? {} : { params: request.params }),
+            context: { now: contextNow, timeZone: runtime.timeZone, ...(me === undefined ? {} : { me }) },
+            feed,
+          })
+
+        let begun: Awaited<ReturnType<typeof beginReadPolicy>>
+        let me = caller.me
+        const meInfo = topLevelMeParams(request.params)
+        const meNames = meInfo.ok ? meInfo.names : []
+        const validMeRequest =
+          meInfo.ok &&
+          meNames.length > 0 &&
+          meNames.every((name) => compiled.value.params !== undefined && compiled.value.params[name]?.me === true)
+        if (me !== undefined || !validMeRequest) {
+          begun = await preflight(me)
+        } else {
+          // Typed `$me` condition: validate every non-`$me` param against the declared source before any status lookup.
+          const filteredValues = Object.fromEntries(Object.entries(meInfo.values).filter(([name]) => !meNames.includes(name)))
+          const nonMe = resolveReadPolicyParams(
+            withoutMeParams(compiled.value, meNames),
+            resolvedSelection.value,
+            filteredValues,
+            { now: contextNow, timeZone: runtime.timeZone },
+            authority.authorities,
+          )
+          if (!nonMe.ok) return { offered: true, ok: false, ...failureAnswer(nonMe.failure) }
+          const owner = await verifiedOwner(host, target, request.account)
+          if (owner === undefined) {
+            return refused(
+              "SCHEMA_VIOLATION",
+              `${meNames.map((name) => `params.${name}`).join(", ")} ${meNames.length === 1 ? "is" : "are"} $me, and no affirmatively verified owner is available`,
+              "Sign the target plugin in so status reports a verified owner, or pass a concrete value instead of $me.",
+            )
+          }
+          me = owner
+          begun = await preflight(owner)
+        }
+        if (!begun.ok) return { offered: true, ok: false, ...failureAnswer(begun.failure) }
+        const plan: ReadPolicyPlan = begun.value
+
+        // The caller's supplied cache partition key must be the plan's key, never another binding or request.
+        if (request.cacheKey !== plan.cacheKey) {
+          return refused("PERMISSION_DENIED", "the supplied cache key belongs to another binding, request or viewer", "Read again within the current binding and request.")
+        }
+
+        // A cursor uses the trusted host's stored record; missing state refuses with an explicit restart.
+        let priorRecord: ReadCursorRecord | undefined
+        if (request.cursor !== undefined) {
+          const store = cursorStore
+          if (store === undefined) {
+            return refused("UNAVAILABLE", "the trusted host cursor store is unavailable for this cursor", "Restart the source from the beginning; install a durable host cursor store.")
+          }
+          const key = cursorKey(caller, request, request.cursor)
+          let stored: ReadCursorRecord | undefined
+          try {
+            stored = await store.get(key)
+          } catch {
+            return refused("UNAVAILABLE", "the trusted host cursor store could not be read", "Try again later, or restart the source from the beginning.")
+          }
+          if (stored === undefined) {
+            return refused("CURSOR_INVALID", "the cursor has no stored binding state on this trusted host", "Restart the source from the beginning; never reuse an unbound or missing cursor.")
+          }
+          if (stored.cursor !== request.cursor) {
+            return refused("CURSOR_INVALID", "the stored cursor record does not match the supplied cursor", "Restart the source from the beginning; reload the stored cursor record.")
+          }
+          const checked = checkCursorRecord(plan.cursorBinding, stored, runtime.clock())
+          if (!checked.ok) return { offered: true, ok: false, ...failureAnswer(checked.failure) }
+          priorRecord = checked.value
+        }
+
+        // Re-resolve current trusted authority before any status or session; a changed caller fails closed.
+        const current = await resolveAuthority(runtime.authority, invocation)
+        if (!current.ok) return refused(current.code as Parameters<typeof refusal>[0], current.what, current.next)
+        if (
+          current.value.caller.principal !== caller.principal ||
+          current.value.caller.tenant !== caller.tenant ||
+          current.value.caller.me !== caller.me
+        ) {
+          return refused("PERMISSION_DENIED", "the verified caller changed during the read", "Re-read under the current verified caller identity.")
+        }
+        let currentGrant: GrantSpec
+        try {
+          currentGrant = checkReadGrant(
+            current.value.grants,
+            {
+              consumer: request.consumer,
+              principal: caller.principal,
+              tenant: caller.tenant,
+              source: request.source,
+              account: request.account,
+              manifestHash: target.hash,
+              grantId: request.grantId,
+            },
+            runtime.clock(),
+          )
+        } catch (error) {
+          return { offered: true, ok: false, ...errorAnswer(error, "Read the current grant again; do not reuse a revoked or stale grant.") }
+        }
+        if (
+          grantIdFor(currentGrant) !== grantIdFor(grant) ||
+          revisionFor(currentGrant) !== revisionFor(grant) ||
+          canonicalJson(selectionFor(currentGrant)) !== canonicalJson(selectionFor(grant)) ||
+          (currentGrant.expiresAt ?? "") !== (grant.expiresAt ?? "")
+        ) {
+          return refused("PERMISSION_DENIED", "the active grant authority changed during the read", "Re-read under the current grant; a changed revision, selection or expiry requires fresh authority.")
+        }
+
+        const readPolicy: ReadPolicyAttachment = {
+          grantId: grantIdFor(currentGrant),
+          selection: plan.selection,
+          ...(priorRecord === undefined ? {} : { cursor: priorRecord }),
+        }
+
+        // Validate the target account alias after the policy preflight; the target status is cached for the read.
+        await accountFor(host, target, request.account)
+        const readHost: ReadHost = {
+          policy: hostPolicy,
+          openSession: host.openSession,
+          status: host.status,
+          call: host.call,
+        }
+        const context: { readonly now: number; readonly timeZone: string; readonly me?: string } = {
+          now: contextNow,
+          timeZone: runtime.timeZone,
+          ...(me === undefined ? {} : { me }),
+        }
+        const readRequest: ReadRequest = {
+          installed: target,
+          source: request.source,
+          grant: {
+            consumer: currentGrant.consumer,
+            source: request.source,
+            account: currentGrant.account,
+            manifestHash: target.hash,
+            ...(currentGrant.disabled === true ? { disabled: true as const } : {}),
+          },
+          consumer: request.consumer,
+          policy: readPolicy,
+          ...(request.params === undefined ? {} : { params: request.params }),
+          ...(request.pick === undefined ? {} : { pick: request.pick }),
+          ...(request.since === undefined ? {} : { since: request.since }),
+          ...(request.cursor === undefined ? {} : { cursor: request.cursor }),
+          ...(request.limit === undefined ? {} : { limit: request.limit }),
+          ...(request.thumbnails === undefined ? {} : { thumbnails: request.thumbnails }),
+          context,
+          signal: call.signal,
+        }
+        const outcome = await read(readHost, readRequest)
+        if (!outcome.ok) return { offered: true, ok: false, ...failureAnswer(outcome.failure) }
+        if (outcome.kind === "events") {
+          const nextCursor = outcome.page.cursor
+          if (typeof nextCursor === "string" && nextCursor.length > 0) {
+            const next =
+              plan.expiresAt === undefined
+                ? createCursorRecord(plan, nextCursor)
+                : createCursorRecord(plan, nextCursor, plan.expiresAt)
+            if (!next.ok) return { offered: true, ok: false, ...failureAnswer(next.failure) }
+            const committed = await verifyCursorCommit({
+              authority: hostPolicy.authority,
+              plan,
+              prior: priorRecord ?? null,
+              expectedPriorCursor: request.cursor ?? null,
+              next: next.value,
+            })
+            if (!committed.ok) return { offered: true, ok: false, ...failureAnswer(committed.failure) }
+            const store = cursorStore
+            if (store === undefined) {
+              return refused("UNAVAILABLE", "the trusted host cursor store is unavailable for the next cursor", "Restart the source from the beginning; install a durable host cursor store.")
+            }
+            try {
+              await store.set(cursorKey(caller, request, nextCursor), committed.value)
+            } catch {
+              return refused("UNAVAILABLE", "the trusted host cursor store could not save the next cursor", "Try again later, or restart the source from the beginning.")
+            }
+          }
+          return { offered: true, ok: true, value: outcome.page }
+        }
+        return { offered: true, ok: true, value: outcome.snapshot }
+      } catch (error) {
+        return { offered: true, ok: false, ...errorAnswer(error, "Try again later; if it keeps failing, check the plugin's status.") }
       }
-      return { offered: true, ok: true, value: outcome.kind === "events" ? outcome.page : outcome.snapshot }
     },
   }
 }

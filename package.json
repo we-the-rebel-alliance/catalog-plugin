@@ -1,6 +1,6 @@
 {
   "name": "@we-the-rebel-alliance/catalog-plugin",
-  "version": "0.0.8",
+  "version": "0.0.0-beta",
   "private": true,
   "description": "One trusted door for apps to the installed OpenCode plugins: their status, a fenced read and a previewed action",
   "license": "MIT",
@@ -30,11 +30,11 @@
     "NOTICE"
   ],
   "capabilities": {
-    "version": 1,
+    "version": 2,
     "plugin": {
       "name": "catalog",
       "title": "Catalogue",
-      "summary": "One trusted door for apps: list the installed plugins with their status, read a plugin's source for a consumer, and preview then commit a plugin's action under the host-signed grant.",
+      "summary": "Catalogue for installed OpenCode plugins: list validated manifests and status, broker a consumer's source read, preview an action, or commit its plan under a host-signed grant. Use when an app cannot read packages; not for direct plugin calls or Decisions queues.",
       "vendor": {
         "id": "we-the-rebel-alliance",
         "name": "We The Rebel Alliance",
@@ -55,11 +55,8 @@
         }
       ],
       "host": {
-        "opencode": ">=2.5.1 <2.7.0",
-        "tested": [
-          "2.6.4",
-          "2.5.1"
-        ]
+        "opencode": "2.6.7",
+        "tested": []
       }
     },
     "options": {
@@ -78,11 +75,11 @@
         "allowUntestedHost": {
           "type": "boolean",
           "default": false,
-          "description": "Start outside the tested OpenCode range."
+          "description": "No effect in the beta, which supports OpenCode 2.6.7 and starts on other releases as untested."
         },
         "grants": {
           "type": "array",
-          "description": "The consumer grants this person consented to: one consumer, one source or action, one account, one scope and the installed manifest hash.",
+          "description": "The consumer grants this person consented to: one consumer, one source or action, one account, one scope, the installed manifest hash and an optional expiry.",
           "items": {
             "type": "object",
             "properties": {
@@ -115,6 +112,10 @@
                 "type": "string",
                 "minLength": 1
               },
+              "expiresAt": {
+                "type": "string",
+                "minLength": 1
+              },
               "disabled": {
                 "type": "boolean",
                 "default": false
@@ -135,25 +136,82 @@
     "methods": {
       "status": {
         "class": "read",
+        "description": "Use for the Catalogue's own version, OpenCode host, state and next step. Input: {} (no fields). Not for listing installed plugins or Decisions queues; use tools.catalog.list.",
+        "input": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        },
         "accounts": "none"
       },
       "list": {
         "class": "read",
+        "description": "Use to list installed OpenCode plugins with each validated manifest, sha256 hash and own status. Input: {} (no fields). Re-read after rpc.catalog.changed; not for direct plugin calls or Decisions queues.",
+        "input": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        },
         "accounts": "none"
       },
       "broker_read": {
         "class": "read",
+        "description": "Read one plugin's source for a consumer under its grant. Input: { request } with consumer, package, version, manifestHash, source and optional account, scope, params, pick, since, cursor, limit, thumbnails; v2 adds grantId, selection, cacheKey. Returns offered BrokerAnswer.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "request": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "required": [
+            "request"
+          ],
+          "additionalProperties": false
+        },
         "accounts": "none"
       },
       "broker_act": {
         "class": "read",
+        "description": "Use to preview one installed plugin's action for a consumer without writing. Input: { request } with consumer, package, version, manifestHash, action and optional account or input. Returns preview with planId and method; not for commit or Decisions.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "request": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "required": [
+            "request"
+          ],
+          "additionalProperties": false
+        },
         "accounts": "none"
       },
       "broker_act_commit": {
         "class": "write",
         "effect": "ask",
+        "description": "Commit one previewed action of an installed plugin for a consumer. Input: { request } with consumer, package, version, manifestHash, action, planId, and optional account and host-signed grant; never input. Asks first and writes through the target; not for preview or Decisions.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "request": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "required": [
+            "request"
+          ],
+          "additionalProperties": false
+        },
         "accounts": "none"
       }
+    },
+    "toolList": {
+      "stable": true
     },
     "sources": [],
     "actions": [],
@@ -172,10 +230,10 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.9",
-    "@opencode/plugin": "2.6.4",
-    "@opencode/sdk": "2.6.4",
+    "@opencode/plugin": "2.6.7",
+    "@opencode/sdk": "2.6.7",
     "@types/node": "24.19.2",
-    "@we-the-rebel-alliance/plugin-contract": "git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.0.0-beta",
+    "@we-the-rebel-alliance/plugin-contract": "git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.0.0-beta.1",
     "esbuild": "0.28.2",
     "typescript": "5.9.3",
     "yaml": "2.9.1"

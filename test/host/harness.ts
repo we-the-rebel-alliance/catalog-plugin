@@ -1,5 +1,5 @@
 /**
- * The real OpenCode 2.6.4 host for the catalog's host tests.
+ * The real OpenCode 2.6.7 host for the catalog's host tests.
  *
  * The harness lays four real plugins into a temporary OpenCode cache: the contract's Harbour, Glyph and Trellis
  * examples, and the Brass test target. It starts the embedded `@opencode/sdk` host with them in its config and loads the
@@ -16,7 +16,11 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import { inspect } from "node:util"
+import type { HostPrincipal } from "@we-the-rebel-alliance/plugin-contract/credentials"
 import { readInstalledManifest, type InstalledManifest } from "@we-the-rebel-alliance/plugin-contract/manifest"
+import type { HostAuthorityProvider, HostInvocation } from "../../src/host/authority.ts"
+import type { HostSpendAuthority } from "../../src/spend.ts"
+import { memoryCursorStore } from "../support/cursors.ts"
 
 /** The packages the harness installs and configures. */
 export const PACKAGES = {
@@ -26,10 +30,19 @@ export const PACKAGES = {
   trellis: "@we-the-rebel-alliance/trellis-plugin",
 } as const
 
+/** The verified host caller the catalog sees when a host test does not name one. */
+export const HOST_PRINCIPAL_ID = "mailto:catalog-host@example.test"
+export const HOST_TENANT_ID = "acc_catalog_host"
+export const HOST_PRINCIPAL: HostPrincipal = {
+  actor: { kind: "person", id: HOST_PRINCIPAL_ID },
+  owner: { kind: "account", id: HOST_TENANT_ID },
+}
+
 /** The host public key the Brass test target verifies action grants with. */
 interface GrantKey {
   readonly kid: string
   readonly publicKey: string
+  readonly revoked?: readonly string[]
 }
 
 /** One RPC answer, or the contract code the host reported. */
@@ -45,6 +58,8 @@ export interface Harness {
   session(options?: { readonly agent?: string }): Promise<string>
   /** Call one catalog RPC method; `answerAsk` answers the confirmation ask an app would answer. */
   call(method: string, input: unknown, options?: { readonly sessionID?: string; readonly answerAsk?: boolean }): Promise<RpcResult>
+  /** Call one installed target's own RPC method through the host, to inspect its state after a denial. */
+  callPlugin(rpcID: string, method: string, input: unknown): Promise<RpcResult>
   /** Add one SDK plugin to the running host, as an install would change the inventory. */
   addPlugin(): Promise<void>
   /** The host's `/api/event` stream, filtered to the types named. */
@@ -80,7 +95,7 @@ const contractDist = join(here, "node_modules", "@we-the-rebel-alliance", "plugi
 const examples = join(here, "test", "fixtures", "contract-examples")
 
 /**
- * Install one package into the OpenCode 2.6.4 cache, with the contract's dist beside it as the examples expect.
+ * Install one package into the OpenCode 2.6.7 cache, with the contract's dist beside it as the examples expect.
  *
  * The contract's examples import `../../dist/<module>.js`, the layout of the contract's own repository, where an example
  * sits at `<root>/examples/<name>`. A scoped package sits at `<generation>/node_modules/@scope/<name>`, one level deeper,
@@ -129,7 +144,10 @@ function prepareCache(): string {
   return cache
 }
 
-/** A context whose `options` are the catalog options under test, with every other host field passed through. */
+/**
+ * A context whose `options` are the catalog options under test (access only). It never invents a principal or a
+ * grant authority; host authority is installed only through the private registration hook.
+ */
 function withOptions(context: unknown, options: Readonly<Record<string, unknown>>): unknown {
   return new Proxy(context as Record<PropertyKey, unknown>, {
     get(target, property, receiver) {
@@ -149,8 +167,14 @@ export interface InstalledTargets {
 export async function startHost(options: {
   readonly grant: GrantKey
   readonly catalogOptions?: Readonly<Record<string, unknown>>
-  /** The consumer grants to configure, built after install because a grant names the installed manifest hash. */
+  /** The verified principal the trusted host authority provider returns, or null for an unverified refusal. */
+  readonly principal?: HostPrincipal | null
+  /** The current grants the trusted host authority provider returns; never placed in plugin options. */
   readonly grants?: (installed: InstalledTargets) => readonly unknown[]
+  /** The host spending authority for paid actions; defaults to a finite ceiling and a commit bound. */
+  readonly spend?: HostSpendAuthority | ((invocation: HostInvocation) => HostSpendAuthority | undefined)
+  /** Install the private trusted host authority provider before setup; false proves production fail-closed. */
+  readonly installAuthority?: boolean
 }): Promise<Harness> {
   const cache = prepareCache()
   const directory = mkdtempSync(join(tmpdir(), "catalog-project-"))
@@ -161,23 +185,42 @@ export async function startHost(options: {
       if (!parsed.ok) throw new Error(`${name} does not install: ${parsed.problems.join("; ")}`)
       return parsed.value
     }
-    const catalogOptions = {
-      ...(options.catalogOptions ?? {}),
-      ...(options.grants === undefined ? {} : { grants: options.grants({ harbour: installed(PACKAGES.harbour), brass: installed(PACKAGES.brass) }) }),
+    const catalogOptions = { ...(options.catalogOptions ?? {}) }
+    const principal = options.principal === undefined ? HOST_PRINCIPAL : options.principal
+    const grants = options.grants === undefined ? [] : options.grants({ harbour: installed(PACKAGES.harbour), brass: installed(PACKAGES.brass) })
+    const cursors = memoryCursorStore()
+    const authorityProvider: HostAuthorityProvider = {
+      authorize(invocation) {
+        if (principal === null) return undefined
+        const spend =
+          typeof options.spend === "function"
+            ? options.spend(invocation)
+            : (options.spend ?? { ceiling: { usd_micros: 100000 }, ...(invocation.phase === "commit" ? { bound: { usd_micros: 25000 } } : {}) })
+        return {
+          principal,
+          grants,
+          destination: { id: "personal", kind: "personal", authorized: true },
+          cursors,
+          ...(spend === undefined ? {} : { spend }),
+        }
+      },
     }
 
     const config = {
       plugins: [
         { package: PACKAGES.harbour, options: { accounts: { work: { workspace: "research" }, personal: { workspace: "home" } } } },
         { package: PACKAGES.glyph, options: {} },
-        { package: PACKAGES.brass, options: { grant: { kid: options.grant.kid, publicKey: options.grant.publicKey } } },
+        { package: PACKAGES.brass, options: { grant: { kid: options.grant.kid, publicKey: options.grant.publicKey, ...(options.grant.revoked === undefined ? {} : { revoked: options.grant.revoked }) } } },
         { package: PACKAGES.trellis, options: {} },
       ],
     }
 
     // After this point @opencode/util may be imported, so the temporary cache above is the one it reads.
     const sdk = (await import("@opencode/sdk")) as { readonly OpenCode: { create(options: Record<string, unknown>): Promise<SdkHost> } }
-    const catalogModule = (await import(pathToFileURL(join(here, "dist", "index.js")).href)) as { readonly default: Definition }
+    const catalogModule = (await import(pathToFileURL(join(here, "dist", "index.js")).href)) as {
+      readonly default: Definition
+      readonly createHostAuthorityRegistration?: (provider: HostAuthorityProvider) => { install(context: object): void }
+    }
     const definition = catalogModule.default
 
     let active = false
@@ -186,7 +229,14 @@ export async function startHost(options: {
       id: definition.id,
       async setup(context) {
         try {
-          const cleanup = await definition.setup(withOptions(context, catalogOptions))
+          const pluginContext = withOptions(context, catalogOptions)
+          if (options.installAuthority !== false) {
+            if (typeof catalogModule.createHostAuthorityRegistration !== "function") {
+              throw new Error("the built catalog does not export createHostAuthorityRegistration")
+            }
+            catalogModule.createHostAuthorityRegistration(authorityProvider).install(pluginContext as object)
+          }
+          const cleanup = await definition.setup(pluginContext)
           active = true
           return cleanup
         } catch (error) {
@@ -199,7 +249,7 @@ export async function startHost(options: {
     const host = await sdk.OpenCode.create({
       plugins: [wrapper],
       config: { directory, content: JSON.stringify(config) },
-      app: { name: "opencode", version: "2.6.4" },
+      app: { name: "opencode", version: "2.6.7" },
       // Host logs are off unless the test run asks for them, so a failure can be read without changing the harness.
       log: {
         level: process.env.CATALOG_HOST_LOG === "1" ? "debug" : "error",
@@ -250,11 +300,28 @@ export async function startHost(options: {
       return await pending
     }
 
+    const callPlugin = async (rpcID: string, method: string, input: unknown): Promise<RpcResult> => {
+      const sessionID = (await host.sessions.create({
+        location: { directory },
+        agent: "build",
+        permissions: [{ action: `${rpcID}.${method}`, resource: "*", effect: "allow" }],
+      })).id
+      try {
+        const answer = await host.rpc.call({ rpcID, method, input: { sessionID, input }, location: { directory } })
+        return { ok: true, output: answer.output }
+      } catch (error: unknown) {
+        const record = typeof error === "object" && error !== null ? (error as { readonly message?: unknown; readonly data?: { readonly code?: unknown } }) : {}
+        const data = record.data ?? {}
+        return { ok: false, code: typeof data.code === "string" ? data.code : "UNAVAILABLE", message: typeof record.message === "string" ? record.message : String(error) }
+      }
+    }
+
     return {
       directory,
       cache,
       session,
       call,
+      callPlugin,
       async addPlugin() {
         await host.plugin({ id: "added", setup() {} })
       },

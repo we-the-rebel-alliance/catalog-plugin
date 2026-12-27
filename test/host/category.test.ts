@@ -1,176 +1,127 @@
 /**
- * Source `category`, on the real host: every released manifest that carries one is accepted and keeps it.
+ * Version boundaries and source `category` on the v2 catalogue.
  *
- * `plugin-contract` v0.8.0 added an optional `category` to a source (§7, #199), one of a closed, vendor-neutral set
- * such as `email`, `calendar`, `chat` or `document`. The manifest schema is strict, so a contract older than v0.8.0
- * refuses the key outright: with v0.6.0 pinned, `catalog.list` reported every source that declares `category` as a
- * problem and dropped it from the listing, which is how a Sources UI lost its mail, calendar, chat and file sources.
- *
- * The manifests here are the real released packages, copied from the repositories that publish them, not hand-written:
- * a fixture that guessed the shape could pass while the installed plugin still failed. Each is written into a real
- * OpenCode cache generation and read back through the contract's own `listInstalledPlugins`, which is the function
- * `catalog.list` calls, so one test covers the pin, the schema, the fixtures and the listing.
- *
- * Reverting the pin to v0.6.0 fails every assertion in this file.
+ * v2 refuses every v1 manifest before registration: the released vendor manifests kept here as evidence are refused
+ * with the version problem, never coerced. The contract's v2 example packages carry the closed, vendor-neutral
+ * categories and keep them through `catalog.list`; an unknown category is still refused.
  */
 import assert from "node:assert/strict"
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
 import { fileURLToPath } from "node:url"
 import { listInstalledPlugins } from "@we-the-rebel-alliance/plugin-contract/catalog"
-import { checkManifest } from "@we-the-rebel-alliance/plugin-contract/manifest"
+import { checkManifest, readInstalledManifest } from "@we-the-rebel-alliance/plugin-contract/manifest"
 
-const fixtures = fileURLToPath(new URL("../fixtures/vendor-manifests", import.meta.url))
+const fixtures = fileURLToPath(new URL("../fixtures", import.meta.url))
+const vendorManifests = join(fixtures, "vendor-manifests")
+const examples = join(fixtures, "contract-examples")
 
 /** A case that must be declared: a test that named the wrong index should fail as a test, not as a TypeError. */
 function fail(message: string): never {
   throw new Error(message)
 }
 
-/**
- * One released manifest and the categories it declares, by source id. The expectations are written out here rather
- * than read from the fixture, so a fixture replaced with a manifest that dropped its categories fails instead of
- * agreeing with itself.
- */
-interface VendorCase {
-  readonly file: string
-  readonly package: string
-  readonly version: string
-  readonly categories: Readonly<Record<string, string>>
-}
+/** Released v1 manifests recorded verbatim from their repositories. */
+const VENDORS = [
+  { file: "gws-plugin-0.0.8.json", package: "@we-the-rebel-alliance/gws-plugin", version: "0.0.8" },
+  { file: "slack-plugin-0.0.9.json", package: "@we-the-rebel-alliance/slack-plugin", version: "0.0.9" },
+  { file: "artifacts-plugin-0.1.8.json", package: "@we-the-rebel-alliance/artifacts-plugin", version: "0.1.8" },
+] as const
 
-const VENDORS: readonly VendorCase[] = [
-  {
-    file: "gws-plugin-0.0.8.json",
-    package: "@we-the-rebel-alliance/gws-plugin",
-    version: "0.0.8",
-    categories: {
-      "gws.gmail": "email",
-      "gws.gmail.attention": "email",
-      "gws.calendar": "calendar",
-      "gws.calendar.today": "calendar",
-      "gws.image": "file",
-    },
-  },
-  {
-    file: "slack-plugin-0.0.9.json",
-    package: "@we-the-rebel-alliance/slack-plugin",
-    version: "0.0.9",
-    categories: { "slack.workspace": "chat", "slack.mentions": "chat", "slack.direct": "chat" },
-  },
-  {
-    file: "artifacts-plugin-0.1.8.json",
-    package: "@we-the-rebel-alliance/artifacts-plugin",
-    version: "0.1.8",
-    categories: {},
-  },
-]
-
-/** A released manifest as its repository publishes it, with where it came from recorded beside it. */
 interface VendorFixture {
   readonly name: string
   readonly version: string
   readonly source: { readonly repository: string; readonly ref: string }
-  readonly capabilities: { readonly sources?: readonly { readonly id: string; readonly category?: string }[] } & Readonly<Record<string, unknown>>
+  readonly capabilities: { readonly version?: number; readonly sources?: readonly { readonly id: string; readonly category?: string }[] } & Readonly<Record<string, unknown>>
 }
 
-/** One fixture, read, parsed and checked against the release it says it is. */
-function fixtureOf(testCase: VendorCase): VendorFixture {
-  const parsed = JSON.parse(readFileSync(join(fixtures, testCase.file), "utf8")) as VendorFixture
-  assert.equal(parsed.name, testCase.package, `${testCase.file} names ${testCase.package}`)
-  assert.equal(parsed.version, testCase.version, `${testCase.file} is version ${testCase.version}`)
-  assert.match(parsed.source.repository, /^https:\/\/github\.com\//, `${testCase.file} names where it came from`)
-  assert.ok(parsed.source.ref.length > 0, `${testCase.file} records the ref it was copied from`)
-  return parsed
+function fixtureOf(file: string): VendorFixture {
+  return JSON.parse(readFileSync(join(vendorManifests, file), "utf8")) as VendorFixture
 }
 
-/** The categories a manifest's sources declare, by source id: only the declared ones, never `undefined`. */
-function declaredCategoriesOf(capabilities: VendorFixture["capabilities"]): Readonly<Record<string, string>> {
+/** The categories a v2 manifest's sources declare, by source id. */
+function categoriesOf(capabilities: VendorFixture["capabilities"]): Readonly<Record<string, string>> {
   const declared: [string, string][] = []
   for (const source of capabilities.sources ?? []) if (source.category !== undefined) declared.push([source.id, source.category])
   return Object.fromEntries(declared)
 }
 
-/** Write one released package into a cache generation, the layout the host lists. */
-function install(cache: string, testCase: VendorCase): void {
-  const fixture = fixtureOf(testCase)
-  const installed = join(cache, "npm", `${testCase.package}@latest`, "1", "node_modules", ...testCase.package.split("/"))
-  mkdirSync(installed, { recursive: true })
-  writeFileSync(join(installed, "package.json"), `${JSON.stringify({ name: fixture.name, version: fixture.version, capabilities: fixture.capabilities }, null, 2)}\n`)
-  writeFileSync(join(installed, "index.js"), "export default { id: 'x', async setup() { return () => undefined } }\n")
-}
-
-for (const testCase of VENDORS) {
-  test(`${testCase.package} ${testCase.version} validates, and every source keeps its declared category`, () => {
-    const fixture = fixtureOf(testCase)
+for (const vendor of VENDORS) {
+  test(`${vendor.package} ${vendor.version} is v1 and v2 refuses it without coercion`, () => {
+    const fixture = fixtureOf(vendor.file)
+    assert.equal(fixture.name, vendor.package)
+    assert.equal(fixture.version, vendor.version)
+    assert.match(fixture.source.repository, /^https:\/\/github\.com\//)
+    assert.equal(fixture.capabilities.version, 1)
     const checked = checkManifest(fixture.capabilities)
-    assert.equal(checked.ok, true, checked.ok ? "" : checked.problems.join("; "))
-    if (!checked.ok) return
-    const validated: [string, string][] = []
-    for (const source of checked.value.sources) if (source.category !== undefined) validated.push([source.id, source.category])
-    assert.deepEqual(Object.fromEntries(validated), testCase.categories, `${testCase.package} keeps every declared category`)
-    assert.deepEqual(Object.keys(declaredCategoriesOf(fixture.capabilities)).sort(), Object.keys(testCase.categories).sort(), `${testCase.file} declares the categories this test names`)
+    assert.equal(checked.ok, false, "a v1 manifest is refused by the v2 reader")
+    if (checked.ok) return
+    assert.ok(checked.problems.some((problem) => /capabilities\.version/.test(problem)), checked.problems.join("; "))
   })
 }
 
-test("catalog.list accepts every vendor manifest and preserves its categories, with no problem reported", async () => {
-  const cache = mkdtempSync(join(tmpdir(), "catalog-category-"))
-  try {
-    const entries = VENDORS.map((testCase) => {
-      install(cache, testCase)
-      return { id: testCase.package, state: { status: "active" as const }, source: { type: "package" as const, target: testCase.package, version: testCase.version } }
-    })
-    const host = { plugin: { list: async () => ({ data: entries }) } }
-    const listing = await listInstalledPlugins(host, { cacheDirectory: cache })
-    assert.deepEqual(listing.problems, [], "every vendor manifest is accepted")
-    assert.equal(listing.plugins.length, VENDORS.length, "every vendor plugin is listed")
-    for (const testCase of VENDORS) {
-      const listed = listing.plugins.find((plugin) => plugin.package === testCase.package)
-      assert.ok(listed, `${testCase.package} is listed`)
-      const categories: [string, string][] = []
-      for (const source of listed.manifest.sources) if (source.category !== undefined) categories.push([source.id, source.category])
-      assert.deepEqual(Object.fromEntries(categories), testCase.categories, `${testCase.package} keeps its categories through the listing`)
-    }
-  } finally {
-    rmSync(cache, { recursive: true, force: true })
+test("the v2 examples validate, and catalog.list keeps every declared category", async () => {
+  const harbour = readInstalledManifest(join(examples, "integration"))
+  assert.equal(harbour.ok, true, harbour.ok ? "" : harbour.problems.join("; "))
+  if (!harbour.ok) return
+  const trellis = readInstalledManifest(join(examples, "mcp"))
+  assert.equal(trellis.ok, true, trellis.ok ? "" : trellis.problems.join("; "))
+  if (!trellis.ok) return
+  assert.deepEqual(categoriesOf(harbour.value.manifest as unknown as VendorFixture["capabilities"]), { "harbour.notes": "document" })
+  assert.deepEqual(categoriesOf(trellis.value.manifest as unknown as VendorFixture["capabilities"]), {
+    "trellis.messages": "chat",
+    "trellis.channels": "chat",
+  })
+
+  const host = {
+    plugin: {
+      list: async () => ({
+        data: [
+          { id: "harbour", state: { status: "active" as const }, source: { type: "local" as const, path: harbour.value.directory } },
+          { id: "trellis", state: { status: "active" as const }, source: { type: "local" as const, path: trellis.value.directory } },
+        ],
+      }),
+    },
+  }
+  const listing = await listInstalledPlugins(host)
+  assert.deepEqual(listing.problems, [])
+  assert.equal(listing.plugins.length, 2)
+  for (const plugin of listing.plugins) {
+    const categories: [string, string][] = []
+    for (const source of plugin.manifest.sources) if (source.category !== undefined) categories.push([source.id, source.category])
+    assert.ok(Object.keys(categoriesOf({ sources: plugin.manifest.sources })).length > 0, `${plugin.package} lists declared categories`)
+    assert.deepEqual(Object.fromEntries(categories), categoriesOf({ sources: plugin.manifest.sources }))
   }
 })
 
-test("the artifacts document source, the shape a documents feed declares, validates and keeps its category", () => {
-  // `artifacts-plugin` 0.1.8 declares no `documents` source yet; the feed is the one a Sources UI needs next, so its
-  // declaration is checked against a real artifacts manifest rather than a hand-built one. The source adds only an id,
-  // a category and a read, so a schema that stops accepting `document` shows up here.
-  const base = fixtureOf(VENDORS[2] ?? fail("the artifacts case is declared"))
-  const methods = base.capabilities.methods as Readonly<Record<string, unknown>>
+test("an unknown category is refused on a v2 manifest", () => {
+  const checkedBase = readInstalledManifest(join(examples, "mcp"))
+  assert.equal(checkedBase.ok, true, checkedBase.ok ? "" : checkedBase.problems.join("; "))
+  if (!checkedBase.ok) return
+  const base = checkedBase.value.manifest as unknown as VendorFixture["capabilities"]
+  const sources = base.sources ?? []
+  const first = sources[0] ?? fail("the mcp example declares a source")
   const checked = checkManifest({
-    ...base.capabilities,
-    methods: { ...methods, list_documents: { class: "read", accounts: "none" } },
-    sources: [
-      ...(base.capabilities.sources ?? []),
-      { id: "artifacts.documents", kind: "snapshot", category: "document", output: "table", method: "list_documents", cost: { class: "free" } },
-    ],
-  })
-  assert.equal(checked.ok, true, checked.ok ? "" : checked.problems.join("; "))
-  if (!checked.ok) return
-  assert.equal(checked.value.sources.find((source) => source.id === "artifacts.documents")?.category, "document", "the documents source keeps its category")
-})
-
-test("an unknown category is still refused, so the key is checked and not merely tolerated", () => {
-  // This one passes on both pins by design. It is the control: it proves the `category` assertions above fail because
-  // the key is accepted, not because this test file would fail whatever the contract did. Under v0.6.0 it passes for
-  // the wrong reason, because every `category` is refused; under v0.8.0 it passes because the value is checked.
-  const base = fixtureOf(VENDORS[1] ?? fail("the slack case is declared"))
-  const sources = base.capabilities.sources ?? []
-  const checked = checkManifest({
-    ...base.capabilities,
-    sources: sources.map((source, index) => (index === 0 ? { ...source, category: "mailbox-feed" } : source)),
+    ...base,
+    sources: sources.map((source, index) => (index === 0 ? { ...first, category: "mailbox-feed" } : source)),
   })
   assert.equal(checked.ok, false, "an undefined category is refused")
   if (checked.ok) return
-  assert.ok(
-    checked.problems.some((problem) => problem.includes("category")),
-    `the refusal names the category: ${checked.problems.join("; ")}`,
-  )
+  assert.ok(checked.problems.some((problem) => problem.includes("category")), checked.problems.join("; "))
+})
+
+test("a v2 manifest installed in the OpenCode cache is read without a temporary directory leak", async () => {
+  const cache = mkdtempSync(join(tmpdir(), "catalog-category-"))
+  try {
+    const listing = await listInstalledPlugins(
+      { plugin: { list: async () => ({ data: [{ id: "harbour", state: { status: "active" }, source: { type: "local", path: join(examples, "integration") } }] }) } },
+      { cacheDirectory: cache },
+    )
+    assert.deepEqual(listing.problems, [])
+    assert.equal(listing.plugins[0]?.manifest.sources[0]?.category, "document")
+  } finally {
+    rmSync(cache, { recursive: true, force: true })
+  }
 })

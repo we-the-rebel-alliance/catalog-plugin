@@ -7,8 +7,9 @@
  */
 import type { Manifest } from "@we-the-rebel-alliance/plugin-contract/manifest"
 import type { HandlerTable, MethodCall } from "@we-the-rebel-alliance/plugin-contract/register"
-import type { GrantSpec } from "../grants.ts"
+import type { OptionGrantSpec } from "../grants.ts"
 import type { CallHost } from "../host/broker.ts"
+import type { HostAuthoritySource } from "../host/policy.ts"
 import { brokerActCommitHandler } from "./broker-act-commit.ts"
 import { brokerActHandler } from "./broker-act.ts"
 import { brokerReadHandler } from "./broker-read.ts"
@@ -27,8 +28,16 @@ export interface HandlerRuntime {
   readonly clock: () => number
   /** The host's time zone, in which a relative `since` is resolved. */
   readonly timeZone: string
-  /** The person's consumer grants, from `options.grants`; a broker call looks its consumer's grant up here. */
-  readonly grants: readonly GrantSpec[]
+  /** The consumer grants configured through `options.grants`, used when no host authority is installed. */
+  readonly grants?: readonly OptionGrantSpec[]
+  /** True when a private trusted host authority provider is installed; defaults to true when omitted. */
+  readonly hasAuthority?: () => boolean
+  /**
+   * The private trusted host-supplied authority resolver, called afresh for each actual invocation/checkpoint. It
+   * supplies the verified principal, current grants, destination and cursor store; absent/malformed authority fails
+   * closed. Nothing is read from plugin options, permission rules, metadata or caller JSON.
+   */
+  readonly authority: HostAuthoritySource
   /** The host a brokered call runs through, bound to the calling session's agent. */
   readonly host: (call: MethodCall) => CallHost
 }

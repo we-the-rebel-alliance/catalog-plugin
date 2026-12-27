@@ -1,13 +1,11 @@
 # Vendor manifests (test data)
 
-Released plugin manifests, copied from the packages that publish them, for the source `category` tests in
+Released v1 plugin manifests, copied from the packages that publish them, for the version-boundary tests in
 `test/host/category.test.ts`.
 
-They exist for one reason. `plugin-contract` v0.8.0 added an optional `category` to a source (§7, #199), and its
-manifest schema is strict, so a contract older than v0.8.0 refuses the key and `catalog.list` drops every source that
-declares one. A hand-written fixture could not prove that: it might pass while the plugin a person actually installs
-still fails. Each file here is the `capabilities` object of a real released package, recorded with the repository and
-ref it was copied from, so the test reads the shape a host really installs.
+They exist for one reason: a real released v1 package must be refused by the v2 reader with a version problem, never
+coerced or read as v2. Each file here is the `capabilities` object of a real released package, recorded with the
+repository and ref it was copied from, so the test reads the shape a host really installs on the old line.
 
 | File | Package | From |
 |---|---|---|
@@ -19,6 +17,5 @@ ref it was copied from, so the test reads the shape a host really installs.
   `capabilities`, byte for byte.
 - They are test data only: never imported by `src/`, never bundled into `dist/`, and never published, because
   `package.json` `files` excludes `test/`.
-- To move one, copy the package's `capabilities` from the new release and update `version` and `source.ref` with it.
-  `test/host/category.test.ts` writes the categories it expects, so a fixture replaced with a manifest that dropped its
-  categories fails instead of agreeing with itself.
+- Keep them as v1 evidence. The v2 examples and their categories live in `test/fixtures/contract-examples/` and are
+  checked alongside these refusal cases.

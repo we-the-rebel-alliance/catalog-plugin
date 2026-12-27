@@ -8,7 +8,7 @@
     "./server": "./index.js"
   },
   "capabilities": {
-    "version": 1,
+    "version": 2,
     "plugin": {
       "name": "brass",
       "title": "Brass",
@@ -25,8 +25,8 @@
         }
       ],
       "host": {
-        "opencode": ">=2.5.1 <2.7.0",
-        "tested": ["2.6.4", "2.5.1"]
+        "opencode": "2.6.7",
+        "tested": []
       }
     },
     "options": {
@@ -45,7 +45,7 @@
         "allowUntestedHost": {
           "type": "boolean",
           "default": false,
-          "description": "Start outside the tested OpenCode range."
+          "description": "Reserved. The beta requires OpenCode 2.6.7."
         },
         "grant": {
           "type": "object",
@@ -56,6 +56,12 @@
             },
             "publicKey": {
               "type": "string"
+            },
+            "revoked": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
             }
           },
           "required": [
@@ -94,20 +100,131 @@
         "operations": [
           "brass.notes.write"
         ]
+      },
+      "plan_paid": {
+        "class": "read",
+        "plans": true,
+        "accounts": "none",
+        "operations": [
+          "brass.notes.write"
+        ]
+      },
+      "commit_paid": {
+        "class": "write",
+        "commits": "plan_paid",
+        "accounts": "none",
+        "operations": [
+          "brass.notes.write"
+        ]
+      },
+      "plan_unpriced": {
+        "class": "read",
+        "plans": true,
+        "accounts": "none",
+        "operations": [
+          "brass.notes.write"
+        ]
+      },
+      "commit_unpriced": {
+        "class": "write",
+        "commits": "plan_unpriced",
+        "accounts": "none",
+        "operations": [
+          "brass.notes.write"
+        ]
       }
     },
     "sources": [],
     "actions": [
       {
         "id": "brass.note",
-        "effect": "notify",
+        "title": "Save note",
+        "description": "Replace the Brass note with the reviewed text.",
+        "reversible": false,
+        "effects": [
+          "notify"
+        ],
         "preview": "plan_note",
         "commit": "save_note",
         "input": {
           "type": "object",
           "properties": {
             "text": {
+              "type": "string",
+              "title": "Note text"
+            }
+          },
+          "required": [
+            "text"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "text": {
               "type": "string"
+            }
+          },
+          "required": [
+            "text"
+          ],
+          "additionalProperties": false
+        }
+      },
+      {
+        "id": "brass.paid",
+        "title": "Save paid note",
+        "description": "Replace the Brass note with the reviewed text and report its measured usage.",
+        "reversible": false,
+        "effects": [
+          "notify",
+          "spend"
+        ],
+        "preview": "plan_paid",
+        "commit": "commit_paid",
+        "input": {
+          "type": "object",
+          "properties": {
+            "text": {
+              "type": "string",
+              "title": "Paid note text"
+            }
+          },
+          "required": [
+            "text"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "text"
+          ],
+          "additionalProperties": false
+        }
+      },
+      {
+        "id": "brass.unpriced",
+        "title": "Save unpriced note",
+        "description": "Replace the Brass note with a preview that omits a structured cost bound.",
+        "reversible": false,
+        "effects": [
+          "spend"
+        ],
+        "preview": "plan_unpriced",
+        "commit": "commit_unpriced",
+        "input": {
+          "type": "object",
+          "properties": {
+            "text": {
+              "type": "string",
+              "title": "Unpriced note text"
             }
           },
           "required": [

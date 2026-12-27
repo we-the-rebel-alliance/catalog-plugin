@@ -1,9 +1,9 @@
 /**
  * `fixtures/conformance.json` is the plugin's own evidence to the kit, and it may not drift from the manifest.
  *
- * The fixture is rebuilt with `npm run fixtures` from the manifest; this test replays the values it records — the status
+ * The fixture is rebuilt with `npm run fixtures` from the manifest; this test replays the values it records: the status
  * answer through the status handler, the namespace line against the summary, the bus event against the declaration, and
- * the recorded non-read input through the act parser — so a changed handler fails here instead of in CI's T1.
+ * the recorded non-read input through the act parser. A changed handler fails here instead of in CI's T1.
  */
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
@@ -25,10 +25,10 @@ const fixture = JSON.parse(readFileSync(new URL("../../fixtures/conformance.json
 const runtime: HandlerRuntime = {
   manifest,
   version,
-  hostVersion: "2.6.4",
+  hostVersion: "2.6.7",
   clock: () => Date.parse("2026-11-25T09:00:00.000Z"),
   timeZone: "UTC",
-  grants: [],
+  authority: () => undefined,
   host: () => {
     throw new Error("no host in this test")
   },

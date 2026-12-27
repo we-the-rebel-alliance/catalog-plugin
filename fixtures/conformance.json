@@ -6,14 +6,12 @@
     ],
     "status": {
       "name": "catalog",
-      "version": "0.0.8",
+      "version": "0.0.0-beta",
       "host": {
-        "version": "2.6.4",
-        "range": ">=2.5.1 <2.7.0",
-        "tested": [
-          "2.6.4",
-          "2.5.1"
-        ]
+        "version": "2.6.7",
+        "range": "2.6.7",
+        "tested": [],
+        "note": "OpenCode 2.6.7 is the supported target for catalog, and has not been recorded as tested yet."
       },
       "state": "ready",
       "accounts": [],
@@ -45,5 +43,5 @@
       }
     ]
   },
-  "namespace": "One trusted door for apps: list the installed plugins with their status, read a plugin's source for a consumer, and preview then commit a plugin's action under the host-signed grant."
+  "namespace": "Catalogue for installed OpenCode plugins: list validated manifests and status, broker a consumer's source read, preview an action, or commit its plan under a host-signed grant. Use when an app cannot read packages; not for direct plugin calls or Decisions queues."
 }
