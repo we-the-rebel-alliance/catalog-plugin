@@ -1,6 +1,6 @@
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
-// @we-the-rebel-alliance/catalog-plugin 0.0.0-beta.4. Built by scripts/build.mjs; do not edit.
+// @we-the-rebel-alliance/catalog-plugin 0.0.0-beta.5. Built by scripts/build.mjs; do not edit.
 var __create = Object.create;
 var __defProp = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
@@ -35686,13 +35686,162 @@ function handlersFor(runtime) {
 }
 
 // src/host/broker.ts
-function statusRules(pluginID) {
-  return [DENY_ALL, { action: `${pluginID}.status`, resource: "*", effect: "allow" }];
+var MCP_LIST_TIMEOUT_MS = 5e3;
+var UNSAFE_OPERATION = /[\s*?]/;
+function isUnsafeOperation(op) {
+  if (UNSAFE_OPERATION.test(op)) return true;
+  for (let i = 0; i < op.length; i += 1) {
+    const code = op.charCodeAt(i);
+    if (code <= 31 || code === 127) return true;
+  }
+  return false;
+}
+var WILDCARD2 = /[*?]/;
+function bareStatusOperations(target) {
+  const methods = target.manifest.methods;
+  const statusMethod = Object.hasOwn(methods, "status") ? methods.status : void 0;
+  const operations = statusMethod?.operations;
+  if (!Array.isArray(operations) || operations.length === 0) return [];
+  const bare = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const op of operations) {
+    if (typeof op !== "string" || op.length === 0) continue;
+    if (isUnsafeOperation(op)) continue;
+    if (op.includes(".")) continue;
+    if (seen.has(op)) continue;
+    seen.add(op);
+    bare.push(op);
+  }
+  return bare;
+}
+function mcpServerNames(raw) {
+  const entries = Array.isArray(raw) ? raw : typeof raw === "object" && raw !== null && Array.isArray(raw.data) ? raw.data : [];
+  const names = [];
+  for (const entry of entries) {
+    if (typeof entry !== "object" || entry === null) continue;
+    const name = entry.name;
+    if (typeof name === "string" && name.length > 0) names.push(name);
+  }
+  return names;
+}
+function isClaimedByOtherPlugin(serverName, pluginID, installedPluginIDs) {
+  return installedPluginIDs.some(
+    (other) => other !== pluginID && (serverName === other || other.length > pluginID.length && serverName.startsWith(`${other}-`))
+  );
+}
+async function resolveMcpAliases(context, pluginID, installedPluginIDs, signal) {
+  if (signal?.aborted) {
+    throw readAbortedError(`${pluginID} status`);
+  }
+  const list2 = context.mcp?.list;
+  if (typeof list2 !== "function") return ["default"];
+  let timer;
+  let onAbort;
+  let raw;
+  try {
+    const pending = Promise.resolve(list2.call(context.mcp));
+    pending.catch(() => void 0);
+    const racers = [
+      pending,
+      new Promise((_resolve, reject3) => {
+        timer = setTimeout(() => reject3(new Error("mcp.list timed out")), MCP_LIST_TIMEOUT_MS);
+        timer.unref?.();
+      })
+    ];
+    if (signal !== void 0) {
+      racers.push(
+        new Promise((_resolve, reject3) => {
+          onAbort = () => reject3(readAbortedError(`${pluginID} status`));
+          signal.addEventListener("abort", onAbort, { once: true });
+        })
+      );
+    }
+    raw = await Promise.race(racers);
+  } catch (error2) {
+    if (signal?.aborted) throw error2;
+    return ["default"];
+  } finally {
+    if (timer !== void 0) clearTimeout(timer);
+    if (signal !== void 0 && onAbort !== void 0) {
+      signal.removeEventListener("abort", onAbort);
+    }
+  }
+  const prefix = `${pluginID}-`;
+  const matched = /* @__PURE__ */ new Set();
+  for (const name of mcpServerNames(raw)) {
+    if (name === pluginID) {
+      matched.add("default");
+      continue;
+    }
+    if (!name.startsWith(prefix)) continue;
+    if (isClaimedByOtherPlugin(name, pluginID, installedPluginIDs)) continue;
+    const alias = name.slice(prefix.length);
+    if (accountProblem2(alias) !== void 0) continue;
+    if (!serverOf(pluginID, alias, [alias]).ok) continue;
+    matched.add(alias);
+  }
+  if (matched.size === 0) return ["default"];
+  return [...matched].sort((left, right) => {
+    if (left === right) return 0;
+    if (left === "default") return -1;
+    if (right === "default") return 1;
+    return left.localeCompare(right);
+  });
+}
+function statusRules(target, installedPluginIDs, aliases = ["default"]) {
+  const pluginID = target.manifest.plugin.name;
+  const rules = [DENY_ALL, { action: `${pluginID}.status`, resource: "*", effect: "allow" }];
+  const bareOps = bareStatusOperations(target);
+  if (bareOps.length === 0) return rules;
+  const seen = /* @__PURE__ */ new Set([`${pluginID}.status\0*`]);
+  const candidateAliases = aliases.length === 0 ? ["default"] : aliases;
+  const validAliases = candidateAliases.filter((alias) => accountProblem2(alias) === void 0);
+  for (const alias of validAliases) {
+    const server = serverOf(pluginID, alias, validAliases);
+    if (!server.ok) continue;
+    if (alias !== "default" && isClaimedByOtherPlugin(server.value, pluginID, installedPluginIDs)) continue;
+    for (const op of bareOps) {
+      const action2 = toolAction(server.value, op);
+      if (WILDCARD2.test(action2)) continue;
+      const key = `${action2}\0*`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      rules.push({ action: action2, resource: "*", effect: "allow" });
+    }
+  }
+  return rules;
 }
 function callHost(context, caller) {
   const { agent, sessionID: parentID, traceparent, tracestate } = caller;
   let cached2;
-  const listing = () => cached2 ??= listInstalledPlugins(context);
+  const hostPluginIDs = /* @__PURE__ */ new Set();
+  const trackingHost = new Proxy(context, {
+    get(target, prop, receiver) {
+      if (prop === "plugin") {
+        const plugin2 = Reflect.get(target, prop, receiver);
+        if (plugin2 === void 0 || typeof plugin2.list !== "function") return plugin2;
+        return new Proxy(plugin2, {
+          get(pluginTarget, pluginProp, pluginReceiver) {
+            if (pluginProp === "list") {
+              return async (...args) => {
+                const answer = await pluginTarget.list(...args);
+                const entries = answer?.data;
+                if (Array.isArray(entries)) {
+                  for (const entry of entries) {
+                    if (typeof entry?.id === "string" && entry.id.length > 0) hostPluginIDs.add(entry.id);
+                  }
+                }
+                return answer;
+              };
+            }
+            return Reflect.get(pluginTarget, pluginProp, pluginReceiver);
+          }
+        });
+      }
+      return Reflect.get(target, prop, receiver);
+    }
+  });
+  const listing = () => cached2 ??= listInstalledPlugins(trackingHost);
   const installed = async (packageName2) => (await listing()).plugins.find((entry) => entry.package === packageName2);
   const pluginID = async (packageName2) => {
     const target = await installed(packageName2);
@@ -35737,11 +35886,25 @@ function callHost(context, caller) {
   };
   const statuses = /* @__PURE__ */ new Map();
   const readStatus = async (packageName2, signal) => {
-    const id = await pluginID(packageName2);
+    const all = await listing();
+    const target = all.plugins.find((entry) => entry.package === packageName2);
+    if (target === void 0) {
+      throw new SourceError({ code: "UNAVAILABLE", what: `${packageName2} is not installed`, next: "Read catalog.list to see the installed plugins, then ask for one of them." });
+    }
+    const id = target.manifest.plugin.name;
     if (signal?.aborted) {
       throw readAbortedError(`${packageName2} status`);
     }
-    const session = await openSession({ rules: statusRules(id), title: `catalog reads ${id}'s status` });
+    const installedIDs = [.../* @__PURE__ */ new Set([...all.plugins.map((entry) => entry.manifest.plugin.name), ...hostPluginIDs])];
+    const bareOps = bareStatusOperations(target);
+    const aliases = bareOps.length === 0 ? ["default"] : await resolveMcpAliases(context, id, installedIDs, signal).catch((error2) => {
+      if (signal?.aborted) throw readAbortedError(`${packageName2} status`);
+      throw error2;
+    });
+    if (signal?.aborted) {
+      throw readAbortedError(`${packageName2} status`);
+    }
+    const session = await openSession({ rules: statusRules(target, installedIDs, aliases), title: `catalog reads ${id}'s status` });
     if (signal?.aborted) {
       fireAndForgetClose(session);
       throw readAbortedError(`${packageName2} status`);

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.0.0-beta.5 (2026-12-28)
+
+- **Status session rules:** allows exact `<server>_<operation>` tool actions declared under a plugin's `methods.status.operations` inside the fenced status session, keeping `DENY_ALL` as rule 0 and `<plugin>.status` as rule 1. Resolves MCP aliases via `context.mcp.list()` with a five-second bound and longest-prefix disambiguation against other installed plugin names, falls back safely to the `default` alias if unavailable, rejects wildcard, malformed or duplicate operation names, and never emits wildcard rules for dotted operations.
+- **Release metadata:** updates the version, install pins, conformance fixture and `dist/index.js` bundle to `0.0.0-beta.5`.
+
 ## 0.0.0-beta.4 (2026-12-28)
 
 - **Contract:** moves to `plugin-contract` v0.0.0-beta.6, commit `c8fbd1b6d9af4bdb8459ef82f6979051c16aed23`, picking up the contract updates since v0.0.0-beta.3 (including `retryAfterSec` preservation on refusals, the `mcp-guard` dynamic-account write-ask fix, guard teardown ordering and redundant-`allow` elimination in `withRules`).
