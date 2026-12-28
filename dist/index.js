@@ -1,6 +1,6 @@
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
-// @we-the-rebel-alliance/catalog-plugin 0.0.0-beta.7. Built by scripts/build.mjs; do not edit.
+// @we-the-rebel-alliance/catalog-plugin 0.0.0-beta.8. Built by scripts/build.mjs; do not edit.
 var __create = Object.create;
 var __defProp = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
@@ -7371,7 +7371,7 @@ var require_dist = __commonJS({
 import { randomBytes as randomBytes4 } from "node:crypto";
 import { Plugin } from "@opencode/plugin";
 
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-PU4HC2UY.js
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-2M65I7LO.js
 var MANIFEST_VERSION = 2;
 var OPENCODE_RANGE = "2.6.7";
 var TESTED_OPENCODE = OPENCODE_RANGE;
@@ -7419,7 +7419,7 @@ var SCOPE_KEY_KINDS = ["set", "scalar", "opaque"];
 var DETAIL_FIELDS = ["external_id", "kind", "occurred_at", "url", "thread", "actors", "labels", "hash"];
 var ACTION_EVENT_FIELDS = [...DETAIL_FIELDS, "source", "account", "reply_to", "audience", "domains"];
 
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-BSCEQHFQ.js
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-QHSR2CBL.js
 var PRIVATE_KEY_BLOCK = /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----|$)/g;
 var SHAPED = Object.freeze([
   // At a word start, with a key-like tail: 20 or more key characters, letters and digits.
@@ -7541,7 +7541,7 @@ function secretKinds(text5) {
   return [...new Set(secretFindings(text5).map((finding) => finding.kind))];
 }
 
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-A2E56JNN.js
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-EFBO5MPJ.js
 var MAX_CURSOR_LENGTH = 1024;
 var plainObject = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 function canonicalScope(scope2) {
@@ -7557,14 +7557,14 @@ function canonicalScope(scope2) {
   return out;
 }
 
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-C5DS65IR.js
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-3Z6MKD2P.js
 var __defProp2 = Object.defineProperty;
 var __export = (target, all) => {
   for (var name in all)
     __defProp2(target, name, { get: all[name], enumerable: true });
 };
 
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-TC7K63WA.js
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-TNOQAOUQ.js
 var schemas_exports2 = {};
 __export(schemas_exports2, {
   ZodAny: () => ZodAny,
@@ -16189,7 +16189,7 @@ function preprocess(fn, schema) {
   });
 }
 
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-2KAKQU5A.js
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-MSASKQFD.js
 import { createHash } from "node:crypto";
 var SCHEME_QUALIFIED = /^[a-z][a-z0-9+.-]*:\S+$/;
 var line = (value, max, empty = false) => typeof value === "string" && value.length <= max && (empty || value.length > 0) && ![...value].some((char) => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127);
@@ -17670,7 +17670,7 @@ function resultProblems(result, limit = PAGE.max, maxBytes = MAX_PAGE_BYTES, opt
   return problems;
 }
 
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-LLPJXQ7V.js
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-RAMM3JUY.js
 var iso_exports = {};
 __export(iso_exports, {
   ZodISODate: () => ZodISODate,
@@ -18426,7 +18426,7 @@ function fromJSONSchema(schema, params) {
   return convertSchema(normalized, ctx);
 }
 
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-7EOJZZGQ.js
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-JPSEEVGC.js
 import { createHash as createHash2 } from "node:crypto";
 function canonicalJson(value) {
   return write(value, /* @__PURE__ */ new Set());
@@ -19038,7 +19038,7 @@ function validator(name, schema) {
   };
 }
 
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-KDN7VCF5.js
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-6RKXK4Q7.js
 var text2 = (max) => string2().max(max);
 var httpsUrl = string2().max(2048).refine((value) => {
   try {
@@ -19242,7 +19242,7 @@ function checkOutput(name, data, schema) {
   return { ok: false, problems: [`"${name}" is not a registered output (${OUTPUT_NAMES.join(", ")})`] };
 }
 
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-CWGU7PGK.js
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-CDBCUU4N.js
 var MAX_PICK_PATHS = 50;
 var MAX_PICK_PATH_LENGTH = 200;
 var SEGMENT = "[A-Za-z0-9_$-]+(?:\\[\\])?";
@@ -19402,7 +19402,7 @@ function pickProblemsForOutput(output, paths, schema) {
   return [`"${output}" is not a registered output`];
 }
 
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-JLE2Q2RH.js
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-BRRPX3KC.js
 var plain2 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 function paramSchemaOf(spec) {
   if (!plain2(spec)) return void 0;
@@ -19432,7 +19432,7 @@ function paramSchemaProblems(spec, what) {
   return [];
 }
 
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-HYNFJDLO.js
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-MSTXRK5A.js
 var MAX_RELATIVE_DAYS = 366;
 var WINDOWS = ["today", "yesterday", "tomorrow"];
 var ME = "$me";
@@ -19630,7 +19630,7 @@ function resolveSince(since, context) {
   return time3(since, "since", context);
 }
 
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-ALI2RBX3.js
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-OBEHNZ3C.js
 import { randomBytes } from "node:crypto";
 var SUBJECT_KINDS = ["tenant", "acct", "org", "host", "agent", "session", "turn", "call", "routine", "device"];
 var PSEUDONYM_KINDS = ["tenant", "acct", "org", "host", "agent", "session", "turn", "call", "routine", "device", "ip", "ref"];
@@ -19680,7 +19680,7 @@ function traceHeaders(trace) {
   };
 }
 
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-BXSSRW4T.js
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-ZV4TRQE7.js
 import { createHash as createHash3 } from "node:crypto";
 import { isIPv4, isIPv6 } from "node:net";
 import { randomUUID } from "node:crypto";
@@ -21104,7 +21104,7 @@ function createEventLog(options) {
 }
 var SUBJECT_SET = new Set(SUBJECT_KINDS);
 
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-JWHPR5YH.js
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-H25V6FTX.js
 var CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
 var ACCOUNT_ALIAS = /^[a-z][a-z0-9_]{0,31}$/;
 var KID = /^[A-Za-z0-9._:-]{1,64}$/;
@@ -21156,7 +21156,7 @@ function hashProblem(value, what) {
   return typeof value === "string" && HASH2.test(value) ? void 0 : `${what} is not a sha256:<64 lowercase hex digits> hash`;
 }
 
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-YRTEZMKR.js
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-PTYDDJRK.js
 import { existsSync as existsSync2, readFileSync as readFileSync2 } from "node:fs";
 import { dirname as dirname2, join } from "node:path";
 var plain4 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -21237,6 +21237,7 @@ var accountsAttribution = strictObject({
 var accountsInfo = strictObject({
   via: _enum(ACCOUNT_MECHANISMS),
   profile: strictObject({ $ref: literal(PROFILE_REF, { error: `must be { "$ref": "${PROFILE_REF}" }` }) }).describe("A JSON-Schema $ref to the profile schema in options.").optional(),
+  dynamicProfile: record(string2(), unknown()).describe("Optional closed JSON Schema governing runtime-added account profiles (accounts_add), separate from static options.accounts.").optional(),
   owner: string2().regex(SCHEME, { error: "must be a scheme such as mailto" }),
   attribution: accountsAttribution.optional()
 }).describe("How accounts work. Absent: the plugin signs in to nothing.");
@@ -22154,7 +22155,7 @@ function consentHash(capabilities) {
   return manifestHash(consentProjection(capabilities));
 }
 
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-4O2PKFRK.js
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-7ZOCDK2U.js
 import { readFileSync as readFileSync3 } from "node:fs";
 import { homedir } from "node:os";
 import { resolve as resolve2 } from "node:path";
@@ -22186,6 +22187,23 @@ var MAX_ERROR_TEXT = 200;
 var CONNECTOR_KIND = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 var PROJECT_ID = /^prj_[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
 var plain5 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+var strictPlain = (value) => {
+  if (!plain5(value) || value instanceof Error) return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+};
+function sameOriginBrokerToken(env, urlEnvKey, authEnvKey, targetUrl, explicitBrokerToken, isExplicitOverride) {
+  const direct = nonEmptyString(explicitBrokerToken);
+  if (direct !== void 0) return direct;
+  if (!isExplicitOverride) return nonEmptyString(env[authEnvKey]);
+  const envEndpoint = nonEmptyString(env[urlEnvKey]);
+  if (envEndpoint === void 0) return void 0;
+  try {
+    return new URL(envEndpoint).origin === targetUrl.origin ? nonEmptyString(env[authEnvKey]) : void 0;
+  } catch {
+    return void 0;
+  }
+}
 function fail(code, what, next) {
   const cleanWhat = what.replace(/[.\s]+$/u, "");
   return {
@@ -22744,12 +22762,29 @@ function readConnectorBridge(name) {
     return void 0;
   }
 }
+function endpointErrorDetail(body) {
+  if (plain5(body)) {
+    const err = safeDetail(body["error"]);
+    const msg = safeDetail(body["message"]);
+    if (err !== "" && msg !== "" && !msg.toLowerCase().includes(err.toLowerCase())) {
+      return safeDetail(`${err}: ${msg}`);
+    }
+    if (msg !== "") return msg;
+    if (err !== "") return err;
+    return safeDetail(body["what"]);
+  }
+  return safeDetail(body);
+}
 function classifyConnectorError(error2, kind, structuredDetail = "", structuredNext = "") {
   const status = plain5(error2) && typeof error2["status"] === "number" ? error2["status"] : void 0;
   const codeField = plain5(error2) && typeof error2["code"] === "string" ? error2["code"].trim() : void 0;
   const upperCode = codeField?.toUpperCase();
   const lowerCode = codeField?.toLowerCase();
-  const rawDetail = structuredDetail !== "" ? structuredDetail : safeDetail(error2);
+  const notConfiguredWhat = upperCode === "NOT_CONFIGURED" && strictPlain(error2) && structuredDetail === "" ? safeDetail(
+    nonEmptyString(error2["what"]) ?? nonEmptyString(error2["message"]) ?? nonEmptyString(error2["error"])
+  ) : "";
+  const effectiveStructured = structuredDetail !== "" ? structuredDetail : notConfiguredWhat;
+  const rawDetail = effectiveStructured !== "" ? effectiveStructured : safeDetail(error2);
   const lower = rawDetail.toLowerCase();
   const isDeniedCode = upperCode === "PERMISSION_DENIED" || lowerCode === "forbidden" || lowerCode === "access_denied" || lowerCode === "scope_not_allowed" || lowerCode === "principal_disabled";
   const isInputCode = upperCode === "INPUT_INVALID" || lowerCode === "invalid_request";
@@ -22760,7 +22795,7 @@ function classifyConnectorError(error2, kind, structuredDetail = "", structuredN
     // Consistent precedence with resourceToken and serviceTicket: denial > input > auth > unavailable > rate limit.
     isDeniedCode || status === 403 || status === 404 ? "PERMISSION_DENIED" : isInputCode || status === 400 || status === 422 ? "INPUT_INVALID" : isNeedsSignInCode || status === 401 ? "NEEDS_SIGN_IN" : isUnavailableCode || status !== void 0 && status >= 500 ? "UNAVAILABLE" : isRateLimitedCode || status === 429 ? "RATE_LIMITED" : status !== void 0 ? "NEEDS_SIGN_IN" : rawDetail.startsWith("PERMISSION_DENIED:") ? "PERMISSION_DENIED" : rawDetail.startsWith("INPUT_INVALID:") ? "INPUT_INVALID" : rawDetail.startsWith("NEEDS_SIGN_IN:") ? "NEEDS_SIGN_IN" : rawDetail.startsWith("UNAVAILABLE:") ? "UNAVAILABLE" : rawDetail.startsWith("RATE_LIMITED:") ? "RATE_LIMITED" : lower.includes("forbidden") || lower.includes("scope_not_allowed") || lower.includes("principal_disabled") || /(?:status|http)\s*[:=]?\s*403\b/.test(lower) ? "PERMISSION_DENIED" : lower.includes("unauthorized") || /(?:status|http)\s*[:=]?\s*401\b/.test(lower) ? "NEEDS_SIGN_IN" : lower.includes("invalid") || /(?:status|http)\s*[:=]?\s*400\b/.test(lower) ? "INPUT_INVALID" : lower.includes("unavailable") || lower.includes("timeout") || lower.includes("network") || lower.includes("econn") || /(?:status|http)\s*[:=]?\s*50[23]\b/.test(lower) ? "UNAVAILABLE" : lower.includes("rate_limited") || lower.includes("rate limit") || lower.includes("too many requests") || lower.includes("overloaded") || /(?:status|http)\s*[:=]?\s*429\b|\b429\s+too\s+many\s+requests\b/.test(lower) ? "RATE_LIMITED" : "NEEDS_SIGN_IN"
   );
-  const safeWhat = structuredDetail;
+  const safeWhat = effectiveStructured;
   switch (prefix) {
     case "RATE_LIMITED":
       return fail(
@@ -22794,7 +22829,7 @@ function classifyConnectorError(error2, kind, structuredDetail = "", structuredN
       );
   }
 }
-async function resolveConnectorFromEndpoint(endpoint, kind, account, options) {
+async function resolveConnectorFromEndpoint(endpoint, kind, account, options, isExplicitOverride = false) {
   let url2;
   try {
     url2 = new URL(endpoint);
@@ -22810,7 +22845,14 @@ async function resolveConnectorFromEndpoint(endpoint, kind, account, options) {
   const timer = setTimeout(() => timeoutController.abort(new Error("timeout")), timeoutMs);
   const signal = options.signal === void 0 ? timeoutController.signal : AbortSignal.any([options.signal, timeoutController.signal]);
   const env = options.env ?? process.env;
-  const brokerToken = options.brokerToken ?? nonEmptyString(env[CONNECTOR_TOKEN_AUTH_ENV]);
+  const brokerToken = sameOriginBrokerToken(
+    env,
+    CONNECTOR_TOKEN_URL_ENV,
+    CONNECTOR_TOKEN_AUTH_ENV,
+    url2,
+    options.brokerToken,
+    isExplicitOverride
+  );
   const headers = {
     "content-type": "application/json",
     accept: "application/json",
@@ -22824,6 +22866,7 @@ async function resolveConnectorFromEndpoint(endpoint, kind, account, options) {
       headers,
       body: JSON.stringify({
         kind,
+        account,
         ...options.orgId === void 0 ? {} : { orgId: options.orgId },
         ...scope2 === void 0 ? {} : { scope: scope2 },
         ...options.sessionID === void 0 ? {} : { sessionID: options.sessionID },
@@ -22842,10 +22885,20 @@ async function resolveConnectorFromEndpoint(endpoint, kind, account, options) {
       }
     }
     if (response.status === 401) {
+      if (plain5(body) && typeof body["code"] === "string" && body["code"].trim().toUpperCase() === "NOT_CONFIGURED") {
+        const detail2 = safeDetail(body["what"] ?? body["message"] ?? body["error"]);
+        if (detail2 !== "") {
+          return fail(
+            "NEEDS_SIGN_IN",
+            detail2,
+            safeDetail(body["next"]) || `Ask your workspace administrator to configure ${kind}, then try again.`
+          );
+        }
+      }
       return fail("NEEDS_SIGN_IN", `the host could not authenticate the connector request for ${kind}`, `Authorize ${kind} in your workspace connector settings, then try again.`);
     }
     if (response.status === 403) {
-      const detail2 = safeDetail(plain5(body) ? body["message"] ?? body["error"] : body);
+      const detail2 = endpointErrorDetail(body);
       return fail(
         "PERMISSION_DENIED",
         detail2 === "" ? `the host denied a connector token for ${kind}` : `the host denied a connector token for ${kind}: ${detail2}`,
@@ -22853,7 +22906,7 @@ async function resolveConnectorFromEndpoint(endpoint, kind, account, options) {
       );
     }
     if (response.status === 400 || response.status === 422) {
-      const detail2 = safeDetail(plain5(body) ? body["message"] ?? body["error"] : body);
+      const detail2 = endpointErrorDetail(body);
       return fail("INPUT_INVALID", detail2 === "" ? `the host rejected the connector token request for ${kind}` : detail2, "Check the connector kind and requested scopes.");
     }
     if (response.status === 429) {
@@ -22864,7 +22917,7 @@ async function resolveConnectorFromEndpoint(endpoint, kind, account, options) {
       );
     }
     if (response.status < 200 || response.status >= 300) {
-      const detail2 = safeDetail(plain5(body) ? body["message"] ?? body["error"] : body);
+      const detail2 = endpointErrorDetail(body);
       return fail(
         "UNAVAILABLE",
         detail2 === "" ? `the host connector token endpoint answered ${response.status}` : `the host connector token endpoint answered ${response.status}: ${detail2}`,
@@ -22944,9 +22997,10 @@ async function connectorToken(kind, options = {}) {
     );
   }
   const env = options.env ?? process.env;
-  const endpoint = nonEmptyString(options.endpoint) ?? connectorBrokerEndpoint(options.options, account) ?? nonEmptyString(env[CONNECTOR_TOKEN_URL_ENV]);
+  const explicitEndpoint = nonEmptyString(options.endpoint) ?? connectorBrokerEndpoint(options.options, account);
+  const endpoint = explicitEndpoint ?? nonEmptyString(env[CONNECTOR_TOKEN_URL_ENV]);
   if (endpoint !== void 0) {
-    return resolveConnectorFromEndpoint(endpoint, kind, account, options);
+    return resolveConnectorFromEndpoint(endpoint, kind, account, options, explicitEndpoint !== void 0);
   }
   const configuredSymbol = nonEmptyString(options.accessorSymbol) ?? optionValue(options.options, account, "connectorTokenAccessor");
   if (configuredSymbol !== void 0) {
@@ -23024,10 +23078,59 @@ function resolveCredential(profile, env = process.env) {
   return { ok: false, problems: [`options.accounts.${profile.alias}.credential.kind: must be "env" or "pasted"`] };
 }
 
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-ID3XQSNE.js
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-R5QHXSH4.js
 import { hostname as hostname3, userInfo } from "node:os";
 import { homedir as homedir2 } from "node:os";
 import { join as join2 } from "node:path";
+var DYNAMIC_ACCOUNT_PROFILE_FIELDS = [
+  "access",
+  "mode",
+  "method",
+  "auth",
+  "environment",
+  "region",
+  "accountId",
+  "clientId",
+  "attribution",
+  "features",
+  "scopes",
+  "oauth"
+];
+var DYNAMIC_OAUTH_FIELDS = ["clientId"];
+var ALLOWED_PROFILE_FIELD_SET = new Set(DYNAMIC_ACCOUNT_PROFILE_FIELDS);
+var ALLOWED_OAUTH_FIELD_SET = new Set(DYNAMIC_OAUTH_FIELDS);
+var MAX_IDENTIFIER_LEN = 256;
+var MAX_SCOPE_LEN = 256;
+var MAX_LIST_ITEMS = 64;
+var DYNAMIC_ACCOUNT_PROFILE_JSON_SCHEMA = {
+  type: "object",
+  properties: {
+    access: { type: "string", enum: ["read", "read-only", "ask-changes", "write", "all"] },
+    mode: { type: "string", minLength: 1, maxLength: 64 },
+    method: { type: "string", minLength: 1, maxLength: 64 },
+    auth: { type: "string", minLength: 1, maxLength: 64 },
+    environment: { type: "string", minLength: 1, maxLength: 64 },
+    region: { type: "string", minLength: 1, maxLength: 64 },
+    accountId: { type: "string", minLength: 1, maxLength: MAX_IDENTIFIER_LEN },
+    clientId: { type: "string", minLength: 1, maxLength: MAX_IDENTIFIER_LEN },
+    attribution: { type: "boolean" },
+    features: {
+      oneOf: [
+        { type: "array", maxItems: MAX_LIST_ITEMS, items: { type: "string", minLength: 1, maxLength: MAX_IDENTIFIER_LEN } },
+        { type: "object", maxProperties: MAX_LIST_ITEMS, additionalProperties: { type: "boolean" } }
+      ]
+    },
+    scopes: { type: "array", maxItems: MAX_LIST_ITEMS, items: { type: "string", minLength: 1, maxLength: MAX_SCOPE_LEN } },
+    oauth: {
+      type: "object",
+      properties: {
+        clientId: { type: "string", minLength: 1, maxLength: MAX_IDENTIFIER_LEN }
+      },
+      additionalProperties: false
+    }
+  },
+  additionalProperties: false
+};
 var plain6 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 function localIdentity(identity = {}) {
   const user = identity.user ?? safeUser();
@@ -23115,9 +23218,8 @@ var ACCOUNTS_ADD_SCHEMA = {
       description: "Optional account alias: one lowercase letter, then up to 31 lowercase letters or digits (never default)."
     },
     profile: {
-      type: "object",
-      additionalProperties: true,
-      description: "Optional account profile matching the manifest's profile schema."
+      ...DYNAMIC_ACCOUNT_PROFILE_JSON_SCHEMA,
+      description: "Optional account profile matching the contract's closed allow-list and the manifest's profile schema."
     },
     label: {
       type: "string",
@@ -23442,6 +23544,12 @@ var STATUS_SCHEMA = {
               required: ["what", "fix"],
               additionalProperties: false
             }
+          },
+          disabledSources: {
+            type: "array",
+            minItems: 1,
+            uniqueItems: true,
+            items: { type: "string", minLength: 1, maxLength: IDENTITY_MAX }
           }
         },
         required: ["alias", "state"],
@@ -23853,7 +23961,7 @@ async function resolveActiveConnectionId(host2, pluginName, account, options = {
   return void 0;
 }
 
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-JQW2Z4K4.js
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-YZOEM4XO.js
 import { createHash as createHash4, randomBytes as randomBytes2 } from "node:crypto";
 var plain7 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 function shortfallOf(value) {
@@ -25421,7 +25529,7 @@ async function verifyCursorCommit(requestInput) {
   return ok(nextAfter.value);
 }
 
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-WLFTFKG5.js
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-SJD5TL6B.js
 function accountInput(installed, account) {
   return installed.manifest.accounts === void 0 ? {} : { account };
 }
@@ -25886,7 +25994,7 @@ function acceptAnswer(source2, account, answer, options = {}) {
   };
 }
 
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-JHFJRI22.js
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-TXRKWDPN.js
 var plain9 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 function reject(code, what, next) {
   return { ok: false, code, what, next };
@@ -26255,7 +26363,7 @@ async function act(host2, request) {
   return { ok: true, phase: "preview", preview: { ...answerOf(answer), planId: answer["planId"], method: answer["method"] } };
 }
 
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-VMBCAYXK.js
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-UNRQZL3P.js
 import { createHash as createHash5 } from "node:crypto";
 var GRANT_TYP = "plugin-contract-act+jwt";
 var GRANT_ALG = "Ed25519";
@@ -26396,7 +26504,7 @@ function canonicalScope2(scope2) {
   return out;
 }
 
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-C63Z4NOR.js
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-ZYFYQ4UR.js
 import { createPrivateKey, createPublicKey, sign } from "node:crypto";
 import { TextDecoder as TextDecoder2 } from "node:util";
 import { verify as verifySignature } from "node:crypto";
@@ -26827,7 +26935,7 @@ async function verify(request, requireStore) {
   return { ok: true, kid, claims: verified };
 }
 
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-4TSXLQ73.js
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-QTRTCL6F.js
 import { createHash as createHash6, randomBytes as randomBytes3, randomUUID as randomUUID3 } from "node:crypto";
 import { chmodSync, existsSync as existsSync3, mkdirSync as mkdirSync2, readFileSync as readFileSync4 } from "node:fs";
 import { dirname as dirname3 } from "node:path";
@@ -28772,7 +28880,7 @@ async function authorizeHostExecution(provider, request) {
   return validateHostExecutionGrant(grant);
 }
 
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-6KQXR35Z.js
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-Y3GLNFZS.js
 var BUS_EVENTS = ["changed", "status", "account"];
 var BUS_STATES = ["ready", "needs_sign_in", "error"];
 var REASON_MAX2 = 160;
@@ -35334,14 +35442,17 @@ var STATUS_IDENTITY_MAX = 320;
 var STATUS_REASON_MAX2 = 160;
 var STATUS_KEYS = /* @__PURE__ */ new Set(["name", "version", "host", "state", "accounts", "unguardedAgents", "nextStep"]);
 var HOST_KEYS = /* @__PURE__ */ new Set(["version", "range", "tested", "note"]);
-var ACCOUNT_KEYS = /* @__PURE__ */ new Set(["alias", "state", "integrationID", "server", "credentials", "owner", "reason", "shortfalls"]);
+var ACCOUNT_KEYS = /* @__PURE__ */ new Set(["alias", "state", "integrationID", "server", "credentials", "owner", "reason", "shortfalls", "disabledSources"]);
 var CREDENTIAL_KEYS2 = /* @__PURE__ */ new Set(["credentialID", "active", "email", "workspace", "user"]);
 var SHORTFALL_KEYS = /* @__PURE__ */ new Set(["what", "fix", "signIn"]);
 var statusText = (value, max = STATUS_IDENTITY_MAX) => typeof value === "string" && value.length > 0 && value.length <= max;
+function validDisabledSources(value, sources) {
+  return Array.isArray(value) && value.length > 0 && new Set(value).size === value.length && value.every((id) => statusText(id) && id.trim() === id && !new RegExp("\\p{Cc}", "u").test(id) && (sources === void 0 || sources.some((source2) => source2.id === id)));
+}
 function unknownKeys(value, allowed, where, problems) {
   for (const key of Object.keys(value)) if (!allowed.has(key)) problems.push(`${where} carries the unknown key ${key}`);
 }
-function checkStatus(value) {
+function checkStatus(value, sources) {
   const problems = [];
   if (!plain19(value)) problems.push("status is not an object");
   else {
@@ -35377,6 +35488,9 @@ function checkStatus(value) {
         if (entry.integrationID !== void 0 && !statusText(entry.integrationID)) problems.push(`${where}.integrationID must be a non-empty string of at most ${STATUS_IDENTITY_MAX}`);
         if (entry.server !== void 0 && !statusText(entry.server)) problems.push(`${where}.server must be a non-empty string of at most ${STATUS_IDENTITY_MAX}`);
         if (entry.owner !== void 0 && !plain19(entry.owner)) problems.push(`${where}.owner must be an object`);
+        if (entry.disabledSources !== void 0 && !validDisabledSources(entry.disabledSources, sources)) {
+          problems.push(`${where}.disabledSources must be a non-empty list of unique source ids`);
+        }
         if (entry.reason !== void 0 && (typeof entry.reason !== "string" || entry.reason.length === 0 || entry.reason.length > STATUS_REASON_MAX2)) {
           problems.push(`${where}.reason must be a string of at most ${STATUS_REASON_MAX2} characters`);
         }
@@ -35875,11 +35989,11 @@ async function raceWithReadTimeout(run, timeoutMs, label, options = {}) {
 }
 
 // src/handlers/broker-read.ts
-function withTimedStatus(host2, target, sourceId, budget, getCallerSignal, onAbandoned) {
+function withTimedStatus(host2, target, sourceId, account, budget, getCallerSignal, onAbandoned) {
   return {
-    status: (request) => {
+    status: async (request) => {
       const callerSignal = getCallerSignal();
-      return raceWithReadTimeout(
+      const answer = await raceWithReadTimeout(
         (signal) => host2.status({ package: request.package, signal }),
         budget.timeoutMs,
         `${target.package} (${sourceId}) status`,
@@ -35890,6 +36004,18 @@ function withTimedStatus(host2, target, sourceId, budget, getCallerSignal, onAba
           onAbort: onAbandoned
         }
       );
+      if (plain20(answer) && Array.isArray(answer.accounts)) {
+        for (const entry of answer.accounts) {
+          if (!plain20(entry) || account !== void 0 && account !== entry.alias || entry.disabledSources === void 0) continue;
+          if (!validDisabledSources(entry.disabledSources, target.manifest.sources)) {
+            throw new RegisterError(refusal("SCHEMA_VIOLATION", "invalid disabled sources in account status", "Check the plugin status."));
+          }
+          if (entry.disabledSources.includes(sourceId)) {
+            throw new RegisterError(refusal("SOURCE_DISABLED", `${sourceId} is disabled for this account`, "Check the account source settings."));
+          }
+        }
+      }
+      return answer;
     }
   };
 }
@@ -35964,7 +36090,7 @@ async function readWithOptionGrants(runtime, request, call) {
   let abandoned = false;
   let autoCheckout;
   const getCallerSignal = () => autoCheckout?.signal ?? call.signal;
-  const timedHost = withTimedStatus(host2, target, source2.id, budget, getCallerSignal, () => {
+  const timedHost = withTimedStatus(host2, target, source2.id, request.account, budget, getCallerSignal, () => {
     abandoned = true;
   });
   const grants = runtime.grants ?? [];
@@ -36281,7 +36407,7 @@ function brokerReadHandler(runtime) {
         const source2 = declaredSource(target, request.source);
         const budget = createReadBudget(runtime.brokerReadTimeoutMs ?? DEFAULT_BROKER_READ_TIMEOUT_MS);
         let abandoned = false;
-        const timedHost = withTimedStatus(host2, target, source2.id, budget, () => call.signal, () => {
+        const timedHost = withTimedStatus(host2, target, source2.id, request.account, budget, () => call.signal, () => {
           abandoned = true;
         });
         const hostPolicy = catalogReadPolicy({ target, authority: runtime.authority, invocation, clock: runtime.clock });
@@ -36576,7 +36702,7 @@ function listHandler(runtime) {
         let status;
         try {
           const answer = await host2.status({ package: target.package });
-          status = checkStatus(answer);
+          status = checkStatus(answer, target.manifest.sources);
         } catch (error2) {
           const described = describeError(error2, "Check the plugin's status and try again.");
           status = { ok: false, code: described.code, message: described.message };

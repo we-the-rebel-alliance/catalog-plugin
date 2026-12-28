@@ -251,6 +251,29 @@ test("optionActGrant refuses missing method, other consumer, other manifest, oth
   })
 })
 
+test("a valid grant cannot enable an account's disabled source, even with an implicit alias", async () => {
+  const grants = optionGrantsOf({ grants: [{ consumer: "decisions", source: "harbour.notes", account: "work", manifestHash: harbour.hash }] })
+  for (const scenario of ["explicit", "implicit", "other", "malformed", "undeclared", "changed"]) {
+    const { host, counts } = fakeHost(harbour)
+    const alias = scenario === "other" ? "personal" : "work"
+    const disabledSources = scenario === "malformed" ? "harbour.notes" : [scenario === "undeclared" ? "notes" : "harbour.notes"]
+    const accounts = [{ alias, state: "ready", disabledSources }]
+    let checks = 0
+    const enabled = { alias: "work", state: "ready" }
+    host.status = async () => {
+      if (scenario === "changed" && ++checks === 1) return { accounts: [enabled] }
+      return { accounts: scenario === "other" ? [...accounts, enabled] : accounts }
+    }
+    const request: Record<string, unknown> = harbourReadRequest()
+    if (scenario === "implicit") delete request.account
+    const answer = (await handlersFor(runtimeFor(host, grants)).broker_read?.run({ request }, makeCall())) as { ok: boolean; code?: string }
+    assert.equal(answer.ok, scenario === "other", scenario)
+    if (!answer.ok) assert.equal(answer.code, ["malformed", "undeclared"].includes(scenario) ? "SCHEMA_VIOLATION" : "SOURCE_DISABLED")
+    assert.equal(counts.sessions, scenario === "other" ? 1 : 0)
+    assert.equal(counts.calls.length, counts.sessions)
+  }
+})
+
 test("broker_read serves base requests via options.grants and refuses every unauthorized case before touching the target", async () => {
   const grants = optionGrantsOf({
     grants: [

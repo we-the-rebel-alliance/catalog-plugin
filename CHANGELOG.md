@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.0.0-beta.8 (2026-12-28)
+
+- Upgrade `plugin-contract` to v0.8.2. The catalogue accepts manifests that declare `accounts.dynamicProfile`.
+- Validate `accounts[].disabledSources` against each installed manifest. The listing preserves per-account choices.
+- Refuse reads of disabled sources at each status check, including when a grant exists or the account is implicit. Other sources remain available.
+
 ## 0.0.0-beta.7 (2026-12-28)
 
 ### Changes

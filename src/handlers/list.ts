@@ -34,7 +34,7 @@ export function listHandler(runtime: HandlerRuntime): MethodHandler {
         let status: ListedStatus
         try {
           const answer = await host.status({ package: target.package })
-          status = checkStatus(answer)
+          status = checkStatus(answer, target.manifest.sources)
         } catch (error) {
           const described = describeError(error, "Check the plugin's status and try again.")
           status = { ok: false, code: described.code, message: described.message }
