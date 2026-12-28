@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.0.0-beta.5 (2026-12-28)
+
+- **Status session rules:** allows exact `<pluginID>_<operation>` tool actions declared under a plugin's `methods.status.operations` inside the fenced status session, keeping `DENY_ALL` as rule 0 and `<pluginID>.status` as rule 1. Scopes bare operations strictly to the exact `default` server `<pluginID>` (non-default aliases are not guessed from `mcp.list()`), validates bare names against `/^[A-Za-z][A-Za-z0-9_-]{0,199}$/`, skips duplicates, and never emits wildcard rules for dotted operations.
+- **Status probe session marker:** passes `metadata: { ephemeral: true }` when creating short-lived status probe sessions.
+- **Release metadata:** updates the version, install pins, conformance fixture and `dist/index.js` bundle to `0.0.0-beta.5`.
+
 ## 0.0.0-beta.4 (2026-12-28)
 
 - **Contract:** moves to `plugin-contract` v0.0.0-beta.6, commit `c8fbd1b6d9af4bdb8459ef82f6979051c16aed23`, picking up the contract updates since v0.0.0-beta.3 (including `retryAfterSec` preservation on refusals, the `mcp-guard` dynamic-account write-ask fix, guard teardown ordering and redundant-`allow` elimination in `withRules`).

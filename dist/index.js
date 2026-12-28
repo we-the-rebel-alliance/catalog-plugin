@@ -1,6 +1,6 @@
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
-// @we-the-rebel-alliance/catalog-plugin 0.0.0-beta.4. Built by scripts/build.mjs; do not edit.
+// @we-the-rebel-alliance/catalog-plugin 0.0.0-beta.5. Built by scripts/build.mjs; do not edit.
 var __create = Object.create;
 var __defProp = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
@@ -35686,8 +35686,40 @@ function handlersFor(runtime) {
 }
 
 // src/host/broker.ts
-function statusRules(pluginID) {
-  return [DENY_ALL, { action: `${pluginID}.status`, resource: "*", effect: "allow" }];
+var SAFE_BARE_OPERATION = /^[A-Za-z][A-Za-z0-9_-]{0,199}$/;
+var WILDCARD2 = /[*?]/;
+function bareStatusOperations(target) {
+  const methods = target.manifest.methods;
+  const statusMethod = Object.hasOwn(methods, "status") ? methods.status : void 0;
+  const operations = statusMethod?.operations;
+  if (!Array.isArray(operations) || operations.length === 0) return [];
+  const bare = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const op of operations) {
+    if (typeof op !== "string" || !SAFE_BARE_OPERATION.test(op)) continue;
+    if (seen.has(op)) continue;
+    seen.add(op);
+    bare.push(op);
+  }
+  return bare;
+}
+function statusRules(target) {
+  const pluginID = target.manifest.plugin.name;
+  const rules = [DENY_ALL, { action: `${pluginID}.status`, resource: "*", effect: "allow" }];
+  const bareOps = bareStatusOperations(target);
+  if (bareOps.length === 0) return rules;
+  const server = serverOf(pluginID, "default", ["default"]);
+  if (!server.ok) return rules;
+  const seen = /* @__PURE__ */ new Set([`${pluginID}.status\0*`]);
+  for (const op of bareOps) {
+    const action2 = toolAction(server.value, op);
+    if (WILDCARD2.test(action2)) continue;
+    const key = `${action2}\0*`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    rules.push({ action: action2, resource: "*", effect: "allow" });
+  }
+  return rules;
 }
 function callHost(context, caller) {
   const { agent, sessionID: parentID, traceparent, tracestate } = caller;
@@ -35701,11 +35733,12 @@ function callHost(context, caller) {
     }
     return target.manifest.plugin.name;
   };
-  const openSession = async ({ rules, title }) => {
+  const createSession = async ({ rules, title }, metadata) => {
     const session = await context.session.create({
       agent,
       title,
       ...typeof parentID === "string" && parentID !== "" ? { parentID } : {},
+      ...metadata === void 0 ? {} : { metadata: { ...metadata } },
       permissions: [...rules]
     });
     return {
@@ -35715,6 +35748,7 @@ function callHost(context, caller) {
       }
     };
   };
+  const openSession = (request) => createSession(request);
   const call = async ({ package: packageName2, method, sessionID, input, grant, consumer, signal }) => {
     const id = await pluginID(packageName2);
     const definition = { id, methods: { [method]: { input: { type: "object" }, output: { type: "object" } } }, events: {} };
@@ -35737,11 +35771,18 @@ function callHost(context, caller) {
   };
   const statuses = /* @__PURE__ */ new Map();
   const readStatus = async (packageName2, signal) => {
-    const id = await pluginID(packageName2);
+    const target = await installed(packageName2);
+    if (target === void 0) {
+      throw new SourceError({ code: "UNAVAILABLE", what: `${packageName2} is not installed`, next: "Read catalog.list to see the installed plugins, then ask for one of them." });
+    }
+    const id = target.manifest.plugin.name;
     if (signal?.aborted) {
       throw readAbortedError(`${packageName2} status`);
     }
-    const session = await openSession({ rules: statusRules(id), title: `catalog reads ${id}'s status` });
+    const session = await createSession(
+      { rules: statusRules(target), title: `catalog reads ${id}'s status` },
+      { ephemeral: true }
+    );
     if (signal?.aborted) {
       fireAndForgetClose(session);
       throw readAbortedError(`${packageName2} status`);

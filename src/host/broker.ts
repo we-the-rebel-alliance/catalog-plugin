@@ -14,7 +14,7 @@
  * holds no session, no plan and no grant beyond one call.
  */
 import type { Plugin } from "@opencode/plugin"
-import { DENY_ALL, type PermissionRule } from "@we-the-rebel-alliance/plugin-contract/access"
+import { DENY_ALL, serverOf, toolAction, type PermissionRule } from "@we-the-rebel-alliance/plugin-contract/access"
 import { listInstalledPlugins, type CatalogListing, type CatalogPlugin } from "@we-the-rebel-alliance/plugin-contract/catalog"
 import { SourceError } from "@we-the-rebel-alliance/plugin-contract/events"
 import type { ReadHost } from "@we-the-rebel-alliance/plugin-contract/read"
@@ -38,9 +38,53 @@ export interface CallHost extends Omit<ReadHost, "policy"> {
   installed(packageName: string): Promise<CatalogPlugin | undefined>
 }
 
-/** The rules a status read runs under: everything denied, then the target's own `status` method allowed. */
-function statusRules(pluginID: string): readonly PermissionRule[] {
-  return [DENY_ALL, { action: `${pluginID}.status`, resource: "*", effect: "allow" }]
+/** Strict pattern for a bare MCP operation name permitted inside a fenced status session. */
+const SAFE_BARE_OPERATION = /^[A-Za-z][A-Za-z0-9_-]{0,199}$/
+
+/** Wildcard characters that would widen a permission rule action. */
+const WILDCARD = /[*?]/
+
+/** Safe bare MCP tool operations declared by `target.manifest.methods.status.operations`. */
+function bareStatusOperations(target: CatalogPlugin): readonly string[] {
+  const methods = target.manifest.methods
+  const statusMethod = Object.hasOwn(methods, "status") ? methods.status : undefined
+  const operations = statusMethod?.operations
+  if (!Array.isArray(operations) || operations.length === 0) return []
+  const bare: string[] = []
+  const seen = new Set<string>()
+  for (const op of operations) {
+    if (typeof op !== "string" || !SAFE_BARE_OPERATION.test(op)) continue
+    if (seen.has(op)) continue
+    seen.add(op)
+    bare.push(op)
+  }
+  return bare
+}
+
+/**
+ * The rules a status read runs under: everything denied first, then the target's own `status` method allowed, followed
+ * by exact `<pluginID>_<op>` rules for any safe bare MCP operations declared in `methods.status.operations`.
+ *
+ * Only the exact `"default"` server is allowed because `context.mcp.list()` carries no plugin-owner metadata to
+ * distinguish non-default account aliases from unrelated MCP servers.
+ */
+export function statusRules(target: CatalogPlugin): readonly PermissionRule[] {
+  const pluginID = target.manifest.plugin.name
+  const rules: PermissionRule[] = [DENY_ALL, { action: `${pluginID}.status`, resource: "*", effect: "allow" }]
+  const bareOps = bareStatusOperations(target)
+  if (bareOps.length === 0) return rules
+  const server = serverOf(pluginID, "default", ["default"])
+  if (!server.ok) return rules
+  const seen = new Set<string>([`${pluginID}.status\u0000*`])
+  for (const op of bareOps) {
+    const action = toolAction(server.value, op)
+    if (WILDCARD.test(action)) continue
+    const key = `${action}\u0000*`
+    if (seen.has(key)) continue
+    seen.add(key)
+    rules.push({ action, resource: "*", effect: "allow" })
+  }
+  return rules
 }
 
 /** A call host over the real plugin context, for the calling handler's agent, session, and trace context. */
@@ -63,11 +107,15 @@ export function callHost(
     return target.manifest.plugin.name
   }
 
-  const openSession: ReadHost["openSession"] = async ({ rules, title }) => {
+  const createSession = async (
+    { rules, title }: { readonly rules: readonly PermissionRule[]; readonly title: string },
+    metadata?: { readonly ephemeral: true },
+  ) => {
     const session = await context.session.create({
       agent,
       title,
       ...(typeof parentID === "string" && parentID !== "" ? { parentID } : {}),
+      ...(metadata === undefined ? {} : { metadata: { ...metadata } }),
       permissions: [...rules],
     })
     return {
@@ -77,6 +125,8 @@ export function callHost(
       },
     }
   }
+
+  const openSession: ReadHost["openSession"] = (request) => createSession(request)
 
   const call: ReadHost["call"] = async ({ package: packageName, method, sessionID, input, grant, consumer, signal }) => {
     const id = await pluginID(packageName)
@@ -103,11 +153,18 @@ export function callHost(
 
   const statuses = new Map<string, Promise<unknown>>()
   const readStatus = async (packageName: string, signal?: AbortSignal): Promise<unknown> => {
-    const id = await pluginID(packageName)
+    const target = await installed(packageName)
+    if (target === undefined) {
+      throw new SourceError({ code: "UNAVAILABLE", what: `${packageName} is not installed`, next: "Read catalog.list to see the installed plugins, then ask for one of them." })
+    }
+    const id = target.manifest.plugin.name
     if (signal?.aborted) {
       throw readAbortedError(`${packageName} status`)
     }
-    const session = await openSession({ rules: statusRules(id), title: `catalog reads ${id}'s status` })
+    const session = await createSession(
+      { rules: statusRules(target), title: `catalog reads ${id}'s status` },
+      { ephemeral: true },
+    )
     if (signal?.aborted) {
       fireAndForgetClose(session)
       throw readAbortedError(`${packageName} status`)
