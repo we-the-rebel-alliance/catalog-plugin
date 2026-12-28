@@ -2,7 +2,8 @@
 
 ## 0.0.0-beta.5 (2026-12-28)
 
-- **Status session rules:** allows exact `<server>_<operation>` tool actions declared under a plugin's `methods.status.operations` inside the fenced status session, keeping `DENY_ALL` as rule 0 and `<plugin>.status` as rule 1. Resolves MCP aliases via `context.mcp.list()` with a five-second bound and longest-prefix disambiguation against other installed plugin names, falls back safely to the `default` alias if unavailable, rejects wildcard, malformed or duplicate operation names, and never emits wildcard rules for dotted operations.
+- **Status session rules:** allows exact `<pluginID>_<operation>` tool actions declared under a plugin's `methods.status.operations` inside the fenced status session, keeping `DENY_ALL` as rule 0 and `<pluginID>.status` as rule 1. Scopes bare operations strictly to the exact `default` server `<pluginID>` (non-default aliases are not guessed from `mcp.list()`), validates bare names against `/^[A-Za-z][A-Za-z0-9_-]{0,199}$/`, skips duplicates, and never emits wildcard rules for dotted operations.
+- **Status probe session marker:** passes `metadata: { ephemeral: true }` when creating short-lived status probe sessions.
 - **Release metadata:** updates the version, install pins, conformance fixture and `dist/index.js` bundle to `0.0.0-beta.5`.
 
 ## 0.0.0-beta.4 (2026-12-28)

@@ -14,7 +14,7 @@
  * holds no session, no plan and no grant beyond one call.
  */
 import type { Plugin } from "@opencode/plugin"
-import { DENY_ALL, accountProblem, serverOf, toolAction, type PermissionRule } from "@we-the-rebel-alliance/plugin-contract/access"
+import { DENY_ALL, serverOf, toolAction, type PermissionRule } from "@we-the-rebel-alliance/plugin-contract/access"
 import { listInstalledPlugins, type CatalogListing, type CatalogPlugin } from "@we-the-rebel-alliance/plugin-contract/catalog"
 import { SourceError } from "@we-the-rebel-alliance/plugin-contract/events"
 import type { ReadHost } from "@we-the-rebel-alliance/plugin-contract/read"
@@ -38,21 +38,8 @@ export interface CallHost extends Omit<ReadHost, "policy"> {
   installed(packageName: string): Promise<CatalogPlugin | undefined>
 }
 
-/** Maximum time to wait for `context.mcp.list()` when resolving aliases for a target's status session. */
-const MCP_LIST_TIMEOUT_MS = 5_000
-
-/** Characters never permitted in a status operation name: wildcards or whitespace (control chars checked separately). */
-const UNSAFE_OPERATION = /[\s*?]/
-
-/** True when `op` contains a wildcard, whitespace or ASCII control character. */
-function isUnsafeOperation(op: string): boolean {
-  if (UNSAFE_OPERATION.test(op)) return true
-  for (let i = 0; i < op.length; i += 1) {
-    const code = op.charCodeAt(i)
-    if (code <= 0x1f || code === 0x7f) return true
-  }
-  return false
-}
+/** Strict pattern for a bare MCP operation name permitted inside a fenced status session. */
+const SAFE_BARE_OPERATION = /^[A-Za-z][A-Za-z0-9_-]{0,199}$/
 
 /** Wildcard characters that would widen a permission rule action. */
 const WILDCARD = /[*?]/
@@ -66,10 +53,7 @@ function bareStatusOperations(target: CatalogPlugin): readonly string[] {
   const bare: string[] = []
   const seen = new Set<string>()
   for (const op of operations) {
-    if (typeof op !== "string" || op.length === 0) continue
-    if (isUnsafeOperation(op)) continue
-    // Dotted operations never emit `*:<op>` wildcards; no non-MCP account list is known before status runs.
-    if (op.includes(".")) continue
+    if (typeof op !== "string" || !SAFE_BARE_OPERATION.test(op)) continue
     if (seen.has(op)) continue
     seen.add(op)
     bare.push(op)
@@ -77,129 +61,28 @@ function bareStatusOperations(target: CatalogPlugin): readonly string[] {
   return bare
 }
 
-/** Extract MCP server names from either an array or `{ data: [...] }` response. */
-function mcpServerNames(raw: unknown): readonly string[] {
-  const entries = Array.isArray(raw)
-    ? raw
-    : typeof raw === "object" && raw !== null && Array.isArray((raw as { readonly data?: unknown }).data)
-      ? (raw as { readonly data: readonly unknown[] }).data
-      : []
-  const names: string[] = []
-  for (const entry of entries) {
-    if (typeof entry !== "object" || entry === null) continue
-    const name = (entry as { readonly name?: unknown }).name
-    if (typeof name === "string" && name.length > 0) names.push(name)
-  }
-  return names
-}
-
-/** True when `serverName` belongs to a different installed plugin rather than an alias of `pluginID`. */
-function isClaimedByOtherPlugin(serverName: string, pluginID: string, installedPluginIDs: readonly string[]): boolean {
-  return installedPluginIDs.some(
-    (other) => other !== pluginID && (serverName === other || (other.length > pluginID.length && serverName.startsWith(`${other}-`))),
-  )
-}
-
-/**
- * Resolve MCP aliases belonging to `pluginID`, disambiguating against other installed plugin IDs so `foo` never claims
- * `foo-bar` or `foo-bar-work`. Falls back safely to `["default"]` when `mcp.list()` is unavailable, errors or times out.
- */
-async function resolveMcpAliases(
-  context: Plugin.Context,
-  pluginID: string,
-  installedPluginIDs: readonly string[],
-  signal?: AbortSignal,
-): Promise<readonly string[]> {
-  if (signal?.aborted) {
-    throw readAbortedError(`${pluginID} status`)
-  }
-  const list = (context as { readonly mcp?: { readonly list?: () => Promise<unknown> } }).mcp?.list
-  if (typeof list !== "function") return ["default"]
-
-  let timer: ReturnType<typeof setTimeout> | undefined
-  let onAbort: (() => void) | undefined
-  let raw: unknown
-  try {
-    const pending = Promise.resolve(list.call(context.mcp))
-    // Observe late rejections if timeout or abort wins the race.
-    pending.catch(() => undefined)
-    const racers: Promise<unknown>[] = [
-      pending,
-      new Promise<never>((_resolve, reject) => {
-        timer = setTimeout(() => reject(new Error("mcp.list timed out")), MCP_LIST_TIMEOUT_MS)
-        timer.unref?.()
-      }),
-    ]
-    if (signal !== undefined) {
-      racers.push(
-        new Promise<never>((_resolve, reject) => {
-          onAbort = () => reject(readAbortedError(`${pluginID} status`))
-          signal.addEventListener("abort", onAbort, { once: true })
-        }),
-      )
-    }
-    raw = await Promise.race(racers)
-  } catch (error) {
-    if (signal?.aborted) throw error
-    return ["default"]
-  } finally {
-    if (timer !== undefined) clearTimeout(timer)
-    if (signal !== undefined && onAbort !== undefined) {
-      signal.removeEventListener("abort", onAbort)
-    }
-  }
-
-  const prefix = `${pluginID}-`
-  const matched = new Set<string>()
-  for (const name of mcpServerNames(raw)) {
-    if (name === pluginID) {
-      matched.add("default")
-      continue
-    }
-    if (!name.startsWith(prefix)) continue
-    if (isClaimedByOtherPlugin(name, pluginID, installedPluginIDs)) continue
-    const alias = name.slice(prefix.length)
-    if (accountProblem(alias) !== undefined) continue
-    if (!serverOf(pluginID, alias, [alias]).ok) continue
-    matched.add(alias)
-  }
-  if (matched.size === 0) return ["default"]
-  return [...matched].sort((left, right) => {
-    if (left === right) return 0
-    if (left === "default") return -1
-    if (right === "default") return 1
-    return left.localeCompare(right)
-  })
-}
-
 /**
  * The rules a status read runs under: everything denied first, then the target's own `status` method allowed, followed
- * by exact `<server>_<op>` rules for any safe bare MCP operations declared in `methods.status.operations`.
+ * by exact `<pluginID>_<op>` rules for any safe bare MCP operations declared in `methods.status.operations`.
+ *
+ * Only the exact `"default"` server is allowed because `context.mcp.list()` carries no plugin-owner metadata to
+ * distinguish non-default account aliases from unrelated MCP servers.
  */
-export function statusRules(
-  target: CatalogPlugin,
-  installedPluginIDs: readonly string[],
-  aliases: readonly string[] = ["default"],
-): readonly PermissionRule[] {
+export function statusRules(target: CatalogPlugin): readonly PermissionRule[] {
   const pluginID = target.manifest.plugin.name
   const rules: PermissionRule[] = [DENY_ALL, { action: `${pluginID}.status`, resource: "*", effect: "allow" }]
   const bareOps = bareStatusOperations(target)
   if (bareOps.length === 0) return rules
+  const server = serverOf(pluginID, "default", ["default"])
+  if (!server.ok) return rules
   const seen = new Set<string>([`${pluginID}.status\u0000*`])
-  const candidateAliases = aliases.length === 0 ? ["default"] : aliases
-  const validAliases = candidateAliases.filter((alias) => accountProblem(alias) === undefined)
-  for (const alias of validAliases) {
-    const server = serverOf(pluginID, alias, validAliases)
-    if (!server.ok) continue
-    if (alias !== "default" && isClaimedByOtherPlugin(server.value, pluginID, installedPluginIDs)) continue
-    for (const op of bareOps) {
-      const action = toolAction(server.value, op)
-      if (WILDCARD.test(action)) continue
-      const key = `${action}\u0000*`
-      if (seen.has(key)) continue
-      seen.add(key)
-      rules.push({ action, resource: "*", effect: "allow" })
-    }
+  for (const op of bareOps) {
+    const action = toolAction(server.value, op)
+    if (WILDCARD.test(action)) continue
+    const key = `${action}\u0000*`
+    if (seen.has(key)) continue
+    seen.add(key)
+    rules.push({ action, resource: "*", effect: "allow" })
   }
   return rules
 }
@@ -211,34 +94,7 @@ export function callHost(
 ): CallHost {
   const { agent, sessionID: parentID, traceparent, tracestate } = caller
   let cached: Promise<CatalogListing> | undefined
-  const hostPluginIDs = new Set<string>()
-  const trackingHost: Plugin.Context = new Proxy(context, {
-    get(target, prop, receiver) {
-      if (prop === "plugin") {
-        const plugin = Reflect.get(target, prop, receiver) as Plugin.Context["plugin"]
-        if (plugin === undefined || typeof plugin.list !== "function") return plugin
-        return new Proxy(plugin, {
-          get(pluginTarget, pluginProp, pluginReceiver) {
-            if (pluginProp === "list") {
-              return async (...args: Parameters<Plugin.Context["plugin"]["list"]>) => {
-                const answer = await pluginTarget.list(...args)
-                const entries = (answer as { readonly data?: readonly { readonly id?: unknown }[] } | undefined)?.data
-                if (Array.isArray(entries)) {
-                  for (const entry of entries) {
-                    if (typeof entry?.id === "string" && entry.id.length > 0) hostPluginIDs.add(entry.id)
-                  }
-                }
-                return answer
-              }
-            }
-            return Reflect.get(pluginTarget, pluginProp, pluginReceiver)
-          },
-        })
-      }
-      return Reflect.get(target, prop, receiver)
-    },
-  })
-  const listing = (): Promise<CatalogListing> => (cached ??= listInstalledPlugins(trackingHost))
+  const listing = (): Promise<CatalogListing> => (cached ??= listInstalledPlugins(context))
 
   const installed = async (packageName: string): Promise<CatalogPlugin | undefined> => (await listing()).plugins.find((entry) => entry.package === packageName)
 
@@ -251,11 +107,15 @@ export function callHost(
     return target.manifest.plugin.name
   }
 
-  const openSession: ReadHost["openSession"] = async ({ rules, title }) => {
+  const createSession = async (
+    { rules, title }: { readonly rules: readonly PermissionRule[]; readonly title: string },
+    metadata?: { readonly ephemeral: true },
+  ) => {
     const session = await context.session.create({
       agent,
       title,
       ...(typeof parentID === "string" && parentID !== "" ? { parentID } : {}),
+      ...(metadata === undefined ? {} : { metadata: { ...metadata } }),
       permissions: [...rules],
     })
     return {
@@ -265,6 +125,8 @@ export function callHost(
       },
     }
   }
+
+  const openSession: ReadHost["openSession"] = (request) => createSession(request)
 
   const call: ReadHost["call"] = async ({ package: packageName, method, sessionID, input, grant, consumer, signal }) => {
     const id = await pluginID(packageName)
@@ -291,8 +153,7 @@ export function callHost(
 
   const statuses = new Map<string, Promise<unknown>>()
   const readStatus = async (packageName: string, signal?: AbortSignal): Promise<unknown> => {
-    const all = await listing()
-    const target = all.plugins.find((entry) => entry.package === packageName)
+    const target = await installed(packageName)
     if (target === undefined) {
       throw new SourceError({ code: "UNAVAILABLE", what: `${packageName} is not installed`, next: "Read catalog.list to see the installed plugins, then ask for one of them." })
     }
@@ -300,19 +161,10 @@ export function callHost(
     if (signal?.aborted) {
       throw readAbortedError(`${packageName} status`)
     }
-    const installedIDs = [...new Set([...all.plugins.map((entry) => entry.manifest.plugin.name), ...hostPluginIDs])]
-    const bareOps = bareStatusOperations(target)
-    const aliases =
-      bareOps.length === 0
-        ? ["default"]
-        : await resolveMcpAliases(context, id, installedIDs, signal).catch((error) => {
-            if (signal?.aborted) throw readAbortedError(`${packageName} status`)
-            throw error
-          })
-    if (signal?.aborted) {
-      throw readAbortedError(`${packageName} status`)
-    }
-    const session = await openSession({ rules: statusRules(target, installedIDs, aliases), title: `catalog reads ${id}'s status` })
+    const session = await createSession(
+      { rules: statusRules(target), title: `catalog reads ${id}'s status` },
+      { ephemeral: true },
+    )
     if (signal?.aborted) {
       fireAndForgetClose(session)
       throw readAbortedError(`${packageName} status`)

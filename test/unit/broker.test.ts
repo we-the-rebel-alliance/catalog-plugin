@@ -1,4 +1,4 @@
-/** Broker host session-parenting and fenced status permission rule tests. */
+/** Broker host session-parenting, ephemeral status marker and fenced status permission rule tests. */
 import assert from "node:assert/strict"
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -82,25 +82,12 @@ function writeLocalPlugins(specs: readonly { readonly name: string; readonly ope
 function makeFakeContext(
   plugins: readonly { readonly id: string; readonly path: string }[],
   options: {
-    readonly mcp?: { readonly list?: () => Promise<unknown> }
+    readonly mcpList?: () => Promise<unknown>
   } = {},
 ) {
   const created: Array<Record<string, unknown>> = []
   const removed: Array<Record<string, unknown>> = []
   let mcpListCalls = 0
-  const mcp =
-    options.mcp === undefined
-      ? undefined
-      : {
-          ...(options.mcp.list === undefined
-            ? {}
-            : {
-                list: () => {
-                  mcpListCalls += 1
-                  return options.mcp?.list?.()
-                },
-              }),
-        }
   const context = {
     session: {
       create: async (input: Record<string, unknown>) => {
@@ -120,7 +107,16 @@ function makeFakeContext(
         })),
       }),
     },
-    ...(mcp === undefined ? {} : { mcp }),
+    ...(options.mcpList === undefined
+      ? {}
+      : {
+          mcp: {
+            list: () => {
+              mcpListCalls += 1
+              return options.mcpList?.()
+            },
+          },
+        }),
     rpc: () => ({
       status: async () => ({ state: "ready", accounts: [] }),
     }),
@@ -128,7 +124,7 @@ function makeFakeContext(
   return { context, created, removed, mcpListCalls: () => mcpListCalls }
 }
 
-test("callHost openSession passes caller sessionID as parentID while preserving fenced permissions", async () => {
+test("callHost openSession passes caller sessionID as parentID without forcing metadata", async () => {
   const created: Array<Record<string, unknown>> = []
   const removed: Array<Record<string, unknown>> = []
   const fakeContext = {
@@ -152,120 +148,67 @@ test("callHost openSession passes caller sessionID as parentID while preserving 
   assert.equal(created.length, 1)
   assert.equal(created[0]?.agent, "build")
   assert.equal(created[0]?.parentID, "ses_caller_99")
+  assert.equal(Object.hasOwn(created[0] ?? {}, "metadata"), false)
   assert.deepEqual(created[0]?.permissions, rules)
   await opened.close()
   assert.deepEqual(removed, [{ sessionID: "ses_ephemeral_1" }])
 })
 
-test("callHost.status allows declared bare MCP status operation for default alias", async (t) => {
-  const local = writeLocalPlugins([{ name: "docusign", operations: ["getUserInfo"] }])
+test("callHost.status allows declared bare MCP status operation only for the default server and skips mcp.list", async (t) => {
+  const local = writeLocalPlugins([
+    { name: "docusign", operations: ["getUserInfo"] },
+    { name: "google", operations: ["getUserInfo"] },
+  ])
   t.after(local.cleanup)
 
-  for (const [label, response] of [
-    ["data envelope", { data: [{ name: "docusign" }] }],
-    ["plain array", [{ name: "docusign" }]],
-  ] as const) {
-    const fake = makeFakeContext(local.plugins, { mcp: { list: async () => response } })
-    const host = callHost(fake.context, CALLER)
-    const plugin = local.plugins[0]
-    assert.ok(plugin !== undefined)
-    await host.status({ package: plugin.package })
-    assert.equal(fake.mcpListCalls(), 1, label)
-    assert.deepEqual(
-      fake.created[0]?.permissions,
-      [
-        DENY_ALL,
-        { action: "docusign.status", resource: "*", effect: "allow" },
-        { action: "docusign_getUserInfo", resource: "*", effect: "allow" },
-      ],
-      label,
-    )
-  }
-})
-
-test("callHost.status allows declared bare MCP status operation for default and non-default aliases", async (t) => {
-  const local = writeLocalPlugins([{ name: "docusign", operations: ["getUserInfo"] }])
-  t.after(local.cleanup)
   const fake = makeFakeContext(local.plugins, {
-    mcp: { list: async () => ({ data: [{ name: "docusign" }, { name: "docusign-work" }] }) },
+    mcpList: async () => ({
+      data: [{ name: "docusign" }, { name: "docusign-work" }, { name: "google" }, { name: "google-drive" }],
+    }),
   })
   const host = callHost(fake.context, CALLER)
-  const plugin = local.plugins[0]
-  assert.ok(plugin !== undefined)
-  await host.status({ package: plugin.package })
+  const docusign = local.plugins[0]
+  const google = local.plugins[1]
+  assert.ok(docusign !== undefined && google !== undefined)
+
+  await host.status({ package: docusign.package })
+  await host.status({ package: google.package })
+
+  assert.equal(fake.mcpListCalls(), 0)
   assert.deepEqual(fake.created[0]?.permissions, [
     DENY_ALL,
     { action: "docusign.status", resource: "*", effect: "allow" },
     { action: "docusign_getUserInfo", resource: "*", effect: "allow" },
-    { action: "docusign-work_getUserInfo", resource: "*", effect: "allow" },
+  ])
+  assert.deepEqual(fake.created[1]?.permissions, [
+    DENY_ALL,
+    { action: "google.status", resource: "*", effect: "allow" },
+    { action: "google_getUserInfo", resource: "*", effect: "allow" },
   ])
 })
 
-test("callHost.status allows only matched non-default alias when default server is absent", async (t) => {
+test("callHost.status marks status probe sessions with metadata.ephemeral true", async (t) => {
   const local = writeLocalPlugins([{ name: "docusign", operations: ["getUserInfo"] }])
   t.after(local.cleanup)
-  const fake = makeFakeContext(local.plugins, {
-    mcp: { list: async () => ({ data: [{ name: "docusign-work" }] }) },
-  })
+  const fake = makeFakeContext(local.plugins)
   const host = callHost(fake.context, CALLER)
   const plugin = local.plugins[0]
   assert.ok(plugin !== undefined)
+
   await host.status({ package: plugin.package })
-  assert.deepEqual(fake.created[0]?.permissions, [
-    DENY_ALL,
-    { action: "docusign.status", resource: "*", effect: "allow" },
-    { action: "docusign-work_getUserInfo", resource: "*", effect: "allow" },
-  ])
+  assert.equal(fake.created.length, 1)
+  assert.equal(fake.created[0]?.agent, "build")
+  assert.equal(fake.created[0]?.parentID, "ses_caller_99")
+  assert.equal(fake.created[0]?.title, "catalog reads docusign's status")
+  assert.deepEqual(fake.created[0]?.metadata, { ephemeral: true })
+  assert.deepEqual(fake.removed, [{ sessionID: "ses_ephemeral_1" }])
 })
 
-test("callHost.status disambiguates MCP server prefixes against longer installed plugin IDs", async (t) => {
-  const local = writeLocalPlugins([{ name: "foo", operations: ["ping"] }])
-  t.after(local.cleanup)
-  const foo = local.plugins[0]
-  assert.ok(foo !== undefined)
-  // Include a longer plugin ID ("foo-bar") reported by the host plugin list alongside "foo".
-  const fake = makeFakeContext([...local.plugins, { id: "foo-bar", path: "/nonexistent/foo-bar" }], {
-    mcp: {
-      list: async () => ({
-        data: [{ name: "foo" }, { name: "foo-bar" }, { name: "foo-bar-work" }],
-      }),
-    },
-  })
-  const host = callHost(fake.context, CALLER)
-
-  await host.status({ package: foo.package })
-  assert.deepEqual(fake.created[0]?.permissions, [
-    DENY_ALL,
-    { action: "foo.status", resource: "*", effect: "allow" },
-    { action: "foo_ping", resource: "*", effect: "allow" },
-  ])
-})
-
-test("statusRules enforces longest-prefix disambiguation directly for both foo and foo-bar", () => {
-  const foo = makeCatalogPlugin("foo", ["ping"])
-  assert.deepEqual(statusRules(foo, ["foo", "foo-bar"], ["default", "bar"]), [
-    DENY_ALL,
-    { action: "foo.status", resource: "*", effect: "allow" },
-    { action: "foo_ping", resource: "*", effect: "allow" },
-  ])
-  const fooBarBase = makeCatalogPlugin("foobar", ["ping"])
-  const fooBar: CatalogPlugin = {
-    ...fooBarBase,
-    manifest: { ...fooBarBase.manifest, plugin: { ...fooBarBase.manifest.plugin, name: "foo-bar" } },
-  }
-  assert.deepEqual(statusRules(fooBar, ["foo", "foo-bar"], ["default", "work"]), [
-    DENY_ALL,
-    { action: "foo-bar.status", resource: "*", effect: "allow" },
-    { action: "foo-bar_ping", resource: "*", effect: "allow" },
-    { action: "foo-bar-work_ping", resource: "*", effect: "allow" },
-  ])
-})
-
-test("callHost.status keeps unchanged rules and skips mcp.list when no operations are declared", async (t) => {
+test("callHost.status keeps unchanged rules when no operations are declared", async (t) => {
   const local = writeLocalPlugins([{ name: "plain" }])
   t.after(local.cleanup)
   const fake = makeFakeContext(local.plugins, {
-    mcp: { list: async () => ({ data: [{ name: "plain" }, { name: "plain-work" }] }) },
+    mcpList: async () => ({ data: [{ name: "plain" }, { name: "plain-work" }] }),
   })
   const host = callHost(fake.context, CALLER)
   const plugin = local.plugins[0]
@@ -278,61 +221,9 @@ test("callHost.status keeps unchanged rules and skips mcp.list when no operation
   ])
 })
 
-test("callHost.status falls back safely to default alias when mcp.list is missing, throws or times out", async (t) => {
-  const local = writeLocalPlugins([{ name: "docusign", operations: ["getUserInfo"] }])
-  t.after(local.cleanup)
-  const plugin = local.plugins[0]
-  assert.ok(plugin !== undefined)
-  const expected = [
-    DENY_ALL,
-    { action: "docusign.status", resource: "*", effect: "allow" },
-    { action: "docusign_getUserInfo", resource: "*", effect: "allow" },
-  ]
-
-  // Missing context.mcp entirely.
-  const noMcp = makeFakeContext(local.plugins)
-  await callHost(noMcp.context, CALLER).status({ package: plugin.package })
-  assert.deepEqual(noMcp.created[0]?.permissions, expected)
-
-  // context.mcp present without list().
-  const noList = makeFakeContext(local.plugins, { mcp: {} })
-  await callHost(noList.context, CALLER).status({ package: plugin.package })
-  assert.deepEqual(noList.created[0]?.permissions, expected)
-
-  // list() throws synchronously.
-  const syncThrow = makeFakeContext(local.plugins, {
-    mcp: {
-      list: () => {
-        throw new Error("sync boom")
-      },
-    },
-  })
-  await callHost(syncThrow.context, CALLER).status({ package: plugin.package })
-  assert.deepEqual(syncThrow.created[0]?.permissions, expected)
-
-  // list() rejects asynchronously.
-  const asyncReject = makeFakeContext(local.plugins, {
-    mcp: { list: async () => Promise.reject(new Error("async boom")) },
-  })
-  await callHost(asyncReject.context, CALLER).status({ package: plugin.package })
-  assert.deepEqual(asyncReject.created[0]?.permissions, expected)
-
-  // list() hangs past the 5 s bound.
-  t.mock.timers.enable({ apis: ["setTimeout"] })
-  const hung = makeFakeContext(local.plugins, {
-    mcp: { list: () => new Promise(() => undefined) },
-  })
-  const pending = callHost(hung.context, CALLER).status({ package: plugin.package })
-  for (let i = 0; i < 10; i += 1) {
-    await new Promise<void>((resolve) => setImmediate(resolve))
-  }
-  t.mock.timers.tick(5_000)
-  await pending
-  assert.deepEqual(hung.created[0]?.permissions, expected)
-})
-
-test("statusRules skips wildcard, malformed, duplicate and dotted operations", () => {
+test("statusRules skips malformed, wildcard, duplicate, oversized, leading-non-letter and dotted operations", () => {
   const base = makeCatalogPlugin("docusign", ["getUserInfo"])
+  const oversized = `a${"b".repeat(200)}`
   const target: CatalogPlugin = {
     ...base,
     manifest: {
@@ -341,15 +232,31 @@ test("statusRules skips wildcard, malformed, duplicate and dotted operations", (
         status: {
           class: "read",
           accounts: "none",
-          operations: ["getUserInfo", "get*", "get?Info", "bad op", "bad\nline", "*", "accounts.read", "getUserInfo"],
+          operations: [
+            "",
+            "getUserInfo",
+            "get_user-2",
+            "get*",
+            "get?Info",
+            "bad op",
+            "bad\nline",
+            "*",
+            "1leadingDigit",
+            "_leadingUnderscore",
+            "-leadingHyphen",
+            oversized,
+            "accounts.read",
+            "getUserInfo",
+          ],
         },
       },
     },
   }
-  assert.deepEqual(statusRules(target, ["docusign"], ["default"]), [
+  assert.deepEqual(statusRules(target), [
     DENY_ALL,
     { action: "docusign.status", resource: "*", effect: "allow" },
     { action: "docusign_getUserInfo", resource: "*", effect: "allow" },
+    { action: "docusign_get_user-2", resource: "*", effect: "allow" },
   ])
 })
 
@@ -357,7 +264,7 @@ test("callHost.status never emits wildcard rules for dotted-only operations", as
   const local = writeLocalPlugins([{ name: "rest", operations: ["accounts.read", "users.me"] }])
   t.after(local.cleanup)
   const fake = makeFakeContext(local.plugins, {
-    mcp: { list: async () => ({ data: [{ name: "rest" }, { name: "rest-work" }] }) },
+    mcpList: async () => ({ data: [{ name: "rest" }, { name: "rest-work" }] }),
   })
   const host = callHost(fake.context, CALLER)
   const plugin = local.plugins[0]
@@ -368,23 +275,4 @@ test("callHost.status never emits wildcard rules for dotted-only operations", as
     DENY_ALL,
     { action: "rest.status", resource: "*", effect: "allow" },
   ])
-})
-
-test("callHost.status aborts cleanly while mcp.list is pending without opening a session", async (t) => {
-  const local = writeLocalPlugins([{ name: "docusign", operations: ["getUserInfo"] }])
-  t.after(local.cleanup)
-  const controller = new AbortController()
-  const fake = makeFakeContext(local.plugins, {
-    mcp: {
-      list: () => {
-        setImmediate(() => controller.abort(new Error("cancelled")))
-        return new Promise(() => undefined)
-      },
-    },
-  })
-  const host = callHost(fake.context, CALLER)
-  const plugin = local.plugins[0]
-  assert.ok(plugin !== undefined)
-  await assert.rejects(() => host.status({ package: plugin.package, signal: controller.signal }), /was aborted/)
-  assert.equal(fake.created.length, 0)
 })
