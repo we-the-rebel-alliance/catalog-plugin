@@ -61,11 +61,11 @@ never falls through to an embedded read.
 - **Not for:** a plugin runtime, a provider connector or a grant verifier. OpenCode hosts and loads the plugins,
   [plugin-contract](https://github.com/we-the-rebel-alliance/plugin-contract) holds the protocol, the conformance suite
   and the fence, and each provider's plugin holds its own integration with its vendor's API or MCP server.
-- **Publishes:** the beta tag `v0.0.0-beta.7` and its GitHub Release, carrying the packed npm tarball of
+- **Publishes:** the beta tag `v0.0.0-beta.8` and its GitHub Release, carrying the packed npm tarball of
   `@we-the-rebel-alliance/catalog-plugin`, the plugin-kit conformance report `conformance.json` and `SHA256SUMS`. The
   tag installs the committed `dist/index.js`, whose manifest is at `capabilities.version` 2 and pins presentation v1.
   Nothing is published to npm.
-- **Consumes:** the contract kit `@we-the-rebel-alliance/plugin-contract` v0.0.0-beta.8, at commit `e8a2dbce6b531a683e8015b1d7c0f1b91029b831` (`package-lock.json` resolves the same commit), and OpenCode's plugin API and SDK 2.6.7, pinned by version and `sha512`
+- **Consumes:** the contract kit `@we-the-rebel-alliance/plugin-contract` v0.8.2, at commit `93da62e3542d38674257fe7ce23a1ff10a3ec85c` (`package-lock.json` resolves the same commit), and OpenCode's plugin API and SDK 2.6.7, pinned by version and `sha512`
   integrity. OpenCode 2.6.7 is the supported beta target with `tested` empty pending release qualification; other
   versions start and report themselves as untested, refusing only when a required API is missing. It reaches no
   vendor API and no MCP server.
@@ -75,7 +75,7 @@ never falls through to an embedded read.
 
 Hosts can load `./package.json` and `./presentation.v1.json` from the installed package without starting the plugin.
 Use `./icon.svg`, `./icon-128.png` or `./icon-256.png` for the plugin. Supply your own product name, logo and theme through
-[the presentation API](https://github.com/we-the-rebel-alliance/plugin-contract/blob/v0.0.0-beta.8/docs/reference/presentation.md).
+[the presentation API](https://github.com/we-the-rebel-alliance/plugin-contract/blob/v0.8.2/docs/reference/presentation.md).
 This plugin declares no account flow, no provider sign-in and no connection setup; an account-free installation shows
 it as ready without credentials.
 
@@ -88,7 +88,7 @@ it as ready without credentials.
   is then not used. Nothing comes from permission rules, metadata or caller JSON. A request can never supply or widen a grant, drop a restriction,
   supply a principal, reuse a stale cursor or bypass the typed `$me` check. `broker_act_commit` asks the person every time.
 - **The target's rules stay final.** The target plugin's own `access` setting and its method rules apply on top of the
-  catalogue's, so a method the target turned off is refused even in a fenced read or an ask.
+  catalogue's. A grant cannot turn on a disabled method or a source listed in that account's `disabledSources`.
 - **Preview, then commit.** A preview writes nothing, and the commit asks the person first. With a
   host authority installed, a target action whose declared effects include `spend` also needs a finite host spending ceiling, a structured USD
   preview bound within it and structured measured commit usage within the approved bound; absent or over-limit evidence
@@ -100,10 +100,10 @@ it as ready without credentials.
 
 ## 30-second start
 
-`v0.0.0-beta.7` is a beta release for OpenCode 2.6.7.
+`v0.0.0-beta.8` is a beta release for OpenCode 2.6.7.
 
 ```sh
-opencode plugin add github:we-the-rebel-alliance/catalog-plugin#v0.0.0-beta.7
+opencode plugin add github:we-the-rebel-alliance/catalog-plugin#v0.0.0-beta.8
 opencode
 ```
 

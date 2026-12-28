@@ -173,10 +173,18 @@ const STATUS_IDENTITY_MAX = 320
 const STATUS_REASON_MAX = 160
 const STATUS_KEYS = new Set(["name", "version", "host", "state", "accounts", "unguardedAgents", "nextStep"])
 const HOST_KEYS = new Set(["version", "range", "tested", "note"])
-const ACCOUNT_KEYS = new Set(["alias", "state", "integrationID", "server", "credentials", "owner", "reason", "shortfalls"])
+const ACCOUNT_KEYS = new Set(["alias", "state", "integrationID", "server", "credentials", "owner", "reason", "shortfalls", "disabledSources"])
 const CREDENTIAL_KEYS = new Set(["credentialID", "active", "email", "workspace", "user"])
 const SHORTFALL_KEYS = new Set(["what", "fix", "signIn"])
 const statusText = (value: unknown, max = STATUS_IDENTITY_MAX): value is string => typeof value === "string" && value.length > 0 && value.length <= max
+
+type Sources = readonly { readonly id: string }[]
+
+export function validDisabledSources(value: unknown, sources?: Sources): value is string[] {
+  return Array.isArray(value) && value.length > 0 && new Set(value).size === value.length &&
+    value.every((id) => statusText(id) && id.trim() === id && !/\p{Cc}/u.test(id) &&
+      (sources === undefined || sources.some((source) => source.id === id)))
+}
 
 /** Only the keys a status object defines; an unknown key would relay untrusted content the contract does not name. */
 function unknownKeys(value: Record<string, unknown>, allowed: ReadonlySet<string>, where: string, problems: string[]): void {
@@ -187,7 +195,7 @@ function unknownKeys(value: Record<string, unknown>, allowed: ReadonlySet<string
  * A target plugin's `status` answer, checked strictly against the shape contract §11 defines. The catalog relays it;
  * it does not invent one, and a status it cannot read is reported as refused rather than guessed.
  */
-export function checkStatus(value: unknown): { readonly ok: true; readonly status: unknown } | { readonly ok: false; readonly code: "SCHEMA_VIOLATION"; readonly message: string } {
+export function checkStatus(value: unknown, sources?: Sources): { readonly ok: true; readonly status: unknown } | { readonly ok: false; readonly code: "SCHEMA_VIOLATION"; readonly message: string } {
   const problems: string[] = []
   if (!plain(value)) problems.push("status is not an object")
   else {
@@ -223,6 +231,9 @@ export function checkStatus(value: unknown): { readonly ok: true; readonly statu
         if (entry.integrationID !== undefined && !statusText(entry.integrationID)) problems.push(`${where}.integrationID must be a non-empty string of at most ${STATUS_IDENTITY_MAX}`)
         if (entry.server !== undefined && !statusText(entry.server)) problems.push(`${where}.server must be a non-empty string of at most ${STATUS_IDENTITY_MAX}`)
         if (entry.owner !== undefined && !plain(entry.owner)) problems.push(`${where}.owner must be an object`)
+        if (entry.disabledSources !== undefined && !validDisabledSources(entry.disabledSources, sources)) {
+          problems.push(`${where}.disabledSources must be a non-empty list of unique source ids`)
+        }
         if (entry.reason !== undefined && (typeof entry.reason !== "string" || entry.reason.length === 0 || entry.reason.length > STATUS_REASON_MAX)) {
           problems.push(`${where}.reason must be a string of at most ${STATUS_REASON_MAX} characters`)
         }

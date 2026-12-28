@@ -89,6 +89,12 @@ test("a status answer is relayed only when it keeps contract §11's shape", () =
     nextStep: null,
   }
   assert.equal(checkStatus(status).ok, true)
+  const withDisabled = (disabledSources: unknown) =>
+    checkStatus({ ...status, accounts: [{ alias: "work", state: "ready", disabledSources }] }, [{ id: "harbour.notes" }])
+  assert.equal(withDisabled(["harbour.notes"]).ok, true)
+  for (const bad of [false, null, [], [null], [""], [" a"], ["harbour.notes", "harbour.notes"], ["x".repeat(321)], ["notes"]]) {
+    assert.equal(withDisabled(bad).ok, false)
+  }
   assert.equal(checkStatus({ ...status, state: "fine" }).ok, false)
   assert.equal(checkStatus({ ...status, accounts: "work" }).ok, false)
   assert.equal(checkStatus({ ...status, host: { version: "2.6.7" } }).ok, false)

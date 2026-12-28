@@ -364,6 +364,17 @@ test("empty, partial, dropped, wider, legacy and stale scopes are refused before
   }
 })
 
+test("a host grant cannot enable a disabled source", async () => {
+  const grants = grantsFor(harbour)
+  const request = await sealedRequest(brokerRequest(harbour), grants)
+  const { host, counts } = fakeHost(harbour, { accounts: [{ alias: request.account, state: "ready", disabledSources: [request.source] }] })
+  const answer = brokerAnswerOf(await handlersFor(runtimeFor(host, grants)).broker_read?.run({ request }, makeCall()))
+  assert.equal(answer.ok, false)
+  if (!answer.ok) assert.equal(answer.code, "SOURCE_DISABLED")
+  assert.equal(counts.sessions, 0)
+  assert.equal(counts.calls.length, 0)
+})
+
 test("a full restricted selection reads, and declared required/optional snapshot params are preserved", async () => {
   const scoped = grantsFor(snap, { scope: { spaces: ["s2", "s1"], labels: ["x"] }, grantId: "grn_scoped" })
   const { host, counts } = fakeHost(snap)

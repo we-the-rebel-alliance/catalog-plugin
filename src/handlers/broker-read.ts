@@ -59,7 +59,7 @@ import { invocationFrom, type HostCursorKey } from "../host/authority.ts"
 import type { CallHost } from "../host/broker.ts"
 import { accountFor, declaredSource, resolveTarget } from "../host/target.ts"
 import { catalogReadPolicy, resolveAuthority, type CallerIdentity } from "../host/policy.ts"
-import { isBrokerRequest, isLegacyBrokerRequest, type LegacyBrokerRequest } from "../requests.ts"
+import { isBrokerRequest, isLegacyBrokerRequest, type LegacyBrokerRequest, validDisabledSources } from "../requests.ts"
 import {
   closeSessionBounded,
   createReadBudget,
@@ -74,16 +74,17 @@ import type { HandlerRuntime } from "./index.ts"
 /** Wrap a target's `status` RPC with the per-read timeout budget and abort signal. */
 function withTimedStatus(
   host: CallHost,
-  target: { readonly package: string },
+  target: { readonly package: string; readonly manifest: { readonly sources: readonly { readonly id: string }[] } },
   sourceId: string,
+  account: string | undefined,
   budget: ReadTimeoutBudget,
   getCallerSignal: () => AbortSignal | undefined,
   onAbandoned: () => void,
 ): { status(request: { readonly package: string }): Promise<unknown> } {
   return {
-    status: (request) => {
+    status: async (request) => {
       const callerSignal = getCallerSignal()
-      return raceWithReadTimeout(
+      const answer = await raceWithReadTimeout(
         (signal) => host.status({ package: request.package, signal }),
         budget.timeoutMs,
         `${target.package} (${sourceId}) status`,
@@ -94,6 +95,20 @@ function withTimedStatus(
           onAbort: onAbandoned,
         },
       )
+      // Check each status used to fence a read. Never remove an alias to
+      // resolve an ambiguous request, or let a grant override a disabled feed.
+      if (plain(answer) && Array.isArray(answer.accounts)) {
+        for (const entry of answer.accounts) {
+          if (!plain(entry) || (account !== undefined && account !== entry.alias) || entry.disabledSources === undefined) continue
+          if (!validDisabledSources(entry.disabledSources, target.manifest.sources)) {
+            throw new RegisterError(refusal("SCHEMA_VIOLATION", "invalid disabled sources in account status", "Check the plugin status."))
+          }
+          if (entry.disabledSources.includes(sourceId)) {
+            throw new RegisterError(refusal("SOURCE_DISABLED", `${sourceId} is disabled for this account`, "Check the account source settings."))
+          }
+        }
+      }
+      return answer
     },
   }
 }
@@ -200,7 +215,7 @@ async function readWithOptionGrants(runtime: HandlerRuntime, request: LegacyBrok
   let abandoned = false
   let autoCheckout: AutoGrantCheckout | undefined
   const getCallerSignal = (): AbortSignal | undefined => autoCheckout?.signal ?? call.signal
-  const timedHost = withTimedStatus(host, target, source.id, budget, getCallerSignal, () => {
+  const timedHost = withTimedStatus(host, target, source.id, request.account, budget, getCallerSignal, () => {
     abandoned = true
   })
   const grants = runtime.grants ?? []
@@ -536,7 +551,7 @@ export function brokerReadHandler(runtime: HandlerRuntime): MethodHandler {
         const source = declaredSource(target, request.source)
         const budget = createReadBudget(runtime.brokerReadTimeoutMs ?? DEFAULT_BROKER_READ_TIMEOUT_MS)
         let abandoned = false
-        const timedHost = withTimedStatus(host, target, source.id, budget, () => call.signal, () => {
+        const timedHost = withTimedStatus(host, target, source.id, request.account, budget, () => call.signal, () => {
           abandoned = true
         })
         const hostPolicy = catalogReadPolicy({ target, authority: runtime.authority, invocation, clock: runtime.clock })

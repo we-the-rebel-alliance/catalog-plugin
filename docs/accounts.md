@@ -9,6 +9,11 @@ alias, and the catalogue resolves it against the target's own `status.accounts` 
 target with no accounts uses the implicit `default`; an alias the target does not serve is `ACCOUNT_UNKNOWN`, and an
 alias outside the grant is `PERMISSION_DENIED` before any session.
 
+Each alias can report `disabledSources`, a non-empty list of distinct `source.id` values from that plugin's manifest.
+Omit it when all sources are enabled. The listing preserves the list. A read checks the target's current status and
+refuses a disabled source with `SOURCE_DISABLED`, even with a valid grant. Other sources and aliases keep their grants.
+Malformed lists or unknown source ids cause `SCHEMA_VIOLATION`.
+
 The alias never reaches the catalogue's own gate. Its methods are declared `accounts: "none"`, so an `account` key at
 the top of a method's input is `INPUT_INVALID`; the target's alias travels inside the broker request, where the target
 plugin's account machinery reads it.
