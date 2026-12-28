@@ -343,7 +343,7 @@ async function readWithOptionGrants(runtime: HandlerRuntime, request: LegacyBrok
     let session: Awaited<ReturnType<typeof host.openSession>>
     try {
       session = await raceWithReadTimeout(
-        () => host.openSession({ rules: rules.value, title: `${request.consumer} reads ${source.id}` }),
+        () => host.openSession({ rules: rules.value, title: `${request.consumer} reads ${source.id}`, metadata: { ephemeral: true } }),
         budget.timeoutMs,
         `${target.package} (${source.id}) session`,
         {
@@ -665,7 +665,7 @@ export function brokerReadHandler(runtime: HandlerRuntime): MethodHandler {
           policy: hostPolicy,
           async openSession(sessionRequest) {
             const session = await raceWithReadTimeout(
-              () => host.openSession(sessionRequest),
+              () => host.openSession({ ...sessionRequest, metadata: { ephemeral: true } }),
               budget.timeoutMs,
               `${target.package} (${source.id}) session`,
               {

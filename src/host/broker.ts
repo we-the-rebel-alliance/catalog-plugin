@@ -29,7 +29,11 @@ type MethodCall = (envelope: unknown, options?: { readonly signal?: AbortSignal 
  * installed plugins once per call; `openSession`, `status` and `call` are the contract's `ReadHost`, so `read` and `act`
  * drive a target exactly as they drive an embedded plugin.
  */
-export interface CallHost extends Omit<ReadHost, "policy"> {
+export interface CallHost extends Omit<ReadHost, "policy" | "openSession"> {
+  /** Open a fenced session for one broker call, optionally marking it ephemeral. */
+  openSession(
+    request: Parameters<ReadHost["openSession"]>[0] & { readonly metadata?: { readonly ephemeral: true } },
+  ): ReturnType<ReadHost["openSession"]>
   /** The target's own `status` answer, read through the RPC door. Required: the catalog always has it. */
   status(request: { readonly package: string; readonly signal?: AbortSignal }): Promise<unknown>
   /** The installed packages, validated, hashed and with every package that could not be read beside them. */
@@ -126,7 +130,7 @@ export function callHost(
     }
   }
 
-  const openSession: ReadHost["openSession"] = (request) => createSession(request)
+  const openSession: CallHost["openSession"] = (request) => createSession(request, request.metadata)
 
   const call: ReadHost["call"] = async ({ package: packageName, method, sessionID, input, grant, consumer, signal }) => {
     const id = await pluginID(packageName)

@@ -154,6 +154,32 @@ test("callHost openSession passes caller sessionID as parentID without forcing m
   assert.deepEqual(removed, [{ sessionID: "ses_ephemeral_1" }])
 })
 
+test("callHost openSession forwards explicit ephemeral metadata when requested", async () => {
+  const created: Array<Record<string, unknown>> = []
+  const fakeContext = {
+    session: {
+      create: async (input: Record<string, unknown>) => {
+        created.push(input)
+        return { id: "ses_ephemeral_2" }
+      },
+      remove: async () => undefined,
+    },
+    plugin: { list: async () => ({ data: [] }) },
+    rpc: () => ({}),
+  } as never
+
+  const host = callHost(fakeContext, CALLER)
+  const rules = [DENY_ALL, { action: "demo.feed", resource: "*", effect: "allow" as const }]
+  const opened = await host.openSession({ rules, title: "fenced read", metadata: { ephemeral: true } })
+  assert.equal(opened.sessionID, "ses_ephemeral_2")
+  assert.equal(created.length, 1)
+  assert.equal(created[0]?.agent, "build")
+  assert.equal(created[0]?.parentID, "ses_caller_99")
+  assert.deepEqual(created[0]?.metadata, { ephemeral: true })
+  assert.deepEqual(created[0]?.permissions, rules)
+  await opened.close()
+})
+
 test("callHost.status allows declared bare MCP status operation only for the default server and skips mcp.list", async (t) => {
   const local = writeLocalPlugins([
     { name: "docusign", operations: ["getUserInfo"] },
