@@ -14,14 +14,18 @@
  *   session metadata and `sessionID` are defense-in-depth rather than cryptographic attestation against a peer plugin
  *   with direct RPC access. Hosts requiring cryptographic caller identity should install a trusted host authority.
  * - Consent is per source and based strictly on cost facts (cost class, unit prices, and daily limit), never on a
- *   hash of the whole manifest. Non-cost updates (category, options, descriptions, action inputs, or newly added
- *   sources) never pause a connected source. Only a cost increase pauses that single source while sibling sources
- *   keep running; cheaper prices, moving to free, and new or lower daily limits continue immediately.
- * - A paused paid source stays paused across short failures and restarts until either the source becomes free or
- *   the account gets a real new connection (observed `needs_sign_in` returning to `ready`, or a changed active
- *   `credentialID`). `catalog.status` names every paused service/source, its reason, and a plain next step.
+ *   hash of the whole manifest. Only what was agreed is stored: one record per `(consumer, package, source, account)`
+ *   holding `connectionId` (from the host via `resolveActiveConnectionId`) and `agreedCost`. Pauses are computed on
+ *   demand and never stored. Free sources always run; new records or a new `connectionId` agree at the current cost;
+ *   same `connectionId` with an equal or lower cost runs without modifying the record; same `connectionId` with a
+ *   higher cost or loosened/removed daily limit pauses that single source with zero writes to the agreed record.
+ *   `needs_sign_in` alone never ends a pause. When the host returns no `connectionId`, the last known one counts,
+ *   a pause stays, and `catalog.status` says so.
+ * - The store uses `catalog.autoGrants.v2` (version 3); the legacy `catalog.autoGrants.v1` store is read once on
+ *   migration and never modified, so rolling back keeps the previous version's store intact.
+ * - A single unreadable agreed record closes only its own source, never the whole store.
  * - Disconnecting removes the active ledger entry and aborts in-flight reads for that `(package, account)`.
- * - A corrupt store stays closed and is never overwritten.
+ * - A corrupt store envelope stays closed and is never overwritten.
  */
 import type { Grant } from "@we-the-rebel-alliance/plugin-contract/access"
 import type { CatalogPlugin } from "@we-the-rebel-alliance/plugin-contract/catalog"
@@ -29,7 +33,6 @@ import { refusal, RegisterError, type MethodCall } from "@we-the-rebel-alliance/
 import type { OptionGrantSpec } from "./grants.ts"
 import type { CallHost } from "./host/broker.ts"
 import {
-  costFactsEqual,
   costIncreaseBetween,
   parseStoredCostFacts,
   sourceCostFactsOf,
@@ -42,7 +45,8 @@ export type AutoGrantConsumer = "memory" | "decisions" | "artifacts"
 export const ALLOWED_AUTO_CONSUMERS: readonly AutoGrantConsumer[] = ["memory", "decisions", "artifacts"]
 const ALLOWED_AUTO_CONSUMER_SET: ReadonlySet<string> = new Set(ALLOWED_AUTO_CONSUMERS)
 
-export const AUTO_GRANTS_STORAGE_KEY = "catalog.autoGrants.v1"
+export const AUTO_GRANTS_STORAGE_KEY = "catalog.autoGrants.v2"
+export const AUTO_GRANTS_LEGACY_STORAGE_KEY = "catalog.autoGrants.v1"
 export const AUTO_GRANTS_RECONCILE_INTERVAL_MS = 300_000
 export const AUTO_GRANTS_RECONCILE_CONCURRENCY = 4
 export const AUTO_GRANTS_RECONCILE_DEBOUNCE_MS = 250
@@ -54,6 +58,8 @@ const SHA256_RE = /^sha256:[0-9a-f]{64}$/
 const ISO_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/
 const SAFE_READ_ACTION_RE = /^[a-z0-9][a-z0-9_-]*\.[a-z0-9][a-z0-9_.-]*$/
 const LEGACY_PAUSED_REASON = "previous price unknown"
+const UNREADABLE_RECORD_REASON = "stored agreement unreadable"
+const STATUS_REASON_MAX = 160
 const plain = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value)
 
@@ -74,62 +80,54 @@ export interface AutoGrantEntry {
   /** Lasting provider owner id pinned beside `account`, when reported by live status. */
   readonly ownerId?: string
   readonly manifestHash: string
-  /** Present on legacy v1/v2 records only; v3 compares per-source `costFacts` instead. */
+  /** Present on legacy v1/v2 records only; v3 compares per-source `agreedCost` instead. */
   readonly consentHash?: string
-  /** Cost facts recorded for this source in v3. */
-  readonly costFacts?: SourceCostFacts
   readonly status: "active" | "needs_reconsent"
-  /** Concise plain-language reason when `status === "needs_reconsent"`. */
-  readonly pauseReason?: string
   readonly createdAt: string
   readonly updatedAt: string
 }
 
-/** Live ready account state derived from a plugin's status answer. */
+/** Live ready account state derived from a plugin's status answer and host connection lookup. */
 export interface ReadyAccountState {
   readonly ownerId?: string
-  /** Active credential id when the account reports exactly one active credential. */
-  readonly credentialId?: string
+  /** Active host connection id returned by `resolveActiveConnectionId`, when available. */
+  readonly connectionId?: string
 }
 
 /** Per-account state derived from one plugin's live `status` answer. */
 export interface ParsedStatusAccounts {
   readonly readyAccountOwners: ReadonlyMap<string, ReadyAccountState>
   readonly readyAccounts: ReadonlySet<string>
-  /** Aliases whose status rows unambiguously report `state === "needs_sign_in"`. */
-  readonly signedOutAccounts: ReadonlySet<string>
 }
 
-interface PausedCostState {
-  readonly reason: string
-  readonly nextCost: SourceCostFacts
-  readonly credentialId?: string
-  readonly pausedAt: string
-}
-
-/** Durable per-`(consumer, package, source, account)` cost baseline and pause state. */
-export interface SourceCostRecord {
+/** Durable per-`(consumer, package, source, account)` agreed cost record (no pause state is persisted). */
+export interface AgreedSourceRecord {
   readonly consumer: AutoGrantConsumer
   readonly package: string
   readonly source: string
   readonly account: string
-  readonly approvedCost?: SourceCostFacts
-  readonly paused?: PausedCostState
-  /** Set when migrated from a paused v1/v2 entry whose previous price was not stored. */
-  readonly legacyPaused?: boolean
+  /** Active host connection id when agreed; omitted when the host reported none. */
+  readonly connectionId?: string
+  /** Cost facts agreed for this connection; omitted for a paused v6 row (stays paused until a new connection). */
+  readonly agreedCost?: SourceCostFacts
   readonly updatedAt: string
 }
 
-interface DisconnectedAccountRecord {
-  readonly package: string
-  readonly account: string
-  readonly observedAt: string
-}
-
-interface LegacyPausedPackageRecord {
+interface UnreadableAgreedSource {
   readonly consumer: AutoGrantConsumer
   readonly package: string
-  readonly updatedAt: string
+  readonly source: string
+  readonly account: string
+  readonly connectionId?: string
+  readonly raw: unknown
+}
+
+interface PauseNotice {
+  readonly pluginName: string
+  readonly source: string
+  readonly account: string
+  readonly reason: string
+  readonly noConnectionId: boolean
 }
 
 /** Minimal durable storage interface compatible with OpenCode 2.6.7 `context.storage`. */
@@ -306,21 +304,20 @@ function normalizeOwnerId(value: unknown): string | undefined {
   return trimmed
 }
 
-function activeCredentialIdOf(entry: Record<string, unknown>): string | undefined {
-  const credentials = entry.credentials
-  if (!Array.isArray(credentials)) return undefined
-  const activeIds = new Set<string>()
-  for (const cred of credentials) {
-    if (!plain(cred) || cred.active !== true || typeof cred.credentialID !== "string") continue
-    const trimmed = cred.credentialID.trim()
-    if (trimmed.length > 0 && !FORBIDDEN_KEYS.has(trimmed)) activeIds.add(trimmed)
+function normalizeConnectionId(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index)
+    if (code <= 0x1f || (code >= 0x7f && code <= 0x9f)) return undefined
   }
-  return activeIds.size === 1 ? [...activeIds][0] : undefined
+  const trimmed = value.trim()
+  if (trimmed.length === 0 || trimmed.length > 512 || FORBIDDEN_KEYS.has(trimmed)) return undefined
+  return trimmed
 }
 
 /**
- * Extract ready accounts (with optional owner id and active credential id) and unambiguously signed-out accounts
- * (`state === "needs_sign_in"`) from a plugin's live `status` answer.
+ * Extract ready accounts (with optional owner id) from a plugin's live `status` answer.
+ * Conflicting duplicate entries for the same alias fail closed (the alias is omitted).
  */
 export function accountStatesFromStatus(status: unknown): ParsedStatusAccounts {
   const byAlias = new Map<
@@ -328,18 +325,17 @@ export function accountStatesFromStatus(status: unknown): ParsedStatusAccounts {
     {
       readonly states: Set<string>
       readonly ownerIds: Set<string>
-      readonly credentialIds: Set<string>
       sawOwnerId: boolean
       sawMissingOwnerId: boolean
       invalidOwner: boolean
     }
   >()
   if (!plain(status)) {
-    return { readyAccountOwners: new Map(), readyAccounts: new Set(), signedOutAccounts: new Set() }
+    return { readyAccountOwners: new Map(), readyAccounts: new Set() }
   }
   const accounts = status.accounts
   if (!Array.isArray(accounts)) {
-    return { readyAccountOwners: new Map(), readyAccounts: new Set(), signedOutAccounts: new Set() }
+    return { readyAccountOwners: new Map(), readyAccounts: new Set() }
   }
   for (const entry of accounts) {
     if (!plain(entry)) continue
@@ -352,7 +348,6 @@ export function accountStatesFromStatus(status: unknown): ParsedStatusAccounts {
       bucket = {
         states: new Set(),
         ownerIds: new Set(),
-        credentialIds: new Set(),
         sawOwnerId: false,
         sawMissingOwnerId: false,
         invalidOwner: false,
@@ -360,8 +355,6 @@ export function accountStatesFromStatus(status: unknown): ParsedStatusAccounts {
       byAlias.set(alias, bucket)
     }
     bucket.states.add(state)
-    const credentialId = activeCredentialIdOf(entry)
-    if (credentialId !== undefined) bucket.credentialIds.add(credentialId)
     if (!Object.hasOwn(entry, "owner") || entry.owner === undefined) {
       bucket.sawMissingOwnerId = true
       continue
@@ -379,25 +372,17 @@ export function accountStatesFromStatus(status: unknown): ParsedStatusAccounts {
     bucket.ownerIds.add(trimmed)
   }
   const readyAccountOwners = new Map<string, ReadyAccountState>()
-  const signedOutAccounts = new Set<string>()
   for (const [alias, bucket] of byAlias) {
-    if (bucket.states.size === 1 && bucket.states.has("needs_sign_in")) {
-      signedOutAccounts.add(alias)
-      continue
-    }
     if (bucket.states.size !== 1 || !bucket.states.has("ready")) continue
     if (bucket.invalidOwner || bucket.ownerIds.size > 1 || (bucket.sawOwnerId && bucket.sawMissingOwnerId)) continue
     const ownerId = bucket.ownerIds.size === 1 ? [...bucket.ownerIds][0] : undefined
-    const credentialId = bucket.credentialIds.size === 1 ? [...bucket.credentialIds][0] : undefined
     readyAccountOwners.set(alias, {
       ...(ownerId === undefined ? {} : { ownerId }),
-      ...(credentialId === undefined ? {} : { credentialId }),
     })
   }
   return {
     readyAccountOwners,
     readyAccounts: new Set(readyAccountOwners.keys()),
-    signedOutAccounts,
   }
 }
 
@@ -427,10 +412,6 @@ function sourceCostKey(consumer: string, packageName: string, source: string, ac
 
 function consentKey(consumer: string, packageName: string): string {
   return `${consumer}\u0000${packageName}`
-}
-
-function accountKey(packageName: string, account: string): string {
-  return `${packageName}\u0000${account}`
 }
 
 function readKey(packageName: string, account: string, source: string): string {
@@ -476,20 +457,10 @@ function parseStoredEntry(item: unknown, version: 1 | 2 | 3): AutoGrantEntry | u
     if (!isSha256(item.consentHash)) return undefined
     consentHash = item.consentHash
   }
-  let costFacts: SourceCostFacts | undefined
-  if (Object.hasOwn(item, "costFacts") && item.costFacts !== undefined) {
-    costFacts = parseStoredCostFacts(item.costFacts)
-    if (costFacts === undefined) return undefined
-  }
   let ownerId: string | undefined
   if (Object.hasOwn(item, "ownerId") && item.ownerId !== undefined) {
     if (!isExactNonEmptyText(item.ownerId)) return undefined
     ownerId = item.ownerId
-  }
-  let pauseReason: string | undefined
-  if (Object.hasOwn(item, "pauseReason") && item.pauseReason !== undefined) {
-    if (!isNonEmptyText(item.pauseReason)) return undefined
-    pauseReason = item.pauseReason
   }
   return {
     consumer: item.consumer,
@@ -501,9 +472,7 @@ function parseStoredEntry(item: unknown, version: 1 | 2 | 3): AutoGrantEntry | u
     ...(ownerId !== undefined ? { ownerId } : {}),
     manifestHash: item.manifestHash,
     ...(consentHash !== undefined ? { consentHash } : {}),
-    ...(costFacts !== undefined ? { costFacts } : {}),
     status: item.status,
-    ...(pauseReason !== undefined ? { pauseReason } : {}),
     createdAt: item.createdAt,
     updatedAt: item.updatedAt,
   }
@@ -531,7 +500,7 @@ function parseStoredLegacyConsent(item: unknown): {
   }
 }
 
-function parseStoredSourceCost(item: unknown): SourceCostRecord | undefined {
+function parseStoredAgreedSource(item: unknown): AgreedSourceRecord | undefined {
   if (!plain(item)) return undefined
   if (!isConsumer(item.consumer)) return undefined
   if (
@@ -542,91 +511,80 @@ function parseStoredSourceCost(item: unknown): SourceCostRecord | undefined {
   ) {
     return undefined
   }
-  let approvedCost: SourceCostFacts | undefined
-  if (Object.hasOwn(item, "approvedCost") && item.approvedCost !== undefined) {
-    approvedCost = parseStoredCostFacts(item.approvedCost)
-    if (approvedCost === undefined) return undefined
+  let connectionId: string | undefined
+  if (Object.hasOwn(item, "connectionId") && item.connectionId !== undefined) {
+    connectionId = normalizeConnectionId(item.connectionId)
+    if (connectionId === undefined) return undefined
   }
-  let paused: PausedCostState | undefined
-  if (Object.hasOwn(item, "paused") && item.paused !== undefined) {
-    if (!plain(item.paused)) return undefined
-    if (!isNonEmptyText(item.paused.reason) || !isIsoStamp(item.paused.pausedAt)) return undefined
-    const nextCost = parseStoredCostFacts(item.paused.nextCost)
-    if (nextCost === undefined) return undefined
-    let credentialId: string | undefined
-    if (Object.hasOwn(item.paused, "credentialId") && item.paused.credentialId !== undefined) {
-      if (!isExactNonEmptyText(item.paused.credentialId)) return undefined
-      credentialId = item.paused.credentialId
-    }
-    paused = {
-      reason: item.paused.reason,
-      nextCost,
-      ...(credentialId !== undefined ? { credentialId } : {}),
-      pausedAt: item.paused.pausedAt,
-    }
+  let agreedCost: SourceCostFacts | undefined
+  if (Object.hasOwn(item, "agreedCost") && item.agreedCost !== undefined) {
+    agreedCost = parseStoredCostFacts(item.agreedCost)
+    if (agreedCost === undefined) return undefined
   }
-  let legacyPaused: boolean | undefined
-  if (Object.hasOwn(item, "legacyPaused") && item.legacyPaused !== undefined) {
-    if (typeof item.legacyPaused !== "boolean") return undefined
-    legacyPaused = item.legacyPaused
-  }
-  if (approvedCost === undefined && paused === undefined && legacyPaused !== true) return undefined
   return {
     consumer: item.consumer,
     package: item.package,
     source: item.source,
     account: item.account,
-    ...(approvedCost !== undefined ? { approvedCost } : {}),
-    ...(paused !== undefined ? { paused } : {}),
-    ...(legacyPaused === true ? { legacyPaused: true } : {}),
+    ...(connectionId !== undefined ? { connectionId } : {}),
+    ...(agreedCost !== undefined ? { agreedCost } : {}),
     updatedAt: item.updatedAt,
   }
 }
 
-function parseStoredDisconnected(item: unknown): DisconnectedAccountRecord | undefined {
+function extractRecordIdentity(item: unknown): {
+  readonly consumer: AutoGrantConsumer
+  readonly package: string
+  readonly source: string
+  readonly account: string
+  readonly connectionId?: string
+} | undefined {
   if (!plain(item)) return undefined
-  if (!isNonEmptyText(item.package) || !isNonEmptyText(item.account) || !isIsoStamp(item.observedAt)) return undefined
-  return { package: item.package, account: item.account, observedAt: item.observedAt }
-}
-
-function parseStoredLegacyPausedPackage(item: unknown): LegacyPausedPackageRecord | undefined {
-  if (!plain(item)) return undefined
-  if (!isConsumer(item.consumer) || !isNonEmptyText(item.package) || !isIsoStamp(item.updatedAt)) return undefined
-  return { consumer: item.consumer, package: item.package, updatedAt: item.updatedAt }
+  if (!isConsumer(item.consumer)) return undefined
+  if (!isNonEmptyText(item.package) || !isNonEmptyText(item.source) || !isNonEmptyText(item.account)) return undefined
+  const connectionId = Object.hasOwn(item, "connectionId") ? normalizeConnectionId(item.connectionId) : undefined
+  return {
+    consumer: item.consumer,
+    package: item.package,
+    source: item.source,
+    account: item.account,
+    ...(connectionId !== undefined ? { connectionId } : {}),
+  }
 }
 
 function parseStoredState(
   raw: unknown,
   stamp: string,
+  allowLegacy: boolean,
 ): {
   readonly entries: AutoGrantEntry[]
-  readonly sourceCostState: SourceCostRecord[]
-  readonly disconnectedAccounts: DisconnectedAccountRecord[]
-  readonly legacyPausedPackages: LegacyPausedPackageRecord[]
+  readonly agreedSources: AgreedSourceRecord[]
+  readonly unreadableSources: UnreadableAgreedSource[]
   readonly corrupt: boolean
   readonly migratedFromLegacy: boolean
 } {
   if (raw === undefined || raw === null) {
     return {
       entries: [],
-      sourceCostState: [],
-      disconnectedAccounts: [],
-      legacyPausedPackages: [],
+      agreedSources: [],
+      unreadableSources: [],
       corrupt: false,
       migratedFromLegacy: false,
     }
   }
-  if (!plain(raw) || (raw.version !== 1 && raw.version !== 2 && raw.version !== 3) || !Array.isArray(raw.entries)) {
+  const allowedVersion = allowLegacy
+    ? plain(raw) && (raw.version === 1 || raw.version === 2)
+    : plain(raw) && raw.version === 3
+  if (!plain(raw) || !allowedVersion || !Array.isArray(raw.entries)) {
     return {
       entries: [],
-      sourceCostState: [],
-      disconnectedAccounts: [],
-      legacyPausedPackages: [],
+      agreedSources: [],
+      unreadableSources: [],
       corrupt: true,
       migratedFromLegacy: false,
     }
   }
-  const version = raw.version
+  const version = raw.version as 1 | 2 | 3
   let corrupt = false
   const entries: AutoGrantEntry[] = []
   const seenEntries = new Set<string>()
@@ -645,69 +603,55 @@ function parseStoredState(
     entries.push(parsed)
   }
 
-  const byCostKey = new Map<string, SourceCostRecord>()
-  const disconnectedAccounts = new Map<string, DisconnectedAccountRecord>()
-  const legacyPausedPackages = new Map<string, LegacyPausedPackageRecord>()
+  const agreedSources = new Map<string, AgreedSourceRecord>()
+  const unreadableSources = new Map<string, UnreadableAgreedSource>()
 
   if (version === 3) {
-    if (!Array.isArray(raw.sourceCostState)) {
+    if (!Array.isArray(raw.agreedSources)) {
       corrupt = true
     } else {
-      for (const item of raw.sourceCostState) {
-        const parsed = parseStoredSourceCost(item)
+      for (const item of raw.agreedSources) {
+        const parsed = parseStoredAgreedSource(item)
         if (parsed === undefined) {
-          corrupt = true
+          const identity = extractRecordIdentity(item)
+          if (identity === undefined) {
+            corrupt = true
+            continue
+          }
+          const sKey = sourceCostKey(identity.consumer, identity.package, identity.source, identity.account)
+          agreedSources.delete(sKey)
+          unreadableSources.set(sKey, { ...identity, raw: item })
           continue
         }
         const key = sourceCostKey(parsed.consumer, parsed.package, parsed.source, parsed.account)
-        if (byCostKey.has(key)) {
-          corrupt = true
+        if (unreadableSources.has(key) || agreedSources.has(key)) {
+          agreedSources.delete(key)
+          unreadableSources.set(key, {
+            consumer: parsed.consumer,
+            package: parsed.package,
+            source: parsed.source,
+            account: parsed.account,
+            ...(parsed.connectionId !== undefined ? { connectionId: parsed.connectionId } : {}),
+            raw: item,
+          })
           continue
         }
-        byCostKey.set(key, parsed)
-      }
-    }
-    if (raw.disconnectedAccounts !== undefined) {
-      if (!Array.isArray(raw.disconnectedAccounts)) {
-        corrupt = true
-      } else {
-        for (const item of raw.disconnectedAccounts) {
-          const parsed = parseStoredDisconnected(item)
-          if (parsed === undefined) {
-            corrupt = true
-            continue
-          }
-          disconnectedAccounts.set(accountKey(parsed.package, parsed.account), parsed)
-        }
-      }
-    }
-    if (raw.legacyPausedPackages !== undefined) {
-      if (!Array.isArray(raw.legacyPausedPackages)) {
-        corrupt = true
-      } else {
-        for (const item of raw.legacyPausedPackages) {
-          const parsed = parseStoredLegacyPausedPackage(item)
-          if (parsed === undefined) {
-            corrupt = true
-            continue
-          }
-          legacyPausedPackages.set(consentKey(parsed.consumer, parsed.package), parsed)
-        }
+        agreedSources.set(key, parsed)
       }
     }
     return {
       entries,
-      sourceCostState: [...byCostKey.values()],
-      disconnectedAccounts: [...disconnectedAccounts.values()],
-      legacyPausedPackages: [...legacyPausedPackages.values()],
+      agreedSources: [...agreedSources.values()],
+      unreadableSources: [...unreadableSources.values()],
       corrupt,
       migratedFromLegacy: false,
     }
   }
 
-  // Migrate v1/v2 stores written by catalog-plugin <= 0.0.0-beta.6.
-  // - Active rows have no stored cost facts; their first v7 reconcile baselines their current cost.
-  // - Paused rows carry legacyPaused: true so free sources resume automatically and paid sources stay paused.
+  // Migrate v1/v2 stores written by catalog-plugin <= 0.0.0-beta.6 (read-only from catalog.autoGrants.v1).
+  // - Active rows get no paused record, so their first v7 reconcile agrees at today's price.
+  // - Paused rows get a record without agreedCost: free sources resume automatically; paid sources stay paused until a new connectionId.
+  // - Accounts with no row in the v6 store count as new.
   if (version === 2) {
     if (!Array.isArray(raw.consentState)) {
       corrupt = true
@@ -725,39 +669,26 @@ function parseStoredState(
           continue
         }
         seenConsent.add(key)
-        if (parsed.reconsentConsentHash !== undefined || parsed.approvedConsentHash === undefined) {
-          legacyPausedPackages.set(key, {
-            consumer: parsed.consumer,
-            package: parsed.package,
-            updatedAt: parsed.updatedAt,
-          })
-        }
       }
     }
   }
 
-  const migratedEntries: AutoGrantEntry[] = entries.map((entry) => {
-    if (entry.status !== "needs_reconsent") return entry
+  for (const entry of entries) {
+    if (entry.status !== "needs_reconsent") continue
     const sKey = sourceCostKey(entry.consumer, entry.package, entry.source, entry.account)
-    byCostKey.set(sKey, {
+    agreedSources.set(sKey, {
       consumer: entry.consumer,
       package: entry.package,
       source: entry.source,
       account: entry.account,
-      legacyPaused: true,
       updatedAt: entry.updatedAt || stamp,
     })
-    return {
-      ...entry,
-      pauseReason: LEGACY_PAUSED_REASON,
-    }
-  })
+  }
 
   return {
-    entries: migratedEntries,
-    sourceCostState: [...byCostKey.values()],
-    disconnectedAccounts: [],
-    legacyPausedPackages: [...legacyPausedPackages.values()],
+    entries,
+    agreedSources: [...agreedSources.values()],
+    unreadableSources: [],
     corrupt,
     migratedFromLegacy: true,
   }
@@ -790,15 +721,14 @@ export interface AutoGrantLedger {
   readonly config: AutoGrantsConfig
   /** Load persisted entries from durable storage; safe to call concurrently and repeatedly. */
   load(): Promise<void>
-  /** Reconcile one installed plugin against its currently ready account aliases, optional owner/credential state, and signed-out aliases. */
+  /** Reconcile one installed plugin against its currently ready account aliases and optional owner/connection state. */
   reconcileTarget(
     target: CatalogPlugin,
     readyAccounts: ReadonlySet<string>,
     readyAccountOwners?: ReadonlyMap<string, ReadyAccountState>,
-    signedOutAccounts?: ReadonlySet<string>,
   ): Promise<void>
   /** Reconcile every installed plugin and revoke entries for removed plugins or disconnected accounts. */
-  reconcileAll(host: Pick<CallHost, "listing" | "status">): Promise<void>
+  reconcileAll(host: Pick<CallHost, "listing" | "status" | "connectionId">): Promise<void>
   /** Verify an active auto-grant (reconciling live status first) and register an abort handle for the read. */
   checkout(input: {
     readonly consumer: AutoGrantConsumer
@@ -807,7 +737,6 @@ export interface AutoGrantLedger {
     readonly account: string
     readonly readyAccounts: ReadonlySet<string>
     readonly readyAccountOwners?: ReadonlyMap<string, ReadyAccountState>
-    readonly signedOutAccounts?: ReadonlySet<string>
     readonly ownerId?: string
     readonly callSignal: AbortSignal
   }): Promise<AutoGrantCheckout>
@@ -838,9 +767,9 @@ export function createAutoGrantLedger(options: {
   const statusTimeoutMs = options.statusTimeoutMs ?? AUTO_GRANTS_STATUS_TIMEOUT_MS
   const isExplicitlyGoverned = options.isExplicitlyGoverned ?? (() => false)
   const entries = new Map<string, AutoGrantEntry>()
-  const sourceCostState = new Map<string, SourceCostRecord>()
-  const disconnectedAccounts = new Map<string, DisconnectedAccountRecord>()
-  const legacyPausedPackages = new Map<string, LegacyPausedPackageRecord>()
+  const agreedSources = new Map<string, AgreedSourceRecord>()
+  const unreadableSources = new Map<string, UnreadableAgreedSource>()
+  const pauseNotices = new Map<string, PauseNotice>()
   const activeReads = new Map<string, Set<AbortController>>()
   const packageEpoch = new Map<string, number>()
   let globalEpoch = 0
@@ -876,9 +805,10 @@ export function createAutoGrantLedger(options: {
     const snapshot = {
       version: 3,
       entries: [...entries.values()],
-      sourceCostState: [...sourceCostState.values()],
-      disconnectedAccounts: [...disconnectedAccounts.values()],
-      legacyPausedPackages: [...legacyPausedPackages.values()],
+      agreedSources: [
+        ...agreedSources.values(),
+        ...[...unreadableSources.values()].map((item) => item.raw),
+      ],
     }
     persistDirty = true
     const next = persistChain.then(() => storage.set(AUTO_GRANTS_STORAGE_KEY, snapshot))
@@ -942,17 +872,16 @@ export function createAutoGrantLedger(options: {
         return
       }
       try {
-        const raw = await options.storage.get(AUTO_GRANTS_STORAGE_KEY)
-        const parsed = parseStoredState(raw, new Date(now()).toISOString())
+        const currentRaw = await options.storage.get(AUTO_GRANTS_STORAGE_KEY)
+        const hasCurrent = currentRaw !== undefined && currentRaw !== null
+        const raw = hasCurrent ? currentRaw : await options.storage.get(AUTO_GRANTS_LEGACY_STORAGE_KEY)
+        const parsed = parseStoredState(raw, new Date(now()).toISOString(), !hasCurrent)
         corruptLedger = parsed.corrupt
-        for (const record of parsed.sourceCostState) {
-          sourceCostState.set(sourceCostKey(record.consumer, record.package, record.source, record.account), record)
+        for (const record of parsed.agreedSources) {
+          agreedSources.set(sourceCostKey(record.consumer, record.package, record.source, record.account), record)
         }
-        for (const record of parsed.disconnectedAccounts) {
-          disconnectedAccounts.set(accountKey(record.package, record.account), record)
-        }
-        for (const record of parsed.legacyPausedPackages) {
-          legacyPausedPackages.set(consentKey(record.consumer, record.package), record)
+        for (const item of parsed.unreadableSources) {
+          unreadableSources.set(sourceCostKey(item.consumer, item.package, item.source, item.account), item)
         }
         for (const entry of parsed.entries) {
           entries.set(entryKey(entry.consumer, entry.package, entry.source, entry.account), entry)
@@ -1000,25 +929,10 @@ export function createAutoGrantLedger(options: {
     return normalizeOwnerId(readyAccountOwners.get(account)?.ownerId)
   }
 
-  const hasPausedStateForAccount = (packageName: string, account: string): boolean => {
-    for (const record of sourceCostState.values()) {
-      if (record.package === packageName && record.account === account && (record.paused !== undefined || record.legacyPaused === true)) {
-        return true
-      }
-    }
-    for (const entry of entries.values()) {
-      if (entry.package === packageName && entry.account === account && entry.status === "needs_reconsent") {
-        return true
-      }
-    }
-    return false
-  }
-
   const reconcileTargetLocked = async (
     target: CatalogPlugin,
     readyAccounts: ReadonlySet<string>,
     readyAccountOwners?: ReadonlyMap<string, ReadyAccountState>,
-    signedOutAccounts?: ReadonlySet<string>,
   ): Promise<void> => {
     await load()
     const pluginName = target.manifest.plugin.name
@@ -1030,21 +944,30 @@ export function createAutoGrantLedger(options: {
       }
     }
     const stamp = new Date(now()).toISOString()
-    let changed = false
+    let storeChanged = false
+    let memChanged = false
     const accountsToAbort = new Set<string>()
     const sourcesToAbort: Array<{ readonly account: string; readonly source: string }> = []
 
-    // Record explicitly signed-out accounts (`needs_sign_in`) so a subsequent reconnect ends a cost pause.
-    // Transient failures (`error` or thrown `status()`) are never added here.
-    if (signedOutAccounts !== undefined && !corruptLedger) {
-      for (const account of signedOutAccounts) {
-        if (readyAccounts.has(account)) continue
-        const aKey = accountKey(packageName, account)
-        const shouldTrack = hasPausedStateForAccount(packageName, account) || legacyPausedPackages.size > 0
-        if (shouldTrack && !disconnectedAccounts.has(aKey)) {
-          disconnectedAccounts.set(aKey, { package: packageName, account, observedAt: stamp })
-          changed = true
-        }
+    // Prune agreed records for removed sources, disallowed consumers, or sources governed by explicit options.grants.
+    for (const [key, record] of [...agreedSources.entries()]) {
+      if (record.package !== packageName) continue
+      const stillAllowed = allowedAutoConsumerFor(options.config, record.consumer)
+      const explicit = isExplicitlyGoverned(record.consumer, record.source)
+      if (!readSources.has(record.source) || !stillAllowed || explicit) {
+        agreedSources.delete(key)
+        pauseNotices.delete(key)
+        storeChanged = true
+      }
+    }
+    for (const [key, item] of [...unreadableSources.entries()]) {
+      if (item.package !== packageName) continue
+      const stillAllowed = allowedAutoConsumerFor(options.config, item.consumer)
+      const explicit = isExplicitlyGoverned(item.consumer, item.source)
+      if (!readSources.has(item.source) || !stillAllowed || explicit) {
+        unreadableSources.delete(key)
+        pauseNotices.delete(key)
+        storeChanged = true
       }
     }
 
@@ -1056,145 +979,152 @@ export function createAutoGrantLedger(options: {
       const explicit = isExplicitlyGoverned(entry.consumer, entry.source)
       if (!readyAccounts.has(entry.account) || sourceInfo === undefined || !stillAllowed || explicit) {
         entries.delete(key)
+        pauseNotices.delete(key)
         accountsToAbort.add(entry.account)
-        changed = true
+        storeChanged = true
         continue
       }
       const hasLiveOwners = readyAccountOwners !== undefined
       const liveOwnerId = liveOwnerFor(readyAccountOwners, entry.account)
       if (hasLiveOwners && entry.ownerId !== undefined && liveOwnerId !== entry.ownerId) {
         entries.delete(key)
+        pauseNotices.delete(key)
         accountsToAbort.add(entry.account)
-        changed = true
+        storeChanged = true
       }
     }
 
     if (options.config.enabled && !corruptLedger) {
       for (const account of readyAccounts) {
-        const aKey = accountKey(packageName, account)
-        const wasSignedOut = disconnectedAccounts.has(aKey)
         const ownerId = liveOwnerFor(readyAccountOwners, account)
-        const liveCredentialId = readyAccountOwners?.get(account)?.credentialId
+        const liveConnectionId = normalizeConnectionId(readyAccountOwners?.get(account)?.connectionId)
 
         for (const consumer of options.config.consumers) {
           if (!allowedAutoConsumerFor(options.config, consumer)) continue
-          const cKey = consentKey(consumer, packageName)
-          const wasLegacyPausedPkg = legacyPausedPackages.has(cKey)
 
           for (const [source, sourceInfo] of readSources) {
             if (isExplicitlyGoverned(consumer, source)) continue
             const currentCost = sourceInfo.costFacts
             const sKey = sourceCostKey(consumer, packageName, source, account)
-            const prevRecord = sourceCostState.get(sKey)
+            const key = entryKey(consumer, packageName, source, account)
             let desiredStatus: "active" | "needs_reconsent" = "active"
             let pauseReason: string | undefined
+            let pauseNoConnId = false
 
-            if (prevRecord?.paused !== undefined) {
-              const credChanged =
-                prevRecord.paused.credentialId !== undefined &&
-                liveCredentialId !== undefined &&
-                liveCredentialId !== prevRecord.paused.credentialId
-              if (currentCost.class === "free" || wasSignedOut || credChanged) {
-                sourceCostState.set(sKey, {
+            const unreadable = unreadableSources.get(sKey)
+            if (unreadable !== undefined) {
+              const newConnectionAfterUnreadable =
+                unreadable.connectionId !== undefined &&
+                liveConnectionId !== undefined &&
+                liveConnectionId !== unreadable.connectionId
+              if (newConnectionAfterUnreadable) {
+                unreadableSources.delete(sKey)
+                agreedSources.set(sKey, {
                   consumer,
                   package: packageName,
                   source,
                   account,
-                  approvedCost: currentCost,
+                  connectionId: liveConnectionId,
+                  agreedCost: currentCost,
                   updatedAt: stamp,
                 })
-                changed = true
+                storeChanged = true
               } else {
                 desiredStatus = "needs_reconsent"
-                pauseReason = prevRecord.paused.reason
-                const shouldStoreCred = prevRecord.paused.credentialId === undefined && liveCredentialId !== undefined
-                if (!costFactsEqual(prevRecord.paused.nextCost, currentCost) || shouldStoreCred) {
-                  sourceCostState.set(sKey, {
-                    ...prevRecord,
-                    paused: {
-                      ...prevRecord.paused,
-                      nextCost: currentCost,
-                      ...(liveCredentialId !== undefined ? { credentialId: liveCredentialId } : {}),
-                    },
-                    updatedAt: stamp,
-                  })
-                  changed = true
-                }
-              }
-            } else if (prevRecord?.legacyPaused === true || (prevRecord === undefined && wasLegacyPausedPkg)) {
-              if (currentCost.class === "free" || wasSignedOut) {
-                sourceCostState.set(sKey, {
-                  consumer,
-                  package: packageName,
-                  source,
-                  account,
-                  approvedCost: currentCost,
-                  updatedAt: stamp,
-                })
-                changed = true
-              } else {
-                desiredStatus = "needs_reconsent"
-                pauseReason = LEGACY_PAUSED_REASON
-                sourceCostState.set(sKey, {
-                  consumer,
-                  package: packageName,
-                  source,
-                  account,
-                  paused: {
-                    reason: LEGACY_PAUSED_REASON,
-                    nextCost: currentCost,
-                    ...(liveCredentialId !== undefined ? { credentialId: liveCredentialId } : {}),
-                    pausedAt: stamp,
-                  },
-                  updatedAt: stamp,
-                })
-                changed = true
-              }
-            } else if (prevRecord?.approvedCost !== undefined) {
-              const increase = costIncreaseBetween(prevRecord.approvedCost, currentCost)
-              if (increase !== undefined) {
-                desiredStatus = "needs_reconsent"
-                pauseReason = increase.short
-                sourceCostState.set(sKey, {
-                  consumer,
-                  package: packageName,
-                  source,
-                  account,
-                  approvedCost: prevRecord.approvedCost,
-                  paused: {
-                    reason: increase.short,
-                    nextCost: currentCost,
-                    ...(liveCredentialId !== undefined ? { credentialId: liveCredentialId } : {}),
-                    pausedAt: stamp,
-                  },
-                  updatedAt: stamp,
-                })
-                changed = true
-              } else if (!costFactsEqual(prevRecord.approvedCost, currentCost)) {
-                sourceCostState.set(sKey, {
-                  consumer,
-                  package: packageName,
-                  source,
-                  account,
-                  approvedCost: currentCost,
-                  updatedAt: stamp,
-                })
-                changed = true
+                pauseReason = UNREADABLE_RECORD_REASON
+                pauseNoConnId = liveConnectionId === undefined
               }
             } else {
-              // New connection or newly added source of a connected plugin: granted immediately.
-              sourceCostState.set(sKey, {
-                consumer,
-                package: packageName,
-                source,
-                account,
-                approvedCost: currentCost,
-                updatedAt: stamp,
-              })
-              changed = true
+              const prevRecord = agreedSources.get(sKey)
+              const isNewConnection =
+                prevRecord !== undefined &&
+                prevRecord.connectionId !== undefined &&
+                liveConnectionId !== undefined &&
+                liveConnectionId !== prevRecord.connectionId
+
+              if (currentCost.class === "free") {
+                // Free sources always run, whatever the record says.
+                if (prevRecord === undefined || isNewConnection) {
+                  agreedSources.set(sKey, {
+                    consumer,
+                    package: packageName,
+                    source,
+                    account,
+                    ...(liveConnectionId !== undefined ? { connectionId: liveConnectionId } : {}),
+                    agreedCost: currentCost,
+                    updatedAt: stamp,
+                  })
+                  storeChanged = true
+                } else if (prevRecord.connectionId === undefined && liveConnectionId !== undefined) {
+                  agreedSources.set(sKey, {
+                    ...prevRecord,
+                    connectionId: liveConnectionId,
+                  })
+                  storeChanged = true
+                }
+              } else if (prevRecord === undefined || isNewConnection) {
+                // No record, or the host names another connectionId: agreed at the price that stands there now.
+                agreedSources.set(sKey, {
+                  consumer,
+                  package: packageName,
+                  source,
+                  account,
+                  ...(liveConnectionId !== undefined ? { connectionId: liveConnectionId } : {}),
+                  agreedCost: currentCost,
+                  updatedAt: stamp,
+                })
+                storeChanged = true
+              } else if (prevRecord.agreedCost === undefined) {
+                // Migrated paused row from v6 (no previous price stored): stays paused until a new connectionId.
+                desiredStatus = "needs_reconsent"
+                pauseReason = LEGACY_PAUSED_REASON
+                pauseNoConnId = liveConnectionId === undefined
+                if (prevRecord.connectionId === undefined && liveConnectionId !== undefined) {
+                  agreedSources.set(sKey, {
+                    ...prevRecord,
+                    connectionId: liveConnectionId,
+                  })
+                  storeChanged = true
+                }
+              } else {
+                const increase = costIncreaseBetween(prevRecord.agreedCost, currentCost)
+                if (increase === undefined) {
+                  // Same connectionId, price as agreed or lower: goes on without changing the agreed record.
+                  if (prevRecord.connectionId === undefined && liveConnectionId !== undefined) {
+                    agreedSources.set(sKey, {
+                      ...prevRecord,
+                      connectionId: liveConnectionId,
+                    })
+                    storeChanged = true
+                  }
+                } else {
+                  // Same connectionId, dearer or limit higher/gone: paused, nothing written to agreedSources.
+                  desiredStatus = "needs_reconsent"
+                  pauseReason = increase.short
+                  pauseNoConnId = liveConnectionId === undefined
+                  if (prevRecord.connectionId === undefined && liveConnectionId !== undefined) {
+                    agreedSources.set(sKey, {
+                      ...prevRecord,
+                      connectionId: liveConnectionId,
+                    })
+                    storeChanged = true
+                  }
+                }
+              }
             }
 
-            const key = entryKey(consumer, packageName, source, account)
+            if (desiredStatus === "needs_reconsent") {
+              pauseNotices.set(key, {
+                pluginName,
+                source,
+                account,
+                reason: pauseReason ?? "cost changed",
+                noConnectionId: pauseNoConnId,
+              })
+            } else {
+              pauseNotices.delete(key)
+            }
+
             const existing = entries.get(key)
             if (existing === undefined) {
               entries.set(key, {
@@ -1206,22 +1136,18 @@ export function createAutoGrantLedger(options: {
                 account,
                 ...(ownerId !== undefined ? { ownerId } : {}),
                 manifestHash: target.hash,
-                costFacts: currentCost,
                 status: desiredStatus,
-                ...(pauseReason !== undefined ? { pauseReason } : {}),
                 createdAt: stamp,
                 updatedAt: stamp,
               })
-              changed = true
+              if (desiredStatus === "active") storeChanged = true
+              else memChanged = true
             } else {
               const hasLiveOwners = readyAccountOwners !== undefined
               const ownerToPin = hasLiveOwners && existing.ownerId === undefined ? ownerId : undefined
-              const costChanged = existing.costFacts === undefined || !costFactsEqual(existing.costFacts, currentCost)
               if (
                 existing.status !== desiredStatus ||
-                existing.pauseReason !== pauseReason ||
                 existing.manifestHash !== target.hash ||
-                costChanged ||
                 ownerToPin !== undefined
               ) {
                 const nextEntry: AutoGrantEntry = {
@@ -1233,33 +1159,22 @@ export function createAutoGrantLedger(options: {
                   account,
                   ...((ownerToPin ?? existing.ownerId) !== undefined ? { ownerId: ownerToPin ?? existing.ownerId } : {}),
                   manifestHash: target.hash,
-                  costFacts: currentCost,
                   status: desiredStatus,
-                  ...(pauseReason !== undefined ? { pauseReason } : {}),
                   createdAt: existing.createdAt,
                   updatedAt: stamp,
                 }
                 entries.set(key, nextEntry)
-                changed = true
-                if (desiredStatus === "needs_reconsent" && existing.status !== "needs_reconsent") {
-                  sourcesToAbort.push({ account, source })
+                if (desiredStatus === "needs_reconsent") {
+                  memChanged = true
+                  if (existing.status !== "needs_reconsent") {
+                    sourcesToAbort.push({ account, source })
+                  }
+                } else {
+                  storeChanged = true
                 }
               }
             }
           }
-        }
-
-        if (wasSignedOut) {
-          disconnectedAccounts.delete(aKey)
-          changed = true
-        }
-      }
-
-      if (readyAccounts.size > 0) {
-        for (const consumer of options.config.consumers) {
-          if (!allowedAutoConsumerFor(options.config, consumer)) continue
-          const cKey = consentKey(consumer, packageName)
-          if (legacyPausedPackages.delete(cKey)) changed = true
         }
       }
     }
@@ -1271,19 +1186,18 @@ export function createAutoGrantLedger(options: {
       abortSource(packageName, item.account, item.source)
     }
 
-    if (changed) bumpPackageEpoch(packageName)
-    if (!corruptLedger && (changed || persistDirty)) await persist()
+    if (storeChanged || memChanged) bumpPackageEpoch(packageName)
+    if (!corruptLedger && (storeChanged || persistDirty)) await persist()
   }
 
   const reconcileTarget = async (
     target: CatalogPlugin,
     readyAccounts: ReadonlySet<string>,
     readyAccountOwners?: ReadonlyMap<string, ReadyAccountState>,
-    signedOutAccounts?: ReadonlySet<string>,
   ): Promise<void> =>
-    runExclusive(() => reconcileTargetLocked(target, readyAccounts, readyAccountOwners, signedOutAccounts))
+    runExclusive(() => reconcileTargetLocked(target, readyAccounts, readyAccountOwners))
 
-  const reconcileAll = async (host: Pick<CallHost, "listing" | "status">): Promise<void> => {
+  const reconcileAll = async (host: Pick<CallHost, "listing" | "status" | "connectionId">): Promise<void> => {
     try {
       await load()
     } catch (error) {
@@ -1301,6 +1215,7 @@ export function createAutoGrantLedger(options: {
         abortAll()
         const hadEntries = entries.size > 0
         entries.clear()
+        pauseNotices.clear()
         if (!corruptLedger && (hadEntries || persistDirty)) {
           await persist().catch((persistError) => {
             options.onError?.(persistError)
@@ -1315,8 +1230,23 @@ export function createAutoGrantLedger(options: {
       for (const [key, entry] of [...entries.entries()]) {
         if (!installedPackages.has(entry.package)) {
           entries.delete(key)
+          pauseNotices.delete(key)
           bumpPackageEpoch(entry.package)
           abortAccount(entry.package, entry.account)
+          changed = true
+        }
+      }
+      for (const [key, record] of [...agreedSources.entries()]) {
+        if (!installedPackages.has(record.package)) {
+          agreedSources.delete(key)
+          pauseNotices.delete(key)
+          changed = true
+        }
+      }
+      for (const [key, item] of [...unreadableSources.entries()]) {
+        if (!installedPackages.has(item.package)) {
+          unreadableSources.delete(key)
+          pauseNotices.delete(key)
           changed = true
         }
       }
@@ -1328,7 +1258,9 @@ export function createAutoGrantLedger(options: {
       return listing.plugins
         .filter((plugin) => {
           const hasReadSource = plugin.manifest.sources.some((source) => source.kind === "events" || source.kind === "snapshot")
-          const hasStored = [...entries.values()].some((entry) => entry.package === plugin.package)
+          const hasStored =
+            [...entries.values()].some((entry) => entry.package === plugin.package) ||
+            [...agreedSources.values()].some((record) => record.package === plugin.package)
           return hasReadSource || hasStored
         })
         .map((plugin) => ({
@@ -1356,9 +1288,36 @@ export function createAutoGrantLedger(options: {
         const { plugin } = candidate
         try {
           const status = await withTimeout(host.status({ package: plugin.package }), statusTimeoutMs, `${plugin.package} status`)
+          const parsed = accountStatesFromStatus(status)
+          let readyAccountOwners = parsed.readyAccountOwners
+          if (host.connectionId !== undefined && parsed.readyAccounts.size > 0) {
+            const enriched = new Map(parsed.readyAccountOwners)
+            for (const account of parsed.readyAccounts) {
+              const connectionId = await withTimeout(
+                host.connectionId({
+                  pluginName: plugin.manifest.plugin.name,
+                  account,
+                  aliases: [account],
+                }),
+                statusTimeoutMs,
+                `${plugin.package} connection`,
+              ).catch(() => undefined)
+              if (connectionId !== undefined) {
+                const prev = enriched.get(account)
+                enriched.set(account, { ...(prev ?? {}), connectionId })
+              }
+            }
+            readyAccountOwners = enriched
+          }
           results[index] = {
             status: "fulfilled",
-            value: { plugin, parsed: accountStatesFromStatus(status) },
+            value: {
+              plugin,
+              parsed: {
+                readyAccountOwners,
+                readyAccounts: parsed.readyAccounts,
+              },
+            },
           }
         } catch (reason) {
           results[index] = { status: "rejected", reason }
@@ -1376,13 +1335,14 @@ export function createAutoGrantLedger(options: {
           continue
         }
         if (result.status === "rejected") {
-          // Short failure: clear active entries while unreachable, but keep sourceCostState and never mark signed out.
+          // Short failure: clear active entries while unreachable, keeping agreedSources intact.
           options.onError?.(result.reason)
           abortPackage(pkg)
           let deleted = false
           for (const [key, entry] of [...entries.entries()]) {
             if (entry.package === pkg) {
               entries.delete(key)
+              pauseNotices.delete(key)
               deleted = true
             }
           }
@@ -1397,7 +1357,6 @@ export function createAutoGrantLedger(options: {
           result.value.plugin,
           result.value.parsed.readyAccounts,
           result.value.parsed.readyAccountOwners,
-          result.value.parsed.signedOutAccounts,
         ).catch((error) => {
           options.onError?.(error)
         })
@@ -1466,7 +1425,7 @@ export function createAutoGrantLedger(options: {
         }
       }
 
-      await reconcileTargetLocked(input.target, input.readyAccounts, effectiveOwners, input.signedOutAccounts)
+      await reconcileTargetLocked(input.target, input.readyAccounts, effectiveOwners)
       if (!input.readyAccounts.has(input.account)) {
         throw new RegisterError(
           refusal(
@@ -1497,11 +1456,13 @@ export function createAutoGrantLedger(options: {
         )
       }
       if (entry.status === "needs_reconsent") {
-        const why = entry.pauseReason ?? "cost changed"
+        const notice = pauseNotices.get(key)
+        const why = notice?.reason ?? "cost changed"
+        const detail = notice?.noConnectionId ? `${why}; no connection id` : why
         throw new RegisterError(
           refusal(
             "PERMISSION_DENIED",
-            `${entry.source} is paused (${why})`,
+            `${entry.source} (${entry.account}) is paused (${detail})`,
             `Reconnect ${entry.pluginName} (${entry.account}) to resume.`,
           ),
         )
@@ -1533,26 +1494,51 @@ export function createAutoGrantLedger(options: {
       }
     })
 
+  const formatPauseLine = (first: PauseNotice, extraCount: number): string => {
+    const reason = first.noConnectionId ? `${first.reason}; no connection id` : first.reason
+    const suffix = extraCount === 0 ? `. Reconnect ${first.pluginName} to resume.` : ". Reconnect to resume."
+    const label = extraCount === 0 ? `${first.pluginName} (${first.source}/${first.account})` : `${first.pluginName} (${first.source}/${first.account}) +${extraCount}`
+    const prefix = `${label}: `
+    const full = `${prefix}${reason}${suffix}`
+    if (full.length <= STATUS_REASON_MAX) return full
+    const reasonBudget = STATUS_REASON_MAX - prefix.length - suffix.length
+    if (reasonBudget >= 10) {
+      return `${prefix}${reason.slice(0, reasonBudget - 1)}…${suffix}`
+    }
+    const shortPrefix = `${first.pluginName}/${first.account}: `
+    const shortBudget = STATUS_REASON_MAX - shortPrefix.length - suffix.length
+    if (shortBudget >= 10) {
+      return `${shortPrefix}${reason.slice(0, shortBudget - 1)}…${suffix}`
+    }
+    const fallback = `${first.account}: paused${suffix}`
+    return fallback.length <= STATUS_REASON_MAX ? fallback : `${fallback.slice(0, STATUS_REASON_MAX - suffix.length - 1)}…${suffix}`
+  }
+
   const statusProblems = (): readonly string[] => {
     if (!options.config.enabled) return []
     if (corruptLedger) {
       return ["Stored automatic grant state is invalid and stays closed. Clear it or add options.grants."]
     }
-    const paused = new Map<string, { readonly pluginName: string; readonly source: string; readonly account: string; readonly reason: string }>()
-    for (const entry of entries.values()) {
-      if (entry.status !== "needs_reconsent") continue
-      const key = `${entry.source}\u0000${entry.account}`
+    const paused = new Map<string, PauseNotice>()
+    for (const notice of pauseNotices.values()) {
+      const key = `${notice.source}\u0000${notice.account}`
+      if (!paused.has(key)) paused.set(key, notice)
+    }
+    for (const item of unreadableSources.values()) {
+      const key = `${item.source}\u0000${item.account}`
       if (!paused.has(key)) {
+        const pluginName = item.source.split(".")[0] || item.package
         paused.set(key, {
-          pluginName: entry.pluginName,
-          source: entry.source,
-          account: entry.account,
-          reason: entry.pauseReason ?? "cost changed",
+          pluginName,
+          source: item.source,
+          account: item.account,
+          reason: UNREADABLE_RECORD_REASON,
+          noConnectionId: false,
         })
       }
     }
-    for (const record of sourceCostState.values()) {
-      if (record.paused === undefined && record.legacyPaused !== true) continue
+    for (const record of agreedSources.values()) {
+      if (record.agreedCost !== undefined) continue
       const key = `${record.source}\u0000${record.account}`
       if (!paused.has(key)) {
         const pluginName = record.source.split(".")[0] || record.package
@@ -1560,7 +1546,8 @@ export function createAutoGrantLedger(options: {
           pluginName,
           source: record.source,
           account: record.account,
-          reason: record.paused?.reason ?? LEGACY_PAUSED_REASON,
+          reason: LEGACY_PAUSED_REASON,
+          noConnectionId: false,
         })
       }
     }
@@ -1568,10 +1555,7 @@ export function createAutoGrantLedger(options: {
     const items = [...paused.values()]
     const first = items[0]
     if (first === undefined) return []
-    if (items.length === 1) {
-      return [`${first.pluginName} (${first.source}): ${first.reason}. Reconnect ${first.pluginName} to resume.`]
-    }
-    return [`${first.pluginName} (${first.source}) and ${items.length - 1} more paused: ${first.reason}. Reconnect to resume.`]
+    return [formatPauseLine(first, items.length - 1)]
   }
 
   return {

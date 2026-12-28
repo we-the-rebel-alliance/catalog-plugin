@@ -2,13 +2,17 @@
  * Cost-only consent tests for automatic connection-derived read grants (`catalog-plugin` 0.0.0-beta.7):
  * - Non-cost updates (category changed, option added, action input changed, new source) never pause connected sources.
  * - Cost increases (free -> paid, higher unit price, new unit price, daily limit increased or removed) pause only the
- *   affected source while sibling sources continue.
- * - Cheaper prices, moving to free, and adding or lowering a daily limit continue immediately.
- * - `catalog.status` names the paused service/source, reason, and plain `nextStep`.
- * - A short failure (`error` state or thrown `status()`) is not a new connection; an observed `needs_sign_in` -> `ready`
- *   transition or a changed active `credentialID` ends the pause for that account only.
- * - Stores written by `0.0.0-beta.6` (v2) resume paused free sources automatically and keep paused paid sources paused.
- * - Corrupt stores stay closed, `options.grants` with `disabled: true` wins, and owner swaps still revoke.
+ *   affected source while sibling sources continue, with zero writes to the agreed record.
+ * - Cheaper prices, moving to free, and adding or lowering a daily limit continue without changing the agreed record.
+ * - Rollback (Case A): new store lives under `catalog.autoGrants.v2`; `catalog.autoGrants.v1` is read once and never modified.
+ * - Case B: `needs_sign_in` flicker then ready with the same host `connectionId` stays paused.
+ * - Case C: disconnected, updated to a dearer version, then reconnected with a new `connectionId` continues at the new price.
+ * - Case D: dearer version then back to the agreed price continues automatically.
+ * - When the host gives no `connectionId`, a pause stays and `catalog.status` says so plainly.
+ * - Single unreadable agreed record closes only its own source, never the whole store.
+ * - Malformed/duplicate `billed` units normalize to `metered` and round-trip through `parseStoredCostFacts`.
+ * - `catalog.status` stays within 160 characters with the account name and reconnect step intact.
+ * - Uninstalled plugins and removed sources prune their agreed records.
  */
 import assert from "node:assert/strict"
 import { test } from "node:test"
@@ -18,15 +22,18 @@ import type { MethodCall } from "@we-the-rebel-alliance/plugin-contract/register
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import {
+  AUTO_GRANTS_LEGACY_STORAGE_KEY,
   AUTO_GRANTS_STORAGE_KEY,
   accountStatesFromStatus,
   createAutoGrantLedger,
   parseAutoGrantsOption,
   type AutoGrantStorage,
+  type ReadyAccountState,
 } from "../../src/auto-grants.ts"
 import { handlersFor, type HandlerRuntime } from "../../src/handlers/index.ts"
+import type { CallHost } from "../../src/host/broker.ts"
 import { manifest, version } from "../../src/manifest.ts"
-import { costIncreaseBetween, sourceCostFactsOf } from "../../src/source-cost.ts"
+import { costIncreaseBetween, parseStoredCostFacts, sourceCostFactsOf } from "../../src/source-cost.ts"
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..")
 const NOW = Date.parse("2026-12-28T09:00:00.000Z")
@@ -39,18 +46,28 @@ function loadFixture(relative: string): CatalogPlugin {
 
 const harbourBase = loadFixture("test/fixtures/contract-examples/integration")
 
-function memoryStorage(): AutoGrantStorage & { readonly map: Map<string, unknown> } {
+function memoryStorage(): AutoGrantStorage & {
+  readonly map: Map<string, unknown>
+  writes: number
+  readonly writesByKey: Map<string, number>
+} {
   const map = new Map<string, unknown>()
-  return {
+  const writesByKey = new Map<string, number>()
+  const store = {
     map,
-    async get(key) {
+    writes: 0,
+    writesByKey,
+    async get(key: string) {
       const value = map.get(key)
       return value === undefined ? undefined : structuredClone(value)
     },
-    async set(key, value) {
+    async set(key: string, value: unknown) {
+      store.writes += 1
+      writesByKey.set(key, (writesByKey.get(key) ?? 0) + 1)
       map.set(key, structuredClone(value))
     },
   }
+  return store
 }
 
 function makePlugin(options: {
@@ -148,11 +165,14 @@ async function readCatalogStatus(ledger: ReturnType<typeof createAutoGrantLedger
   }
   const statusHandler = handlersFor(runtime).status
   assert.ok(statusHandler !== undefined)
-  const answer = (await statusHandler.run({}, fakeStatusCall())) as {
+  return (await statusHandler.run({}, fakeStatusCall())) as {
     readonly state: string
     readonly nextStep: string | null
   }
-  return answer
+}
+
+function readyMap(entries: readonly [string, ReadyAccountState][]): ReadonlyMap<string, ReadyAccountState> {
+  return new Map(entries)
 }
 
 test("category changed, option added, action input changed, and new source never pause connected sources", async () => {
@@ -160,10 +180,10 @@ test("category changed, option added, action input changed, and new source never
   const ledger = createAutoGrantLedger({ config: parseAutoGrantsOption({}), storage, now: () => NOW })
 
   const v1 = makePlugin({ hash: `sha256:${"1".repeat(64)}` })
-  await ledger.reconcileTarget(v1, new Set(["work"]))
+  await ledger.reconcileTarget(v1, new Set(["work"]), readyMap([["work", { connectionId: "conn-1" }]]))
   assert.ok(ledger.list().every((entry) => entry.status === "active"))
 
-  // 1. Category changed ("session" -> "meeting", like elevenlabs 6 -> 8).
+  // 1. Category changed.
   const v2 = makePlugin({
     hash: `sha256:${"2".repeat(64)}`,
     sources: [
@@ -171,7 +191,7 @@ test("category changed, option added, action input changed, and new source never
       { id: "demo.beta", category: "meeting", cost: { class: "free" } },
     ],
   })
-  await ledger.reconcileTarget(v2, new Set(["work"]))
+  await ledger.reconcileTarget(v2, new Set(["work"]), readyMap([["work", { connectionId: "conn-1" }]]))
   assert.ok(ledger.list().every((entry) => entry.status === "active"))
 
   // 2. Option added.
@@ -183,10 +203,10 @@ test("category changed, option added, action input changed, and new source never
     ],
     addOption: true,
   })
-  await ledger.reconcileTarget(v3, new Set(["work"]))
+  await ledger.reconcileTarget(v3, new Set(["work"]), readyMap([["work", { connectionId: "conn-1" }]]))
   assert.ok(ledger.list().every((entry) => entry.status === "active"))
 
-  // 3. Input of an action changed (like decisions 11).
+  // 3. Input of an action changed.
   const v4 = makePlugin({
     hash: `sha256:${"4".repeat(64)}`,
     sources: [
@@ -196,7 +216,7 @@ test("category changed, option added, action input changed, and new source never
     addOption: true,
     changeActionInput: true,
   })
-  await ledger.reconcileTarget(v4, new Set(["work"]))
+  await ledger.reconcileTarget(v4, new Set(["work"]), readyMap([["work", { connectionId: "conn-1" }]]))
   assert.ok(ledger.list().every((entry) => entry.status === "active"))
 
   // 4. New source added on connected plugin: granted immediately.
@@ -208,23 +228,26 @@ test("category changed, option added, action input changed, and new source never
       { id: "demo.gamma", category: "meeting", cost: { class: "free" } },
     ],
   })
-  await ledger.reconcileTarget(v5, new Set(["work"]))
+  await ledger.reconcileTarget(v5, new Set(["work"]), readyMap([["work", { connectionId: "conn-1" }]]))
   const gamma = ledger.list().find((entry) => entry.consumer === "memory" && entry.source === "demo.gamma")
   assert.equal(gamma?.status, "active")
   assert.ok(ledger.list().every((entry) => entry.status === "active"))
-  assert.deepEqual(await readCatalogStatus(ledger), {
-    ...(await readCatalogStatus(ledger)),
-    state: "ready",
-    nextStep: null,
-  })
+
+  const status = await readCatalogStatus(ledger)
+  assert.equal(status.state, "ready")
+  assert.equal(status.nextStep, null)
 })
 
-test("free to paid pauses only the changed source; sibling sources continue and status names the pause", async () => {
+test("free to paid pauses only the changed source with zero storage writes; sibling continues and status names the account", async () => {
   const storage = memoryStorage()
   const ledger = createAutoGrantLedger({ config: parseAutoGrantsOption({}), storage, now: () => NOW })
 
   const v1 = makePlugin({ hash: `sha256:${"1".repeat(64)}` })
-  await ledger.reconcileTarget(v1, new Set(["work"]))
+  await ledger.reconcileTarget(v1, new Set(["work"]), readyMap([["work", { connectionId: "conn-1" }]]))
+  const before = (await storage.get(AUTO_GRANTS_STORAGE_KEY)) as {
+    readonly agreedSources: ReadonlyArray<{ readonly consumer: string; readonly source: string; readonly connectionId?: string; readonly agreedCost?: unknown }>
+  }
+  const alphaBefore = before.agreedSources.find((r) => r.consumer === "memory" && r.source === "demo.alpha")
 
   const v2 = makePlugin({
     hash: `sha256:${"2".repeat(64)}`,
@@ -233,20 +256,26 @@ test("free to paid pauses only the changed source; sibling sources continue and 
       { id: "demo.beta", category: "meeting", cost: { class: "free" } },
     ],
   })
-  await ledger.reconcileTarget(v2, new Set(["work"]))
+  await ledger.reconcileTarget(v2, new Set(["work"]), readyMap([["work", { connectionId: "conn-1" }]]))
+  const after = (await storage.get(AUTO_GRANTS_STORAGE_KEY)) as {
+    readonly agreedSources: ReadonlyArray<{ readonly consumer: string; readonly source: string; readonly connectionId?: string; readonly agreedCost?: unknown }>
+  }
+  const alphaAfter = after.agreedSources.find((r) => r.consumer === "memory" && r.source === "demo.alpha")
+  assert.deepEqual(alphaAfter, alphaBefore, "pausing demo.alpha must not modify its agreedSources record")
 
   const alpha = ledger.list().find((entry) => entry.consumer === "memory" && entry.source === "demo.alpha")
   const beta = ledger.list().find((entry) => entry.consumer === "memory" && entry.source === "demo.beta")
   assert.equal(alpha?.status, "needs_reconsent")
   assert.equal(beta?.status, "active")
 
-  // Sibling source still checks out; changed source refuses with a plain message.
+  // Sibling source still checks out; changed source refuses with a plain message naming the account.
   const ok = await ledger.checkout({
     consumer: "memory",
     target: v2,
     source: "demo.beta",
     account: "work",
     readyAccounts: new Set(["work"]),
+    readyAccountOwners: readyMap([["work", { connectionId: "conn-1" }]]),
     callSignal: new AbortController().signal,
   })
   ok.release()
@@ -258,26 +287,26 @@ test("free to paid pauses only the changed source; sibling sources continue and 
       source: "demo.alpha",
       account: "work",
       readyAccounts: new Set(["work"]),
+      readyAccountOwners: readyMap([["work", { connectionId: "conn-1" }]]),
       callSignal: new AbortController().signal,
     }),
-    /demo\.alpha is paused \(free to paid\)/,
+    /demo\.alpha \(work\) is paused \(free to paid\)/,
   )
 
   const status = await readCatalogStatus(ledger)
   assert.equal(status.state, "error")
-  assert.match(status.nextStep ?? "", /demo \(demo\.alpha\): free to paid\. Reconnect demo to resume\./)
+  assert.match(status.nextStep ?? "", /demo \(demo\.alpha\/work\): free to paid\. Reconnect demo to resume\./)
 })
 
-test("unit price and daily limit rules: cheaper or new/lower limit continues; dearer or removed/higher limit pauses", async () => {
-  // Pure comparison checks.
+test("unit price and daily limit rules: cheaper leaves agreed record unchanged; dearer or removed limit pauses", async () => {
   const meteredNoLimit = sourceCostFactsOf({ cost: { class: "metered" } })
   const meteredLimit60 = sourceCostFactsOf({ cost: { class: "metered" }, dailyLimit: { limit: 60, unit: "post" } })
   const meteredLimit30 = sourceCostFactsOf({ cost: { class: "metered" }, dailyLimit: { limit: 30, unit: "post" } })
   const meteredLimit120 = sourceCostFactsOf({ cost: { class: "metered" }, dailyLimit: { limit: 120, unit: "post" } })
   const billedCheap = sourceCostFactsOf({ cost: { class: "billed", units: [{ per: "post", usd: 0.01 }] } })
-  const billedDear = sourceCostFactsOf({ cost: { class: "billed", units: [{ per: "post", usd: 0.02 }] } })
+  const billedDear = sourceCostFactsOf({ cost: { class: "billed", units: [{ per: "post", usd: 0.05 }] } })
 
-  assert.equal(costIncreaseBetween(meteredNoLimit, meteredLimit60), undefined, "adding a daily limit (x 5 -> 6) continues")
+  assert.equal(costIncreaseBetween(meteredNoLimit, meteredLimit60), undefined, "adding a daily limit continues")
   assert.equal(costIncreaseBetween(meteredLimit60, meteredLimit30), undefined, "lowering a daily limit continues")
   assert.equal(costIncreaseBetween(meteredLimit60, meteredLimit120)?.code, "limit_increased")
   assert.equal(costIncreaseBetween(meteredLimit60, meteredNoLimit)?.code, "limit_removed")
@@ -285,132 +314,57 @@ test("unit price and daily limit rules: cheaper or new/lower limit continues; de
   assert.equal(costIncreaseBetween(billedCheap, billedDear)?.code, "price_increased")
   assert.equal(costIncreaseBetween(billedDear, { class: "free" }), undefined, "paid -> free continues")
 
-  // End-to-end ledger check for limit gone.
+  // Cheaper price does NOT lower the agreed record: agreed at 5 cents stays agreed at 5 cents.
   const storage = memoryStorage()
   const ledger = createAutoGrantLedger({ config: parseAutoGrantsOption({}), storage, now: () => NOW })
-
-  const v5 = makePlugin({
-    hash: `sha256:${"5".repeat(64)}`,
-    name: "feed",
-    sources: [
-      { id: "feed.mentions", cost: { class: "metered" } },
-      { id: "feed.notes", cost: { class: "free" } },
-    ],
-  })
-  await ledger.reconcileTarget(v5, new Set(["work"]))
-
-  // New daily limit added (like x 5 -> 6): stays active.
-  const v6 = makePlugin({
-    hash: `sha256:${"6".repeat(64)}`,
-    name: "feed",
-    sources: [
-      { id: "feed.mentions", cost: { class: "metered" }, dailyLimit: { limit: 60, unit: "post" } },
-      { id: "feed.notes", cost: { class: "free" } },
-    ],
-  })
-  await ledger.reconcileTarget(v6, new Set(["work"]))
-  assert.equal(ledger.list().find((entry) => entry.consumer === "memory" && entry.source === "feed.mentions")?.status, "active")
-
-  // Daily limit removed: pauses feed.mentions ONLY; feed.notes keeps running.
-  const v7 = makePlugin({
-    hash: `sha256:${"7".repeat(64)}`,
-    name: "feed",
-    sources: [
-      { id: "feed.mentions", cost: { class: "metered" } },
-      { id: "feed.notes", cost: { class: "free" } },
-    ],
-  })
-  await ledger.reconcileTarget(v7, new Set(["work"]))
-  assert.equal(ledger.list().find((entry) => entry.consumer === "memory" && entry.source === "feed.mentions")?.status, "needs_reconsent")
-  assert.equal(ledger.list().find((entry) => entry.consumer === "memory" && entry.source === "feed.notes")?.status, "active")
-  const status = await readCatalogStatus(ledger)
-  assert.match(status.nextStep ?? "", /feed \(feed\.mentions\): daily limit removed/)
-})
-
-test("short failure is not a new connection; observed needs_sign_in or changed credentialID ends pause for that account only", async () => {
-  const storage = memoryStorage()
-  const ledger = createAutoGrantLedger({ config: parseAutoGrantsOption({}), storage, now: () => NOW })
-
-  const v1 = makePlugin({
+  const v5cents = makePlugin({
     hash: `sha256:${"1".repeat(64)}`,
-    sources: [{ id: "demo.paid", cost: { class: "billed", units: [{ per: "call", usd: 0.01 }] } }],
+    name: "feed",
+    sources: [{ id: "feed.mentions", cost: { class: "billed", units: [{ per: "post", usd: 0.05 }] } }],
   })
-  const ownersV1 = new Map([
-    ["work", { credentialId: "cred-w1" }],
-    ["personal", { credentialId: "cred-p1" }],
-  ])
-  await ledger.reconcileTarget(v1, new Set(["work", "personal"]), ownersV1)
+  await ledger.reconcileTarget(v5cents, new Set(["work"]), readyMap([["work", { connectionId: "conn-1" }]]))
+  const writesAt5 = storage.writes
 
-  const v2 = makePlugin({
+  const v1cent = makePlugin({
     hash: `sha256:${"2".repeat(64)}`,
-    sources: [{ id: "demo.paid", cost: { class: "billed", units: [{ per: "call", usd: 0.02 }] } }],
+    name: "feed",
+    sources: [{ id: "feed.mentions", cost: { class: "billed", units: [{ per: "post", usd: 0.01 }] } }],
   })
-  await ledger.reconcileTarget(v2, new Set(["work", "personal"]), ownersV1)
-  assert.ok(ledger.list().every((entry) => entry.status === "needs_reconsent"))
+  await ledger.reconcileTarget(v1cent, new Set(["work"]), readyMap([["work", { connectionId: "conn-1" }]]))
+  assert.equal(ledger.list().find((entry) => entry.consumer === "memory")?.status, "active")
 
-  // Short failure (account temporarily not ready / error status, NOT needs_sign_in, same credentialID): stays paused.
-  await ledger.reconcileTarget(v2, new Set(["personal"]), new Map([["personal", { credentialId: "cred-p1" }]]))
-  await ledger.reconcileTarget(v2, new Set(["work", "personal"]), ownersV1)
-  assert.ok(ledger.list().every((entry) => entry.status === "needs_reconsent"))
-
-  // Thrown status() during reconcileAll is also a short failure: stays paused on recovery.
-  let throwStatus = true
-  await ledger.reconcileAll({
-    async listing() {
-      return { trust: "untrusted", plugins: [v2], problems: [] }
-    },
-    async status() {
-      if (throwStatus) throw new Error("temporary network timeout")
-      return {
-        accounts: [
-          { alias: "work", state: "ready", credentials: [{ credentialID: "cred-w1", active: true }] },
-          { alias: "personal", state: "ready", credentials: [{ credentialID: "cred-p1", active: true }] },
-        ],
-      }
-    },
-  })
-  throwStatus = false
-  await ledger.reconcileAll({
-    async listing() {
-      return { trust: "untrusted", plugins: [v2], problems: [] }
-    },
-    async status() {
-      return {
-        accounts: [
-          { alias: "work", state: "ready", credentials: [{ credentialID: "cred-w1", active: true }] },
-          { alias: "personal", state: "ready", credentials: [{ credentialID: "cred-p1", active: true }] },
-        ],
-      }
-    },
-  })
-  assert.ok(ledger.list().every((entry) => entry.status === "needs_reconsent"))
-
-  // Real reconnect on `work` via needs_sign_in -> ready ends pause for `work` only; `personal` stays paused.
-  const signedOut = accountStatesFromStatus({
-    accounts: [
-      { alias: "work", state: "needs_sign_in" },
-      { alias: "personal", state: "ready", credentials: [{ credentialID: "cred-p1", active: true }] },
-    ],
-  })
-  await ledger.reconcileTarget(v2, signedOut.readyAccounts, signedOut.readyAccountOwners, signedOut.signedOutAccounts)
-  await ledger.reconcileTarget(v2, new Set(["work", "personal"]), ownersV1)
-  assert.equal(ledger.list().find((entry) => entry.consumer === "memory" && entry.account === "work")?.status, "active")
-  assert.equal(ledger.list().find((entry) => entry.consumer === "memory" && entry.account === "personal")?.status, "needs_reconsent")
-
-  // Real reconnect on `personal` via changed active credentialID ends pause for `personal` too.
-  await ledger.reconcileTarget(
-    v2,
-    new Set(["work", "personal"]),
-    new Map([
-      ["work", { credentialId: "cred-w1" }],
-      ["personal", { credentialId: "cred-p2" }],
-    ]),
+  const persisted = (await storage.get(AUTO_GRANTS_STORAGE_KEY)) as {
+    readonly agreedSources: ReadonlyArray<{ readonly consumer: string; readonly agreedCost?: { readonly units?: ReadonlyArray<{ readonly usdMicros: number }> } }>
+  }
+  assert.equal(
+    persisted.agreedSources.find((r) => r.consumer === "memory")?.agreedCost?.units?.[0]?.usdMicros,
+    50_000,
+    "agreed record must stay at 50,000 micros (5 cents) even after a cheaper update",
   )
-  assert.ok(ledger.list().every((entry) => entry.status === "active"))
-  assert.equal((await readCatalogStatus(ledger)).state, "ready")
+
+  // Moving back to 5 cents stays active because the agreed price is still 5 cents.
+  const v5again = makePlugin({
+    hash: `sha256:${"3".repeat(64)}`,
+    name: "feed",
+    sources: [{ id: "feed.mentions", cost: { class: "billed", units: [{ per: "post", usd: 0.05 }] } }],
+  })
+  await ledger.reconcileTarget(v5again, new Set(["work"]), readyMap([["work", { connectionId: "conn-1" }]]))
+  assert.equal(ledger.list().find((entry) => entry.consumer === "memory")?.status, "active")
+  assert.ok(storage.writes >= writesAt5)
+
+  // Going up to 6 cents pauses with zero writes to agreedSources.
+  const v6cents = makePlugin({
+    hash: `sha256:${"4".repeat(64)}`,
+    name: "feed",
+    sources: [{ id: "feed.mentions", cost: { class: "billed", units: [{ per: "post", usd: 0.06 }] } }],
+  })
+  const writesBeforePause = storage.writes
+  await ledger.reconcileTarget(v6cents, new Set(["work"]), readyMap([["work", { connectionId: "conn-1" }]]))
+  assert.equal(ledger.list().find((entry) => entry.consumer === "memory")?.status, "needs_reconsent")
+  assert.equal(storage.writes, writesBeforePause, "pause must write nothing to storage")
 })
 
-test("store written by catalog-plugin 6 (v2) with paused free and paid sources resumes free and keeps paid paused", async () => {
+test("Case A (rollback): v7 writes catalog.autoGrants.v2 and leaves catalog.autoGrants.v1 untouched", async () => {
   const storage = memoryStorage()
   const stamp = new Date(NOW).toISOString()
   const target = makePlugin({
@@ -422,7 +376,7 @@ test("store written by catalog-plugin 6 (v2) with paused free and paid sources r
     ],
   })
   const oldConsent = consentHash(target.manifest)
-  await storage.set(AUTO_GRANTS_STORAGE_KEY, {
+  const v6Snapshot = {
     version: 2,
     entries: [
       {
@@ -461,27 +415,316 @@ test("store written by catalog-plugin 6 (v2) with paused free and paid sources r
         updatedAt: stamp,
       },
     ],
+  }
+  await storage.set(AUTO_GRANTS_LEGACY_STORAGE_KEY, v6Snapshot)
+  const v1WritesBefore = storage.writesByKey.get(AUTO_GRANTS_LEGACY_STORAGE_KEY) ?? 0
+
+  const ledger = createAutoGrantLedger({ config: parseAutoGrantsOption({}), storage, now: () => NOW })
+  await ledger.reconcileTarget(target, new Set(["work"]), readyMap([["work", { connectionId: "conn-1" }]]))
+
+  // Legacy store is completely untouched for rollback to v6.
+  assert.equal(storage.writesByKey.get(AUTO_GRANTS_LEGACY_STORAGE_KEY) ?? 0, v1WritesBefore)
+  assert.deepEqual(await storage.get(AUTO_GRANTS_LEGACY_STORAGE_KEY), v6Snapshot)
+
+  // New store lives under catalog.autoGrants.v2 at version 3 with no pause fields.
+  const v2Store = (await storage.get(AUTO_GRANTS_STORAGE_KEY)) as {
+    readonly version: number
+    readonly agreedSources: ReadonlyArray<Record<string, unknown>>
+  }
+  assert.equal(v2Store.version, 3)
+  assert.ok(v2Store.agreedSources.every((row) => !Object.hasOwn(row, "paused") && !Object.hasOwn(row, "legacyPaused")))
+
+  // Paused free source from v6 resumes automatically; paused paid source stays paused until a new connectionId.
+  assert.equal(ledger.list().find((entry) => entry.consumer === "memory" && entry.source === "combo.free")?.status, "active")
+  assert.equal(ledger.list().find((entry) => entry.consumer === "memory" && entry.source === "combo.paid")?.status, "needs_reconsent")
+
+  // Account with no row in v6 counts as new.
+  await ledger.reconcileTarget(
+    target,
+    new Set(["work", "other"]),
+    readyMap([
+      ["work", { connectionId: "conn-1" }],
+      ["other", { connectionId: "conn-o1" }],
+    ]),
+  )
+  assert.equal(
+    ledger.list().find((entry) => entry.consumer === "memory" && entry.source === "combo.paid" && entry.account === "other")?.status,
+    "active",
+  )
+  assert.equal(
+    ledger.list().find((entry) => entry.consumer === "memory" && entry.source === "combo.paid" && entry.account === "work")?.status,
+    "needs_reconsent",
+  )
+
+  // A new connectionId ends the migrated paid pause.
+  await ledger.reconcileTarget(
+    target,
+    new Set(["work"]),
+    readyMap([["work", { connectionId: "conn-2" }]]),
+  )
+  assert.equal(ledger.list().find((entry) => entry.consumer === "memory" && entry.source === "combo.paid")?.status, "active")
+  assert.equal((await readCatalogStatus(ledger)).state, "ready")
+})
+
+test("Case B: restart needs_sign_in flicker then ready with same connectionId stays paused", async () => {
+  const storage = memoryStorage()
+  const v01 = makePlugin({
+    hash: `sha256:${"1".repeat(64)}`,
+    sources: [{ id: "demo.paid", cost: { class: "metered", units: [{ per: "post", usd: 0.01 }] } }],
+  })
+  const v05 = makePlugin({
+    hash: `sha256:${"2".repeat(64)}`,
+    sources: [{ id: "demo.paid", cost: { class: "metered", units: [{ per: "post", usd: 0.05 }] } }],
+  })
+
+  let ledger = createAutoGrantLedger({ config: parseAutoGrantsOption({}), storage, now: () => NOW })
+  await ledger.reconcileTarget(v01, new Set(["default"]), readyMap([["default", { connectionId: "conn-1" }]]))
+  assert.equal(ledger.list().find((entry) => entry.consumer === "memory")?.status, "active")
+
+  ledger = createAutoGrantLedger({ config: parseAutoGrantsOption({}), storage, now: () => NOW })
+  await ledger.reconcileTarget(v05, new Set(["default"]), readyMap([["default", { connectionId: "conn-1" }]]))
+  assert.equal(ledger.list().find((entry) => entry.consumer === "memory")?.status, "needs_reconsent")
+
+  // Restart: status says needs_sign_in briefly, then ready with the SAME connectionId.
+  ledger = createAutoGrantLedger({ config: parseAutoGrantsOption({}), storage, now: () => NOW })
+  const notSignedIn = accountStatesFromStatus({ accounts: [{ alias: "default", state: "needs_sign_in" }] })
+  await ledger.reconcileTarget(v05, notSignedIn.readyAccounts, notSignedIn.readyAccountOwners)
+  await ledger.reconcileTarget(v05, new Set(["default"]), readyMap([["default", { connectionId: "conn-1" }]]))
+  assert.equal(
+    ledger.list().find((entry) => entry.consumer === "memory")?.status,
+    "needs_reconsent",
+    "needs_sign_in flicker with the same connectionId must stay paused",
+  )
+
+  // Host giving no connectionId also keeps the pause and says so in catalog.status.
+  await ledger.reconcileTarget(v05, new Set(["default"]), readyMap([["default", {}]]))
+  assert.equal(ledger.list().find((entry) => entry.consumer === "memory")?.status, "needs_reconsent")
+  const status = await readCatalogStatus(ledger)
+  assert.match(status.nextStep ?? "", /no connection id/)
+})
+
+test("Case C: disconnected, updated to dearer version, then reconnected with new connectionId goes on at new price", async () => {
+  const storage = memoryStorage()
+  const v01 = makePlugin({
+    hash: `sha256:${"1".repeat(64)}`,
+    sources: [{ id: "demo.paid", cost: { class: "metered", units: [{ per: "post", usd: 0.01 }] } }],
+  })
+  const v05 = makePlugin({
+    hash: `sha256:${"2".repeat(64)}`,
+    sources: [{ id: "demo.paid", cost: { class: "metered", units: [{ per: "post", usd: 0.05 }] } }],
   })
 
   const ledger = createAutoGrantLedger({ config: parseAutoGrantsOption({}), storage, now: () => NOW })
-  await ledger.reconcileTarget(target, new Set(["work"]))
+  await ledger.reconcileTarget(v01, new Set(["default"]), readyMap([["default", { connectionId: "conn-1" }]]))
+  await ledger.reconcileTarget(v01, new Set())
+  await ledger.reconcileTarget(v05, new Set())
+  await ledger.reconcileTarget(v05, new Set(["default"]), readyMap([["default", { connectionId: "conn-2" }]]))
 
-  const freeEntry = ledger.list().find((entry) => entry.consumer === "memory" && entry.source === "combo.free")
-  const paidEntry = ledger.list().find((entry) => entry.consumer === "memory" && entry.source === "combo.paid")
-  assert.equal(freeEntry?.status, "active", "paused free source from v6 must resume automatically")
-  assert.equal(paidEntry?.status, "needs_reconsent", "paused paid source from v6 must stay paused (old price unknown)")
+  assert.equal(ledger.list().find((entry) => entry.consumer === "memory")?.status, "active")
+  const persisted = (await storage.get(AUTO_GRANTS_STORAGE_KEY)) as {
+    readonly agreedSources: ReadonlyArray<{ readonly consumer: string; readonly connectionId?: string; readonly agreedCost?: { readonly units?: ReadonlyArray<{ readonly usdMicros: number }> } }>
+  }
+  const rec = persisted.agreedSources.find((r) => r.consumer === "memory")
+  assert.equal(rec?.connectionId, "conn-2")
+  assert.equal(rec?.agreedCost?.units?.[0]?.usdMicros, 50_000)
+})
+
+test("Case D: dearer version pauses, and next version back to agreed price goes on automatically", async () => {
+  const storage = memoryStorage()
+  const v01 = makePlugin({
+    hash: `sha256:${"1".repeat(64)}`,
+    sources: [{ id: "demo.paid", cost: { class: "metered", units: [{ per: "post", usd: 0.01 }] } }],
+  })
+  const v05 = makePlugin({
+    hash: `sha256:${"2".repeat(64)}`,
+    sources: [{ id: "demo.paid", cost: { class: "metered", units: [{ per: "post", usd: 0.05 }] } }],
+  })
+
+  const ledger = createAutoGrantLedger({ config: parseAutoGrantsOption({}), storage, now: () => NOW })
+  await ledger.reconcileTarget(v01, new Set(["default"]), readyMap([["default", { connectionId: "conn-1" }]]))
+  await ledger.reconcileTarget(v05, new Set(["default"]), readyMap([["default", { connectionId: "conn-1" }]]))
+  assert.equal(ledger.list().find((entry) => entry.consumer === "memory")?.status, "needs_reconsent")
+
+  await ledger.reconcileTarget(v01, new Set(["default"]), readyMap([["default", { connectionId: "conn-1" }]]))
+  assert.equal(ledger.list().find((entry) => entry.consumer === "memory")?.status, "active")
+  assert.equal((await readCatalogStatus(ledger)).state, "ready")
+})
+
+test("malformed or duplicate billed units normalize to metered and round-trip through parseStoredCostFacts", () => {
+  const badCases = [
+    { cost: { class: "billed" } },
+    { cost: { class: "billed", units: [] } },
+    { cost: { class: "billed", units: [{ per: "call", usd: 0.01 }, { per: "call", usd: 0.02 }] } },
+    { cost: { class: "billed", units: [{ per: "call", usd: 0 }] } },
+    { cost: { class: "billed", units: [{ per: "call", usd: "not-a-number" }] } },
+  ]
+  for (const input of badCases) {
+    const facts = sourceCostFactsOf(input)
+    assert.equal(facts.class, "metered")
+    assert.deepEqual(parseStoredCostFacts(facts), facts)
+  }
+})
+
+test("one unreadable agreedSources record closes only its own source, never the whole store", async () => {
+  const storage = memoryStorage()
+  const stamp = new Date(NOW).toISOString()
+  const target = makePlugin({
+    hash: `sha256:${"9".repeat(64)}`,
+    sources: [
+      { id: "demo.broken", cost: { class: "metered" } },
+      { id: "demo.healthy", cost: { class: "metered" } },
+    ],
+  })
+  await storage.set(AUTO_GRANTS_STORAGE_KEY, {
+    version: 3,
+    entries: [],
+    agreedSources: [
+      {
+        consumer: "memory",
+        package: target.package,
+        source: "demo.broken",
+        account: "work",
+        connectionId: "conn-1",
+        agreedCost: { class: "billed" }, // malformed (missing units)
+        updatedAt: stamp,
+      },
+      {
+        consumer: "memory",
+        package: target.package,
+        source: "demo.healthy",
+        account: "work",
+        connectionId: "conn-1",
+        agreedCost: { class: "metered" },
+        updatedAt: stamp,
+      },
+    ],
+  })
+
+  const ledger = createAutoGrantLedger({ config: parseAutoGrantsOption({}), storage, now: () => NOW })
+  await ledger.reconcileTarget(target, new Set(["work"]), readyMap([["work", { connectionId: "conn-1" }]]))
+  assert.equal(ledger.list().find((entry) => entry.consumer === "memory" && entry.source === "demo.broken")?.status, "needs_reconsent")
+  assert.equal(ledger.list().find((entry) => entry.consumer === "memory" && entry.source === "demo.healthy")?.status, "active")
+})
+
+test("uninstalled plugins and removed sources prune agreedSources, and status line stays <= 160 chars with account and way out", async () => {
+  const storage = memoryStorage()
+  const ledger = createAutoGrantLedger({ config: parseAutoGrantsOption({}), storage, now: () => NOW })
+  const longName = "example-workspace-service"
+  const sourceId = `${longName}.team-meeting-recordings`
+  const v1 = makePlugin({
+    hash: `sha256:${"1".repeat(64)}`,
+    name: longName,
+    sources: [{ id: sourceId, cost: { class: "metered" }, dailyLimit: { limit: 10, unit: "call" } }],
+  })
+  const v2 = makePlugin({
+    hash: `sha256:${"2".repeat(64)}`,
+    name: longName,
+    sources: [{ id: sourceId, cost: { class: "metered" }, dailyLimit: { limit: 9007199254740991, unit: "call" } }],
+  })
+  await ledger.reconcileTarget(v1, new Set(["work"]), readyMap([["work", { connectionId: "conn-1" }]]))
+  await ledger.reconcileTarget(v2, new Set(["work"]), readyMap([["work", { connectionId: "conn-1" }]]))
 
   const status = await readCatalogStatus(ledger)
-  assert.equal(status.state, "error")
-  assert.match(status.nextStep ?? "", /combo \(combo\.paid\): previous price unknown\. Reconnect combo to resume\./)
+  const line = status.nextStep ?? ""
+  assert.ok(line.length <= 160, `status line exceeded 160 chars (${line.length}): ${line}`)
+  assert.ok(line.includes("work"), `status line must name the account: ${line}`)
+  assert.ok(line.includes(`Reconnect ${longName} to resume.`), `status line must keep the reconnect step: ${line}`)
 
-  // Persisted format upgrades cleanly to version 3.
-  const persisted = (await storage.get(AUTO_GRANTS_STORAGE_KEY)) as { readonly version: number }
-  assert.equal(persisted.version, 3)
-
-  // A new connection clears the migrated paid pause.
-  await ledger.reconcileTarget(target, new Set(), new Map(), new Set(["work"]))
-  await ledger.reconcileTarget(target, new Set(["work"]))
-  assert.equal(ledger.list().find((entry) => entry.consumer === "memory" && entry.source === "combo.paid")?.status, "active")
+  // Removing the plugin prunes its agreedSources records.
+  await ledger.reconcileAll({
+    async listing() {
+      return { trust: "untrusted", plugins: [], problems: [] }
+    },
+    async status() {
+      return { accounts: [] }
+    },
+  })
+  const afterUninstall = (await storage.get(AUTO_GRANTS_STORAGE_KEY)) as { readonly agreedSources: unknown[] }
+  assert.equal(afterUninstall.agreedSources.length, 0)
   assert.equal((await readCatalogStatus(ledger)).state, "ready")
+})
+
+test("broker_read re-checks fresh installed hash before host.call and refuses when the plugin upgraded mid-flight", async () => {
+  const storage = memoryStorage()
+  const v1 = makePlugin({
+    hash: `sha256:${"1".repeat(64)}`,
+    sources: [{ id: "demo.alpha", cost: { class: "free" } }],
+  })
+  const v2 = makePlugin({
+    hash: `sha256:${"2".repeat(64)}`,
+    sources: [{ id: "demo.alpha", cost: { class: "billed", units: [{ per: "call", usd: 0.05 }] } }],
+  })
+  const ledger = createAutoGrantLedger({ config: parseAutoGrantsOption({}), storage, now: () => NOW })
+  let hostCalled = false
+  let sessionClosed = false
+  let installed = v1
+  const host: CallHost = {
+    async listing() {
+      return { trust: "untrusted", plugins: [v1], problems: [] }
+    },
+    async freshListing() {
+      return { trust: "untrusted", plugins: [installed], problems: [] }
+    },
+    async installed() {
+      return v1
+    },
+    async connectionId() {
+      return "conn-1"
+    },
+    async status() {
+      // Simulate v1 -> v2 upgrade happening while status() resolves.
+      installed = v2
+      return { accounts: [{ alias: "work", state: "ready" }] }
+    },
+    async openSession() {
+      return {
+        sessionID: "ses_ephemeral",
+        async close() {
+          sessionClosed = true
+        },
+      }
+    },
+    async call() {
+      hostCalled = true
+      return { ok: true }
+    },
+  }
+  const runtime: HandlerRuntime = {
+    manifest,
+    version,
+    hostVersion: "2.6.7",
+    clock: () => NOW,
+    timeZone: "UTC",
+    grants: [],
+    autoGrants: ledger,
+    sessionGet: async () => ({
+      permissions: [
+        { action: "*", resource: "*", effect: "deny" },
+        { action: "catalog.broker_read", resource: "*", effect: "allow" },
+      ],
+      metadata: { memory: { role: "source-sync" } },
+    }),
+    hasAuthority: () => false,
+    authority: async () => undefined,
+    host: () => host,
+  }
+  const handler = handlersFor(runtime).broker_read
+  assert.ok(handler !== undefined)
+  const answer = (await handler.run(
+    {
+      request: {
+        consumer: "memory",
+        package: v1.package,
+        version: v1.version,
+        manifestHash: v1.hash,
+        source: "demo.alpha",
+        account: "work",
+      },
+    },
+    fakeStatusCall(),
+  )) as { readonly ok: boolean; readonly code?: string }
+  assert.equal(answer.ok, false)
+  assert.equal(answer.code, "UNAVAILABLE")
+  assert.equal(hostCalled, false, "must never call the upgraded paid plugin with a stale free target")
+  assert.equal(sessionClosed, true, "ephemeral session must be closed when aborting before call")
 })

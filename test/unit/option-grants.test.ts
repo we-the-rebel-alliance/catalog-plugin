@@ -73,7 +73,7 @@ function fakeHost(
       if (onCall !== undefined) return onCall(request.input as Record<string, unknown>)
       if (target.package === harbour.package) {
         return {
-          source: "harbour",
+          source: "notes",
           account: (request.input.account as string) ?? "work",
           owner: { id: "mailto:owner@example.test", label: "Owner" },
           events: [],

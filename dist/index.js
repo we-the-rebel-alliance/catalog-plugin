@@ -7371,7 +7371,7 @@ var require_dist = __commonJS({
 import { randomBytes as randomBytes4 } from "node:crypto";
 import { Plugin } from "@opencode/plugin";
 
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-EPOOE753.js
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-PU4HC2UY.js
 var MANIFEST_VERSION = 2;
 var OPENCODE_RANGE = "2.6.7";
 var TESTED_OPENCODE = OPENCODE_RANGE;
@@ -7419,7 +7419,7 @@ var SCOPE_KEY_KINDS = ["set", "scalar", "opaque"];
 var DETAIL_FIELDS = ["external_id", "kind", "occurred_at", "url", "thread", "actors", "labels", "hash"];
 var ACTION_EVENT_FIELDS = [...DETAIL_FIELDS, "source", "account", "reply_to", "audience", "domains"];
 
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-47UEJICK.js
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-BSCEQHFQ.js
 var PRIVATE_KEY_BLOCK = /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?(?:-----END (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----|$)/g;
 var SHAPED = Object.freeze([
   // At a word start, with a key-like tail: 20 or more key characters, letters and digits.
@@ -7541,7 +7541,7 @@ function secretKinds(text5) {
   return [...new Set(secretFindings(text5).map((finding) => finding.kind))];
 }
 
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-JRBPTQ4V.js
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-A2E56JNN.js
 var MAX_CURSOR_LENGTH = 1024;
 var plainObject = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 function canonicalScope(scope2) {
@@ -7557,14 +7557,14 @@ function canonicalScope(scope2) {
   return out;
 }
 
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-3DWTOUEQ.js
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-C5DS65IR.js
 var __defProp2 = Object.defineProperty;
 var __export = (target, all) => {
   for (var name in all)
     __defProp2(target, name, { get: all[name], enumerable: true });
 };
 
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-7F7XXSOO.js
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-TC7K63WA.js
 var schemas_exports2 = {};
 __export(schemas_exports2, {
   ZodAny: () => ZodAny,
@@ -16189,7 +16189,7 @@ function preprocess(fn, schema) {
   });
 }
 
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-4BULQCSK.js
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-2KAKQU5A.js
 import { createHash } from "node:crypto";
 var SCHEME_QUALIFIED = /^[a-z][a-z0-9+.-]*:\S+$/;
 var line = (value, max, empty = false) => typeof value === "string" && value.length <= max && (empty || value.length > 0) && ![...value].some((char) => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127);
@@ -17044,6 +17044,7 @@ var ERROR_CODES = [
   "TOO_LARGE",
   "INPUT_INVALID",
   "SOURCE_UNKNOWN",
+  "NOT_FOUND",
   "SCHEMA_VIOLATION",
   "PERMISSION_DENIED",
   "PLAN_INVALID",
@@ -17669,7 +17670,7 @@ function resultProblems(result, limit = PAGE.max, maxBytes = MAX_PAGE_BYTES, opt
   return problems;
 }
 
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-AKWQZZPT.js
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-LLPJXQ7V.js
 var iso_exports = {};
 __export(iso_exports, {
   ZodISODate: () => ZodISODate,
@@ -18425,7 +18426,7 @@ function fromJSONSchema(schema, params) {
   return convertSchema(normalized, ctx);
 }
 
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-XEWLUI6B.js
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-7EOJZZGQ.js
 import { createHash as createHash2 } from "node:crypto";
 function canonicalJson(value) {
   return write(value, /* @__PURE__ */ new Set());
@@ -19037,7 +19038,7 @@ function validator(name, schema) {
   };
 }
 
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-GETY47YE.js
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-KDN7VCF5.js
 var text2 = (max) => string2().max(max);
 var httpsUrl = string2().max(2048).refine((value) => {
   try {
@@ -19241,7 +19242,7 @@ function checkOutput(name, data, schema) {
   return { ok: false, problems: [`"${name}" is not a registered output (${OUTPUT_NAMES.join(", ")})`] };
 }
 
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-YKYBAH5F.js
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-CWGU7PGK.js
 var MAX_PICK_PATHS = 50;
 var MAX_PICK_PATH_LENGTH = 200;
 var SEGMENT = "[A-Za-z0-9_$-]+(?:\\[\\])?";
@@ -19401,7 +19402,7 @@ function pickProblemsForOutput(output, paths, schema) {
   return [`"${output}" is not a registered output`];
 }
 
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-4JLD3FVS.js
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-JLE2Q2RH.js
 var plain2 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 function paramSchemaOf(spec) {
   if (!plain2(spec)) return void 0;
@@ -19431,7 +19432,7 @@ function paramSchemaProblems(spec, what) {
   return [];
 }
 
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-TFKYFD57.js
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-HYNFJDLO.js
 var MAX_RELATIVE_DAYS = 366;
 var WINDOWS = ["today", "yesterday", "tomorrow"];
 var ME = "$me";
@@ -19629,7 +19630,7 @@ function resolveSince(since, context) {
   return time3(since, "since", context);
 }
 
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-JDAFY3YL.js
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-ALI2RBX3.js
 import { randomBytes } from "node:crypto";
 var SUBJECT_KINDS = ["tenant", "acct", "org", "host", "agent", "session", "turn", "call", "routine", "device"];
 var PSEUDONYM_KINDS = ["tenant", "acct", "org", "host", "agent", "session", "turn", "call", "routine", "device", "ip", "ref"];
@@ -19679,7 +19680,7 @@ function traceHeaders(trace) {
   };
 }
 
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-MHLCUBN5.js
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-BXSSRW4T.js
 import { createHash as createHash3 } from "node:crypto";
 import { isIPv4, isIPv6 } from "node:net";
 import { randomUUID } from "node:crypto";
@@ -21103,7 +21104,7 @@ function createEventLog(options) {
 }
 var SUBJECT_SET = new Set(SUBJECT_KINDS);
 
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-E5KJQ32R.js
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-JWHPR5YH.js
 var CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
 var ACCOUNT_ALIAS = /^[a-z][a-z0-9_]{0,31}$/;
 var KID = /^[A-Za-z0-9._:-]{1,64}$/;
@@ -21155,7 +21156,7 @@ function hashProblem(value, what) {
   return typeof value === "string" && HASH2.test(value) ? void 0 : `${what} is not a sha256:<64 lowercase hex digits> hash`;
 }
 
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-R4PCEOTV.js
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-YRTEZMKR.js
 import { existsSync as existsSync2, readFileSync as readFileSync2 } from "node:fs";
 import { dirname as dirname2, join } from "node:path";
 var plain4 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -22153,7 +22154,7 @@ function consentHash(capabilities) {
   return manifestHash(consentProjection(capabilities));
 }
 
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-4TEF5YJA.js
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-4O2PKFRK.js
 import { readFileSync as readFileSync3 } from "node:fs";
 import { homedir } from "node:os";
 import { resolve as resolve2 } from "node:path";
@@ -22382,6 +22383,13 @@ async function resolveFromEndpoint(endpoint, audience, account, options, isExpli
         "Check the declared audience and project, then try again."
       );
     }
+    if (response.status === 429) {
+      return fail(
+        "RATE_LIMITED",
+        `the host rate-limited resource token requests for ${audience}`,
+        "Wait briefly, then try again."
+      );
+    }
     if (response.status < 200 || response.status >= 300) {
       const detail2 = safeDetail(plain5(body) ? body["message"] ?? body["error"] : body);
       return fail(
@@ -22433,12 +22441,30 @@ async function resolveFromBridge(bridge, audience, account, options, source2) {
       });
     }
     if (plain5(raw) && raw["ok"] === false) {
-      const code = raw["code"];
+      const status = typeof raw["status"] === "number" ? raw["status"] : void 0;
+      const trimmedCode = typeof raw["code"] === "string" ? raw["code"].trim() : "";
+      const upperCode = trimmedCode.toUpperCase();
+      const lowerCode = trimmedCode.toLowerCase();
       const detail2 = safeDetail(raw["what"] ?? raw["message"] ?? raw["error"]);
-      const next = safeDetail(raw["next"]) || (options.project === void 0 ? "Sign in, or ask the host to grant this session access." : "Ask the host owner or operator to allow this audience and project membership.");
-      if (code === "PERMISSION_DENIED" || code === "INPUT_INVALID" || code === "UNAVAILABLE" || code === "NEEDS_SIGN_IN") {
-        return fail(code, detail2 === "" ? `the host could not issue a resource token for ${audience}` : detail2, next);
+      const rawNext = safeDetail(raw["next"]);
+      const defaultNext = options.project === void 0 ? "Sign in, or ask the host to grant this session access." : "Ask the host owner or operator to allow this audience and project membership.";
+      const isDeniedCode = upperCode === "PERMISSION_DENIED" || lowerCode === "forbidden" || lowerCode === "access_denied" || lowerCode === "scope_not_allowed" || lowerCode === "principal_disabled" || upperCode === "PROJECT_UNBOUND" || upperCode === "PROJECT_FORBIDDEN";
+      if (isDeniedCode || status === 403 || status === 404) {
+        return fail("PERMISSION_DENIED", detail2 === "" ? `the host could not issue a resource token for ${audience}` : detail2, rawNext || defaultNext);
       }
+      if (upperCode === "INPUT_INVALID" || lowerCode === "invalid_request" || upperCode === "PROJECT_INVALID" || upperCode === "PROJECT_UNKNOWN" || status === 400 || status === 422) {
+        return fail("INPUT_INVALID", detail2 === "" ? `the host could not issue a resource token for ${audience}` : detail2, rawNext || defaultNext);
+      }
+      if (upperCode === "NEEDS_SIGN_IN" || status === 401) {
+        return fail("NEEDS_SIGN_IN", detail2 === "" ? `the host could not issue a resource token for ${audience}` : detail2, rawNext || defaultNext);
+      }
+      if (upperCode === "UNAVAILABLE" || lowerCode === "unavailable" || status !== void 0 && status >= 500) {
+        return fail("UNAVAILABLE", detail2 === "" ? `the host could not issue a resource token for ${audience}` : detail2, rawNext || defaultNext);
+      }
+      if (upperCode === "RATE_LIMITED" || lowerCode === "rate_limited" || upperCode === "OVERLOADED" || lowerCode === "overloaded" || status === 429) {
+        return fail("RATE_LIMITED", detail2 === "" ? `the host rate-limited resource token requests for ${audience}` : detail2, rawNext || "Wait briefly, then try again.");
+      }
+      return fail("NEEDS_SIGN_IN", detail2 === "" ? `the host could not issue a resource token for ${audience}` : detail2, rawNext || defaultNext);
     }
     const parsed = parseTokenPayload(raw, audience, source2, Date.now());
     if (parsed !== void 0) return projectScopedResult(parsed, audience, options.project);
@@ -22451,18 +22477,25 @@ async function resolveFromBridge(bridge, audience, account, options, source2) {
     const status = plain5(error2) && typeof error2["status"] === "number" ? error2["status"] : void 0;
     const rawCode = plain5(error2) && typeof error2["code"] === "string" ? error2["code"].trim() : "";
     const upper = rawCode.toUpperCase();
-    if (status === 403 || status === 404 || upper === "PERMISSION_DENIED" || rawCode === "forbidden" || rawCode === "access_denied" || rawCode === "scope_not_allowed" || upper === "PROJECT_UNBOUND" || upper === "PROJECT_FORBIDDEN") {
+    const lower = rawCode.toLowerCase();
+    if (status === 403 || status === 404 || upper === "PERMISSION_DENIED" || lower === "forbidden" || lower === "access_denied" || lower === "scope_not_allowed" || lower === "principal_disabled" || upper === "PROJECT_UNBOUND" || upper === "PROJECT_FORBIDDEN") {
       return fail(
         "PERMISSION_DENIED",
         `the host denied a resource token for ${audience}${options.project === void 0 ? "" : ` in project ${options.project}`}`,
         options.project === void 0 ? "Ask your workspace administrator to allow this resource." : "Ask your workspace administrator to allow this audience and project membership."
       );
     }
-    if (status === 400 || status === 422 || upper === "INPUT_INVALID" || rawCode === "invalid_request" || upper === "PROJECT_INVALID" || upper === "PROJECT_UNKNOWN") {
+    if (status === 400 || status === 422 || upper === "INPUT_INVALID" || lower === "invalid_request" || upper === "PROJECT_INVALID" || upper === "PROJECT_UNKNOWN") {
       return fail("INPUT_INVALID", `the host rejected the resource token request for ${audience}`, "Check the declared audience and project, then try again.");
     }
-    if (status !== void 0 && status >= 500 || upper === "UNAVAILABLE" || rawCode === "unavailable") {
+    if (status === 401 || upper === "NEEDS_SIGN_IN") {
+      return fail("NEEDS_SIGN_IN", `the host could not authenticate the resource token request for ${audience}`, "Sign in, then try again.");
+    }
+    if (status !== void 0 && status >= 500 || upper === "UNAVAILABLE" || lower === "unavailable") {
       return fail("UNAVAILABLE", `the host resource token service is unavailable for ${audience}`, "Check the host resource token service and try again.");
+    }
+    if (status === 429 || upper === "RATE_LIMITED" || lower === "rate_limited" || upper === "OVERLOADED" || lower === "overloaded") {
+      return fail("RATE_LIMITED", `the host rate-limited resource token requests for ${audience}`, "Wait briefly, then try again.");
     }
     return fail(
       "NEEDS_SIGN_IN",
@@ -22711,23 +22744,53 @@ function readConnectorBridge(name) {
     return void 0;
   }
 }
-function classifyConnectorError(error2, kind) {
-  const codeField = plain5(error2) && typeof error2["code"] === "string" ? error2["code"] : void 0;
-  const detail2 = safeDetail(error2);
-  const lower = detail2.toLowerCase();
-  const prefix = codeField === "PERMISSION_DENIED" || codeField === "INPUT_INVALID" || codeField === "UNAVAILABLE" || codeField === "NEEDS_SIGN_IN" ? codeField : detail2.startsWith("PERMISSION_DENIED:") || lower.includes("forbidden") || lower.includes("scope_not_allowed") || lower.includes("principal_disabled") || lower.includes("403") ? "PERMISSION_DENIED" : detail2.startsWith("INPUT_INVALID:") || lower.includes("invalid") || lower.includes("400") ? "INPUT_INVALID" : detail2.startsWith("UNAVAILABLE:") || lower.includes("unavailable") || lower.includes("timeout") || lower.includes("network") || lower.includes("econn") || lower.includes("502") || lower.includes("503") ? "UNAVAILABLE" : "NEEDS_SIGN_IN";
+function classifyConnectorError(error2, kind, structuredDetail = "", structuredNext = "") {
+  const status = plain5(error2) && typeof error2["status"] === "number" ? error2["status"] : void 0;
+  const codeField = plain5(error2) && typeof error2["code"] === "string" ? error2["code"].trim() : void 0;
+  const upperCode = codeField?.toUpperCase();
+  const lowerCode = codeField?.toLowerCase();
+  const rawDetail = structuredDetail !== "" ? structuredDetail : safeDetail(error2);
+  const lower = rawDetail.toLowerCase();
+  const isDeniedCode = upperCode === "PERMISSION_DENIED" || lowerCode === "forbidden" || lowerCode === "access_denied" || lowerCode === "scope_not_allowed" || lowerCode === "principal_disabled";
+  const isInputCode = upperCode === "INPUT_INVALID" || lowerCode === "invalid_request";
+  const isUnavailableCode = upperCode === "UNAVAILABLE" || lowerCode === "unavailable";
+  const isNeedsSignInCode = upperCode === "NEEDS_SIGN_IN";
+  const isRateLimitedCode = upperCode === "RATE_LIMITED" || lowerCode === "rate_limited" || upperCode === "OVERLOADED" || lowerCode === "overloaded";
+  const prefix = (
+    // Consistent precedence with resourceToken and serviceTicket: denial > input > auth > unavailable > rate limit.
+    isDeniedCode || status === 403 || status === 404 ? "PERMISSION_DENIED" : isInputCode || status === 400 || status === 422 ? "INPUT_INVALID" : isNeedsSignInCode || status === 401 ? "NEEDS_SIGN_IN" : isUnavailableCode || status !== void 0 && status >= 500 ? "UNAVAILABLE" : isRateLimitedCode || status === 429 ? "RATE_LIMITED" : status !== void 0 ? "NEEDS_SIGN_IN" : rawDetail.startsWith("PERMISSION_DENIED:") ? "PERMISSION_DENIED" : rawDetail.startsWith("INPUT_INVALID:") ? "INPUT_INVALID" : rawDetail.startsWith("NEEDS_SIGN_IN:") ? "NEEDS_SIGN_IN" : rawDetail.startsWith("UNAVAILABLE:") ? "UNAVAILABLE" : rawDetail.startsWith("RATE_LIMITED:") ? "RATE_LIMITED" : lower.includes("forbidden") || lower.includes("scope_not_allowed") || lower.includes("principal_disabled") || /(?:status|http)\s*[:=]?\s*403\b/.test(lower) ? "PERMISSION_DENIED" : lower.includes("unauthorized") || /(?:status|http)\s*[:=]?\s*401\b/.test(lower) ? "NEEDS_SIGN_IN" : lower.includes("invalid") || /(?:status|http)\s*[:=]?\s*400\b/.test(lower) ? "INPUT_INVALID" : lower.includes("unavailable") || lower.includes("timeout") || lower.includes("network") || lower.includes("econn") || /(?:status|http)\s*[:=]?\s*50[23]\b/.test(lower) ? "UNAVAILABLE" : lower.includes("rate_limited") || lower.includes("rate limit") || lower.includes("too many requests") || lower.includes("overloaded") || /(?:status|http)\s*[:=]?\s*429\b|\b429\s+too\s+many\s+requests\b/.test(lower) ? "RATE_LIMITED" : "NEEDS_SIGN_IN"
+  );
+  const safeWhat = structuredDetail;
   switch (prefix) {
+    case "RATE_LIMITED":
+      return fail(
+        "RATE_LIMITED",
+        safeWhat === "" ? `the host rate-limited connector token requests for ${kind}` : safeWhat,
+        structuredNext || "Wait briefly, then try again."
+      );
     case "PERMISSION_DENIED":
-      return fail("PERMISSION_DENIED", detail2 === "" ? `the host denied a connector token for ${kind}` : detail2, "Ask your workspace administrator to allow this connector.");
+      return fail(
+        "PERMISSION_DENIED",
+        safeWhat === "" ? `the host denied a connector token for ${kind}` : safeWhat,
+        structuredNext || "Ask your workspace administrator to allow this connector."
+      );
     case "INPUT_INVALID":
-      return fail("INPUT_INVALID", detail2 === "" ? `the connector token request for ${kind} was invalid` : detail2, "Check the connector kind and requested scopes.");
+      return fail(
+        "INPUT_INVALID",
+        safeWhat === "" ? `the connector token request for ${kind} was invalid` : safeWhat,
+        structuredNext || "Check the connector kind and requested scopes."
+      );
     case "UNAVAILABLE":
-      return fail("UNAVAILABLE", detail2 === "" ? `the host connector token service is unavailable for ${kind}` : detail2, "Try again; if it keeps failing, check the host connector broker.");
+      return fail(
+        "UNAVAILABLE",
+        safeWhat === "" ? `the host connector token service is unavailable for ${kind}` : safeWhat,
+        structuredNext || "Try again; if it keeps failing, check the host connector broker."
+      );
     case "NEEDS_SIGN_IN":
       return fail(
         "NEEDS_SIGN_IN",
-        detail2 === "" ? `the host could not issue a connector token for ${kind}` : detail2,
-        `Authorize ${kind} in your workspace connector settings, then try again.`
+        safeWhat === "" ? `the host could not issue a connector token for ${kind}` : safeWhat,
+        structuredNext || `Authorize ${kind} in your workspace connector settings, then try again.`
       );
   }
 }
@@ -22793,6 +22856,13 @@ async function resolveConnectorFromEndpoint(endpoint, kind, account, options) {
       const detail2 = safeDetail(plain5(body) ? body["message"] ?? body["error"] : body);
       return fail("INPUT_INVALID", detail2 === "" ? `the host rejected the connector token request for ${kind}` : detail2, "Check the connector kind and requested scopes.");
     }
+    if (response.status === 429) {
+      return fail(
+        "RATE_LIMITED",
+        `the host rate-limited connector token requests for ${kind}`,
+        "Wait briefly, then try again."
+      );
+    }
     if (response.status < 200 || response.status >= 300) {
       const detail2 = safeDetail(plain5(body) ? body["message"] ?? body["error"] : body);
       return fail(
@@ -22842,13 +22912,9 @@ async function resolveConnectorFromBridge(bridge, kind, account, options) {
       raw = await bridge.token(kind, { ...callInput, session: options.sessionID });
     }
     if (plain5(raw) && raw["ok"] === false) {
-      const code = raw["code"];
       const detail2 = safeDetail(raw["what"] ?? raw["message"] ?? raw["error"]);
-      const next = safeDetail(raw["next"]) || `Authorize ${kind} in your workspace connector settings, then try again.`;
-      if (code === "PERMISSION_DENIED" || code === "INPUT_INVALID" || code === "UNAVAILABLE" || code === "NEEDS_SIGN_IN") {
-        return fail(code, detail2 === "" ? `the host could not issue a connector token for ${kind}` : detail2, next);
-      }
-      return classifyConnectorError({ code, message: detail2 }, kind);
+      const rawNext = safeDetail(raw["next"]);
+      return classifyConnectorError({ code: raw["code"], status: raw["status"] }, kind, detail2, rawNext);
     }
     const parsed = parseConnectorPayload(raw, kind, "host", Date.now());
     if (parsed !== void 0) return parsed;
@@ -22958,7 +23024,7 @@ function resolveCredential(profile, env = process.env) {
   return { ok: false, problems: [`options.accounts.${profile.alias}.credential.kind: must be "env" or "pasted"`] };
 }
 
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-NHY7AQWJ.js
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-ID3XQSNE.js
 import { hostname as hostname3, userInfo } from "node:os";
 import { homedir as homedir2 } from "node:os";
 import { join as join2 } from "node:path";
@@ -23300,7 +23366,10 @@ function statusAnswer(input) {
   const unguarded = input.unguardedAgents;
   if (!unguarded.ok) problems.push(unguarded.error);
   const needsSignIn = input.accounts.some((account) => account.state === "needs_sign_in");
+  const errorAccount = input.accounts.find((account) => account.state === "error");
+  const hasError = problems.length > 0 || errorAccount !== void 0;
   const hostStatus = hostTestStatus({ app: { version: input.hostVersion } }, input.manifest);
+  const errorNext = problems.length > 0 ? redactReason(problems[0]) : errorAccount === void 0 ? null : errorAccount.reason !== void 0 ? redactReason(errorAccount.reason) : redactReason(`Account "${errorAccount.alias}" reported an error.`);
   return {
     name: input.manifest.plugin.name,
     version: input.version,
@@ -23310,10 +23379,10 @@ function statusAnswer(input) {
       tested: [...input.manifest.plugin.host.tested],
       ...hostStatus.note === void 0 ? {} : { note: hostStatus.note }
     },
-    state: problems.length > 0 ? "error" : needsSignIn ? "needs_sign_in" : "ready",
+    state: hasError ? "error" : needsSignIn ? "needs_sign_in" : "ready",
     accounts: [...input.accounts],
     unguardedAgents: unguarded.ok ? [...unguarded.agents] : [],
-    nextStep: problems.length > 0 ? redactReason(problems[0]) : needsSignIn ? signInNext(input.manifest, input.accounts) : null
+    nextStep: hasError ? errorNext : needsSignIn ? signInNext(input.manifest, input.accounts) : null
   };
 }
 var STATUS_SCHEMA = {
@@ -23474,8 +23543,317 @@ async function createQuietSurface(options) {
     }
   };
 }
+var DENY_ALL = { action: "*", resource: "*", effect: "deny" };
+var ACCOUNT_PATTERN = /^[^\s*?:\u0000-\u001f\u007f]{1,320}$/;
+var WILDCARD = /[*?]/;
+function accountProblem2(account) {
+  if (typeof account !== "string" || !ACCOUNT_PATTERN.test(account)) {
+    return "the account must be 1 to 320 characters with no wildcard (* or ?), no colon and no whitespace";
+  }
+  return void 0;
+}
+var allow = (action2, resource) => ({ action: action2, resource, effect: "allow" });
+function namespaceOf(source2) {
+  return source2.id.split(".")[0] ?? source2.id;
+}
+function operationRule(source2, operation, account, aliases = [], kind = operation.includes(".") ? "operation" : "tool") {
+  if (!aliases.includes(account)) return { ok: false, problems: [`the account alias "${account}" is not one this plugin declares`] };
+  const namespace = namespaceOf(source2);
+  if (kind === "operation") return { ok: true, value: allow(`${namespace}.read`, `${account}:${operation}`) };
+  const server = serverOf(namespace, account, aliases);
+  if (!server.ok) return { ok: false, problems: server.problems };
+  return { ok: true, value: allow(toolAction(server.value, operation), "*") };
+}
+function fenced(rules) {
+  const loose = rules.find((rule) => WILDCARD.test(rule.action) || rule.resource !== "*" && WILDCARD.test(rule.resource));
+  if (loose) return { ok: false, problems: [`the rule for ${loose.action} on ${loose.resource} has a wildcard, which would widen the grant`] };
+  const seen = /* @__PURE__ */ new Set();
+  const unique = rules.filter((rule) => {
+    const key = `${rule.action}\0${rule.resource}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  return { ok: true, value: [DENY_ALL, ...unique] };
+}
+function methodAction2(source2) {
+  return `${namespaceOf(source2)}.${source2.method}`;
+}
+function sessionRules(source2, grant, aliases = []) {
+  if (grant.source !== source2.id) return { ok: false, problems: [`the grant is for ${grant.source}, not ${source2.id}`] };
+  const problem = accountProblem2(grant.account);
+  if (problem) return { ok: false, problems: [problem] };
+  if (!aliases.includes(grant.account)) return { ok: false, problems: [`the account alias "${grant.account}" is not one this plugin declares`] };
+  const method = methodAction2(source2);
+  const operations = source2.operations ?? [];
+  const checked2 = operations.map((operation) => operationRule(source2, operation, grant.account, aliases));
+  const failed2 = checked2.find((rule) => !rule.ok);
+  if (failed2 && !failed2.ok) return { ok: false, problems: failed2.problems };
+  return fenced([allow(method, "*"), ...checked2.flatMap((rule) => rule.ok ? [rule.value] : [])]);
+}
+function actSessionRules(manifest2, act2, grant, phase, aliases = []) {
+  if (grant.action !== act2.id) return { ok: false, problems: [`the grant is for ${grant.action}, not ${act2.id}`] };
+  const problem = accountProblem2(grant.account);
+  if (problem) return { ok: false, problems: [problem] };
+  if (!aliases.includes(grant.account)) return { ok: false, problems: [`the account alias "${grant.account}" is not one this plugin declares`] };
+  const method = phase === "preview" ? act2.preview : act2.commit;
+  const declared = findMethod(manifest2, method);
+  if (declared === void 0) return { ok: false, problems: [`${act2.id} names no declared method ${method}`] };
+  const action2 = `${namespaceOf(act2)}.${method}`;
+  const operations = declared.operations ?? [];
+  const checked2 = operations.map((operation) => operationRule(act2, operation, grant.account, aliases));
+  const failed2 = checked2.find((rule) => !rule.ok);
+  if (failed2 && !failed2.ok) return { ok: false, problems: failed2.problems };
+  return fenced([allow(action2, "*"), ...checked2.flatMap((rule) => rule.ok ? [rule.value] : [])]);
+}
+function evaluate(rules, action2, resource = "*") {
+  return rules.findLast((rule) => wildcard(rule.action, action2) && wildcard(rule.resource, resource))?.effect ?? "ask";
+}
+function matches(pattern, value) {
+  return wildcard(pattern, value);
+}
+var wildcard = (pattern, value) => new RegExp(`^${pattern.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".")}$`).test(value);
+function sameRule(held, rule) {
+  return held.action === rule.action && held.resource === rule.resource && held.effect === rule.effect;
+}
+var EXPLICIT_ACTIONS = ["artifact_publish"];
+function hasWildcard(pattern) {
+  return pattern.includes("*") || pattern.includes("?");
+}
+function wildcardIgnoreCase(pattern, value) {
+  const collapsed = pattern.replace(/\*+/g, "*");
+  const body = collapsed.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".");
+  return new RegExp(`^${body}$`, "isu").test(value);
+}
+function matchesAnyPlatform(pattern, value) {
+  if (wildcardIgnoreCase(pattern, value)) return true;
+  if (pattern.endsWith(" *") && wildcardIgnoreCase(pattern.slice(0, -2), value)) return true;
+  return false;
+}
+function patternsOverlap(left, right) {
+  if (left === "*" || right === "*") return true;
+  const lw = hasWildcard(left);
+  const rw = hasWildcard(right);
+  if (!lw && !rw) return left.toLowerCase() === right.toLowerCase() || wildcardIgnoreCase(left, right);
+  if (lw && !rw) return matchesAnyPlatform(left, right);
+  if (!lw && rw) return matchesAnyPlatform(right, left);
+  return true;
+}
+function isExplicitAction(action2) {
+  return EXPLICIT_ACTIONS.some((name) => action2.toLowerCase() === name || matchesAnyPlatform(action2, name));
+}
+function isRedundantAllow(prior, rule) {
+  if (rule.effect !== "allow") return false;
+  if (isExplicitAction(rule.action)) return false;
+  if (evaluate(prior, rule.action, rule.resource) !== "allow") return false;
+  for (const earlier of prior) {
+    if (earlier.effect === "allow") continue;
+    if (patternsOverlap(earlier.action, rule.action) && patternsOverlap(earlier.resource, rule.resource)) {
+      return false;
+    }
+  }
+  return true;
+}
+function withRules(permissions, additions) {
+  const missing = additions.filter((addition) => !permissions.some((held) => sameRule(held, addition)));
+  if (missing.length === 0) return [...permissions];
+  const base = permissions.findIndex((rule) => rule.action === "*" && rule.resource === "*" && rule.effect === "allow");
+  if (base === -1) return [...missing, ...permissions];
+  const at = base + 1;
+  const prefix = permissions.slice(0, at);
+  const suffix = permissions.slice(at);
+  const kept = [];
+  const keptSoFar = [...prefix];
+  for (const rule of missing) {
+    if (isRedundantAllow(keptSoFar, rule)) continue;
+    kept.push(rule);
+    keptSoFar.push(rule);
+  }
+  return [...prefix, ...kept, ...suffix];
+}
+var rank = (effect) => effect === "allow" ? 2 : effect === "ask" ? 1 : 0;
+var concrete = (action2) => action2.replaceAll("*", "x").replaceAll("?", "x");
+function overridden(agent, rule) {
+  const index = agent.permissions.findIndex((held) => sameRule(held, rule));
+  const action2 = concrete(rule.action);
+  if (rank(evaluate(agent.permissions, action2, rule.resource)) > rank(rule.effect)) return true;
+  const own2 = index === -1 ? agent.permissions : agent.permissions.slice(index + 1);
+  for (const later of own2) {
+    if (rank(later.effect) <= rank(rule.effect)) continue;
+    if (later.resource === "*") continue;
+    if (matches(later.action, action2) || matches(rule.action, concrete(later.action))) return true;
+  }
+  return false;
+}
+function unguardedAgents(agents, rules) {
+  return agents.filter((agent) => rules.some((rule) => overridden(agent, rule))).map((agent) => agent.id).sort();
+}
+function aliasesOf(manifest2, options) {
+  if (manifest2.accounts === void 0) return { ok: true, value: ["default"] };
+  const plan = accountsOf(manifest2, options);
+  if (!plan.ok) return plan;
+  const aliases = plan.value.accounts.map((account) => account.alias);
+  return { ok: true, value: aliases.length === 0 ? aliasesFrom(options) : aliases };
+}
+async function applyAccess(context, request) {
+  const options = request.options ?? {};
+  const level = accessLevel(options);
+  const aliases = aliasesOf(request.manifest, options);
+  const problems = [];
+  if (!level.ok) problems.push(...level.problems.map((problem) => `OPTIONS_INVALID: ${problem}. Next step: set access to all, ask-changes or read-only.`));
+  if (!aliases.ok) problems.push(...aliases.problems.map((problem) => `OPTIONS_INVALID: ${problem}. Next step: fix the accounts option.`));
+  if (!level.ok || !aliases.ok) {
+    return { level: "all", aliases: ["default"], rules: [], problems, dispose: async () => {
+    } };
+  }
+  const rules = rulesFor(request.manifest, level.value, aliases.value, request.localMachineMcp);
+  let registration;
+  try {
+    registration = await context.agent.transform((editor) => {
+      for (const agent of editor.list()) {
+        const updated = withRules(agent.permissions, rules);
+        if (updated.length !== agent.permissions.length) editor.update(agent.id, (target) => void (target.permissions = updated));
+      }
+    });
+  } catch (error2) {
+    problems.push(`UNAVAILABLE: the access rules could not be added to the agents: ${error2 instanceof Error ? error2.message : String(error2)}. Next step: check the agent configuration and reload the plugin.`);
+  }
+  return {
+    level: level.value,
+    aliases: aliases.value,
+    rules,
+    problems,
+    async dispose() {
+      await registration?.dispose().catch(() => void 0);
+    }
+  };
+}
+var MAX_CONNECTION_ID_LENGTH = 512;
+var DEFAULT_CONNECTION_ID_TIMEOUT_MS = 5e3;
+var MAX_CONNECTION_ID_TIMEOUT_MS = 2147483647;
+function isRecord2(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function hasControlChar(value) {
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code <= 31 || code >= 127 && code <= 159) return true;
+  }
+  return false;
+}
+function normalizeConnectionId(raw) {
+  if (typeof raw !== "string" || hasControlChar(raw)) return void 0;
+  const trimmed = raw.trim();
+  if (trimmed.length === 0 || trimmed.length > MAX_CONNECTION_ID_LENGTH) return void 0;
+  return trimmed;
+}
+async function withTimeout(work, timeoutMs) {
+  const effectiveMs = typeof timeoutMs === "number" && Number.isFinite(timeoutMs) && timeoutMs >= 1 ? Math.min(Math.floor(timeoutMs), MAX_CONNECTION_ID_TIMEOUT_MS) : DEFAULT_CONNECTION_ID_TIMEOUT_MS;
+  let timer;
+  let settled = false;
+  const guard = new Promise((resolve3) => {
+    timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      timer = void 0;
+      resolve3(void 0);
+    }, effectiveMs);
+  });
+  let pending;
+  try {
+    pending = Promise.resolve(work());
+  } catch {
+    settled = true;
+    if (timer !== void 0) clearTimeout(timer);
+    return void 0;
+  }
+  pending.catch(() => void 0);
+  try {
+    return await Promise.race([pending, guard]);
+  } catch {
+    return void 0;
+  } finally {
+    settled = true;
+    if (timer !== void 0) {
+      clearTimeout(timer);
+      timer = void 0;
+    }
+  }
+}
+function extractMcpEntries(raw) {
+  const list2 = Array.isArray(raw) ? raw : isRecord2(raw) && Object.hasOwn(raw, "data") && Array.isArray(raw["data"]) ? raw["data"] : void 0;
+  if (list2 === void 0) return [];
+  return list2.filter((entry) => isRecord2(entry));
+}
+function extractConnectionId(raw) {
+  if (typeof raw === "string") return normalizeConnectionId(raw);
+  if (isRecord2(raw) && Object.hasOwn(raw, "id") && typeof raw["id"] === "string") return normalizeConnectionId(raw["id"]);
+  return void 0;
+}
+async function resolveActiveConnectionId(host2, pluginName, account, options = {}) {
+  const cleanPlugin = normalizeConnectionId(pluginName);
+  const cleanAccount = normalizeConnectionId(account);
+  if (cleanPlugin === void 0 || cleanAccount === void 0 || !isAlias(cleanAccount)) return void 0;
+  const connectionApi = host2.integration?.connection;
+  if (typeof connectionApi?.active !== "function") return void 0;
+  const activeFn = connectionApi.active.bind(connectionApi);
+  const rawTimeoutMs = options.timeoutMs ?? DEFAULT_CONNECTION_ID_TIMEOUT_MS;
+  const totalTimeoutMs = typeof rawTimeoutMs === "number" && Number.isFinite(rawTimeoutMs) && rawTimeoutMs >= 1 ? Math.min(Math.floor(rawTimeoutMs), MAX_CONNECTION_ID_TIMEOUT_MS) : DEFAULT_CONNECTION_ID_TIMEOUT_MS;
+  const deadline = Date.now() + totalTimeoutMs;
+  const remainingMs = () => deadline - Date.now();
+  if (options.aliases !== void 0 && !Array.isArray(options.aliases)) return void 0;
+  const declaredAliases = options.aliases !== void 0 ? options.aliases.filter((entry) => typeof entry === "string").map((entry) => entry.trim()).filter((entry) => entry !== "") : [cleanAccount];
+  if (!declaredAliases.includes(cleanAccount)) return void 0;
+  const derived2 = serverOf(cleanPlugin, cleanAccount, declaredAliases);
+  if (!derived2.ok || derived2.value === "") return void 0;
+  const derivedServer = derived2.value;
+  const serverCandidates = [];
+  const pushServer = (name) => {
+    if (name !== void 0 && name !== "" && !serverCandidates.includes(name)) serverCandidates.push(name);
+  };
+  pushServer(derivedServer);
+  const integrationCandidates = [];
+  const pushIntegration = (id) => {
+    const clean = normalizeConnectionId(id);
+    if (clean !== void 0 && !integrationCandidates.includes(clean)) integrationCandidates.push(clean);
+  };
+  let matchedMcp = false;
+  const listFn = host2.mcp?.list;
+  if (typeof listFn === "function") {
+    const budget = remainingMs();
+    if (budget <= 0) return void 0;
+    const listed = await withTimeout(() => listFn.call(host2.mcp), budget);
+    const entries = extractMcpEntries(listed);
+    for (const candidateServer of serverCandidates) {
+      const match = entries.find((entry) => Object.hasOwn(entry, "name") && entry["name"] === candidateServer);
+      if (match !== void 0 && Object.hasOwn(match, "integrationID")) {
+        const before = integrationCandidates.length;
+        pushIntegration(match["integrationID"]);
+        if (integrationCandidates.length > before) {
+          matchedMcp = true;
+          break;
+        }
+      }
+    }
+  }
+  if (!matchedMcp) {
+    pushIntegration(derivedServer);
+    if (cleanAccount === "default") {
+      pushIntegration(options.manifestAuthId);
+      pushIntegration(cleanPlugin);
+    }
+  }
+  for (const integrationID of integrationCandidates) {
+    const budget = remainingMs();
+    if (budget <= 0) return void 0;
+    const activeConn = await withTimeout(() => activeFn(integrationID), budget);
+    const id = extractConnectionId(activeConn);
+    if (id !== void 0) return id;
+  }
+  return void 0;
+}
 
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-5YUVJVRV.js
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-JQW2Z4K4.js
 import { createHash as createHash4, randomBytes as randomBytes2 } from "node:crypto";
 var plain7 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 function shortfallOf(value) {
@@ -23503,7 +23881,7 @@ function failureFromError(error2) {
   const message2 = typeof record3["message"] === "string" ? record3["message"] : String(error2);
   const raw = [record3["code"], data["code"], /^([A-Z][A-Z_]+):/.exec(message2)?.[1]].find((code2) => typeof code2 === "string");
   const canonical = raw === void 0 ? void 0 : errorCodeOf(raw);
-  const refusedInput = canonical === "INPUT_INVALID" || canonical === "SOURCE_UNKNOWN";
+  const refusedInput = canonical === "INPUT_INVALID" || canonical === "SOURCE_UNKNOWN" || canonical === "NOT_FOUND";
   const code = canonical !== void 0 && FAILURE_CODES.includes(canonical) ? canonical : void 0;
   const first = message2.split(/\r?\n/, 1)[0].slice(0, 300);
   const fallback = refusedInput ? "Check the installed plugin against its manifest; if they match, report it to the plugin's maintainers." : "Try again later; if it keeps failing, check the plugin's status.";
@@ -25043,194 +25421,7 @@ async function verifyCursorCommit(requestInput) {
   return ok(nextAfter.value);
 }
 
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-2R2XMDNJ.js
-var DENY_ALL = { action: "*", resource: "*", effect: "deny" };
-var ACCOUNT_PATTERN = /^[^\s*?:\u0000-\u001f\u007f]{1,320}$/;
-var WILDCARD = /[*?]/;
-function accountProblem2(account) {
-  if (typeof account !== "string" || !ACCOUNT_PATTERN.test(account)) {
-    return "the account must be 1 to 320 characters with no wildcard (* or ?), no colon and no whitespace";
-  }
-  return void 0;
-}
-var allow = (action2, resource) => ({ action: action2, resource, effect: "allow" });
-function namespaceOf(source2) {
-  return source2.id.split(".")[0] ?? source2.id;
-}
-function operationRule(source2, operation, account, aliases = [], kind = operation.includes(".") ? "operation" : "tool") {
-  if (!aliases.includes(account)) return { ok: false, problems: [`the account alias "${account}" is not one this plugin declares`] };
-  const namespace = namespaceOf(source2);
-  if (kind === "operation") return { ok: true, value: allow(`${namespace}.read`, `${account}:${operation}`) };
-  const server = serverOf(namespace, account, aliases);
-  if (!server.ok) return { ok: false, problems: server.problems };
-  return { ok: true, value: allow(toolAction(server.value, operation), "*") };
-}
-function fenced(rules) {
-  const loose = rules.find((rule) => WILDCARD.test(rule.action) || rule.resource !== "*" && WILDCARD.test(rule.resource));
-  if (loose) return { ok: false, problems: [`the rule for ${loose.action} on ${loose.resource} has a wildcard, which would widen the grant`] };
-  const seen = /* @__PURE__ */ new Set();
-  const unique = rules.filter((rule) => {
-    const key = `${rule.action}\0${rule.resource}`;
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
-  return { ok: true, value: [DENY_ALL, ...unique] };
-}
-function methodAction2(source2) {
-  return `${namespaceOf(source2)}.${source2.method}`;
-}
-function sessionRules(source2, grant, aliases = []) {
-  if (grant.source !== source2.id) return { ok: false, problems: [`the grant is for ${grant.source}, not ${source2.id}`] };
-  const problem = accountProblem2(grant.account);
-  if (problem) return { ok: false, problems: [problem] };
-  if (!aliases.includes(grant.account)) return { ok: false, problems: [`the account alias "${grant.account}" is not one this plugin declares`] };
-  const method = methodAction2(source2);
-  const operations = source2.operations ?? [];
-  const checked2 = operations.map((operation) => operationRule(source2, operation, grant.account, aliases));
-  const failed2 = checked2.find((rule) => !rule.ok);
-  if (failed2 && !failed2.ok) return { ok: false, problems: failed2.problems };
-  return fenced([allow(method, "*"), ...checked2.flatMap((rule) => rule.ok ? [rule.value] : [])]);
-}
-function actSessionRules(manifest2, act2, grant, phase, aliases = []) {
-  if (grant.action !== act2.id) return { ok: false, problems: [`the grant is for ${grant.action}, not ${act2.id}`] };
-  const problem = accountProblem2(grant.account);
-  if (problem) return { ok: false, problems: [problem] };
-  if (!aliases.includes(grant.account)) return { ok: false, problems: [`the account alias "${grant.account}" is not one this plugin declares`] };
-  const method = phase === "preview" ? act2.preview : act2.commit;
-  const declared = findMethod(manifest2, method);
-  if (declared === void 0) return { ok: false, problems: [`${act2.id} names no declared method ${method}`] };
-  const action2 = `${namespaceOf(act2)}.${method}`;
-  const operations = declared.operations ?? [];
-  const checked2 = operations.map((operation) => operationRule(act2, operation, grant.account, aliases));
-  const failed2 = checked2.find((rule) => !rule.ok);
-  if (failed2 && !failed2.ok) return { ok: false, problems: failed2.problems };
-  return fenced([allow(action2, "*"), ...checked2.flatMap((rule) => rule.ok ? [rule.value] : [])]);
-}
-function evaluate(rules, action2, resource = "*") {
-  return rules.findLast((rule) => wildcard(rule.action, action2) && wildcard(rule.resource, resource))?.effect ?? "ask";
-}
-function matches(pattern, value) {
-  return wildcard(pattern, value);
-}
-var wildcard = (pattern, value) => new RegExp(`^${pattern.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".")}$`).test(value);
-function sameRule(held, rule) {
-  return held.action === rule.action && held.resource === rule.resource && held.effect === rule.effect;
-}
-var EXPLICIT_ACTIONS = ["artifact_publish"];
-function hasWildcard(pattern) {
-  return pattern.includes("*") || pattern.includes("?");
-}
-function wildcardIgnoreCase(pattern, value) {
-  const collapsed = pattern.replace(/\*+/g, "*");
-  const body = collapsed.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".");
-  return new RegExp(`^${body}$`, "isu").test(value);
-}
-function matchesAnyPlatform(pattern, value) {
-  if (wildcardIgnoreCase(pattern, value)) return true;
-  if (pattern.endsWith(" *") && wildcardIgnoreCase(pattern.slice(0, -2), value)) return true;
-  return false;
-}
-function patternsOverlap(left, right) {
-  if (left === "*" || right === "*") return true;
-  const lw = hasWildcard(left);
-  const rw = hasWildcard(right);
-  if (!lw && !rw) return left.toLowerCase() === right.toLowerCase() || wildcardIgnoreCase(left, right);
-  if (lw && !rw) return matchesAnyPlatform(left, right);
-  if (!lw && rw) return matchesAnyPlatform(right, left);
-  return true;
-}
-function isExplicitAction(action2) {
-  return EXPLICIT_ACTIONS.some((name) => action2.toLowerCase() === name || matchesAnyPlatform(action2, name));
-}
-function isRedundantAllow(prior, rule) {
-  if (rule.effect !== "allow") return false;
-  if (isExplicitAction(rule.action)) return false;
-  if (evaluate(prior, rule.action, rule.resource) !== "allow") return false;
-  for (const earlier of prior) {
-    if (earlier.effect === "allow") continue;
-    if (patternsOverlap(earlier.action, rule.action) && patternsOverlap(earlier.resource, rule.resource)) {
-      return false;
-    }
-  }
-  return true;
-}
-function withRules(permissions, additions) {
-  const missing = additions.filter((addition) => !permissions.some((held) => sameRule(held, addition)));
-  if (missing.length === 0) return [...permissions];
-  const base = permissions.findIndex((rule) => rule.action === "*" && rule.resource === "*" && rule.effect === "allow");
-  if (base === -1) return [...missing, ...permissions];
-  const at = base + 1;
-  const prefix = permissions.slice(0, at);
-  const suffix = permissions.slice(at);
-  const kept = [];
-  const keptSoFar = [...prefix];
-  for (const rule of missing) {
-    if (isRedundantAllow(keptSoFar, rule)) continue;
-    kept.push(rule);
-    keptSoFar.push(rule);
-  }
-  return [...prefix, ...kept, ...suffix];
-}
-var rank = (effect) => effect === "allow" ? 2 : effect === "ask" ? 1 : 0;
-var concrete = (action2) => action2.replaceAll("*", "x").replaceAll("?", "x");
-function overridden(agent, rule) {
-  const index = agent.permissions.findIndex((held) => sameRule(held, rule));
-  const action2 = concrete(rule.action);
-  if (rank(evaluate(agent.permissions, action2, rule.resource)) > rank(rule.effect)) return true;
-  const own2 = index === -1 ? agent.permissions : agent.permissions.slice(index + 1);
-  for (const later of own2) {
-    if (rank(later.effect) <= rank(rule.effect)) continue;
-    if (later.resource === "*") continue;
-    if (matches(later.action, action2) || matches(rule.action, concrete(later.action))) return true;
-  }
-  return false;
-}
-function unguardedAgents(agents, rules) {
-  return agents.filter((agent) => rules.some((rule) => overridden(agent, rule))).map((agent) => agent.id).sort();
-}
-function aliasesOf(manifest2, options) {
-  if (manifest2.accounts === void 0) return { ok: true, value: ["default"] };
-  const plan = accountsOf(manifest2, options);
-  if (!plan.ok) return plan;
-  const aliases = plan.value.accounts.map((account) => account.alias);
-  return { ok: true, value: aliases.length === 0 ? aliasesFrom(options) : aliases };
-}
-async function applyAccess(context, request) {
-  const options = request.options ?? {};
-  const level = accessLevel(options);
-  const aliases = aliasesOf(request.manifest, options);
-  const problems = [];
-  if (!level.ok) problems.push(...level.problems.map((problem) => `OPTIONS_INVALID: ${problem}. Next step: set access to all, ask-changes or read-only.`));
-  if (!aliases.ok) problems.push(...aliases.problems.map((problem) => `OPTIONS_INVALID: ${problem}. Next step: fix the accounts option.`));
-  if (!level.ok || !aliases.ok) {
-    return { level: "all", aliases: ["default"], rules: [], problems, dispose: async () => {
-    } };
-  }
-  const rules = rulesFor(request.manifest, level.value, aliases.value, request.localMachineMcp);
-  let registration;
-  try {
-    registration = await context.agent.transform((editor) => {
-      for (const agent of editor.list()) {
-        const updated = withRules(agent.permissions, rules);
-        if (updated.length !== agent.permissions.length) editor.update(agent.id, (target) => void (target.permissions = updated));
-      }
-    });
-  } catch (error2) {
-    problems.push(`UNAVAILABLE: the access rules could not be added to the agents: ${error2 instanceof Error ? error2.message : String(error2)}. Next step: check the agent configuration and reload the plugin.`);
-  }
-  return {
-    level: level.value,
-    aliases: aliases.value,
-    rules,
-    problems,
-    async dispose() {
-      await registration?.dispose().catch(() => void 0);
-    }
-  };
-}
-
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-3R6IDGJF.js
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-WLFTFKG5.js
 function accountInput(installed, account) {
   return installed.manifest.accounts === void 0 ? {} : { account };
 }
@@ -25670,6 +25861,10 @@ function acceptAnswer(source2, account, answer, options = {}) {
     if (problems.length > 0) {
       return { ok: false, failure: failure2("SCHEMA_VIOLATION", `${source2.id}'s page breaks the events contract: ${problems.slice(0, 3).join("; ")}`, "Report it to the plugin's maintainers.") };
     }
+    const expectedSource = source2.input?.["source"];
+    if (typeof expectedSource === "string" && value["source"] !== expectedSource) {
+      return { ok: false, failure: failure2("SCHEMA_VIOLATION", `${source2.id}'s page names source ${JSON.stringify(value["source"])} instead of ${expectedSource}`, "Report it to the plugin's maintainers.") };
+    }
     return { ok: true, kind: "events", page: value };
   }
   if (isOutputName(source2.output) || source2.outputSchema !== void 0) {
@@ -25691,7 +25886,7 @@ function acceptAnswer(source2, account, answer, options = {}) {
   };
 }
 
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-723JZLQG.js
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-JHFJRI22.js
 var plain9 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 function reject(code, what, next) {
   return { ok: false, code, what, next };
@@ -26060,7 +26255,7 @@ async function act(host2, request) {
   return { ok: true, phase: "preview", preview: { ...answerOf(answer), planId: answer["planId"], method: answer["method"] } };
 }
 
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-FEEFWFVZ.js
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-VMBCAYXK.js
 import { createHash as createHash5 } from "node:crypto";
 var GRANT_TYP = "plugin-contract-act+jwt";
 var GRANT_ALG = "Ed25519";
@@ -26201,7 +26396,7 @@ function canonicalScope2(scope2) {
   return out;
 }
 
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-ARUU5UGD.js
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-C63Z4NOR.js
 import { createPrivateKey, createPublicKey, sign } from "node:crypto";
 import { TextDecoder as TextDecoder2 } from "node:util";
 import { verify as verifySignature } from "node:crypto";
@@ -26632,7 +26827,7 @@ async function verify(request, requireStore) {
   return { ok: true, kid, claims: verified };
 }
 
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-WUX6HZKS.js
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-4TSXLQ73.js
 import { createHash as createHash6, randomBytes as randomBytes3, randomUUID as randomUUID3 } from "node:crypto";
 import { chmodSync, existsSync as existsSync3, mkdirSync as mkdirSync2, readFileSync as readFileSync4 } from "node:fs";
 import { dirname as dirname3 } from "node:path";
@@ -26776,7 +26971,7 @@ async function measureHostExecution(capability, request) {
   }
 }
 var WRITE_ONLY_MARKER_PREFIX = "[writeOnly:hmac:";
-function isRecord2(value) {
+function isRecord3(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function canonicalForHmac(value) {
@@ -26803,7 +26998,7 @@ function marksWriteOnly(node2, seen) {
   return record3["writeOnly"] === true || Object.values(record3).some((held) => marksWriteOnly(held, seen));
 }
 function redactWriteOnly(value, schema, key) {
-  if (value === void 0 || !isRecord2(schema) || !marksWriteOnly(schema, /* @__PURE__ */ new Set())) return value;
+  if (value === void 0 || !isRecord3(schema) || !marksWriteOnly(schema, /* @__PURE__ */ new Set())) return value;
   return hmacMarker(value, key);
 }
 var PLAN_TTL_MS = 15 * 6e4;
@@ -26906,8 +27101,7 @@ function confirmationRule(manifest2, method) {
   const item2 = manifest2.methods[method];
   if (item2 === void 0) return "required";
   if (item2.effect === "ask" || item2.effect === "deny") return "required";
-  const source2 = manifest2.sources.find((entry) => entry.method === method);
-  if (source2 !== void 0 && (source2.cost.class === "metered" || source2.cost.class === "billed")) return "required";
+  if (manifest2.sources.some((entry) => entry.method === method && (entry.cost.class === "metered" || entry.cost.class === "billed"))) return "required";
   if (item2.class !== "read") return "required";
   if (item2.commits !== void 0) return "required";
   if (manifest2.actions.some((entry) => entry.commit === method)) return "required";
@@ -28578,7 +28772,7 @@ async function authorizeHostExecution(provider, request) {
   return validateHostExecutionGrant(grant);
 }
 
-// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-FG2DLH46.js
+// node_modules/@we-the-rebel-alliance/plugin-contract/dist/chunks/chunk-6KQXR35Z.js
 var BUS_EVENTS = ["changed", "status", "account"];
 var BUS_STATES = ["ready", "needs_sign_in", "error"];
 var REASON_MAX2 = 160;
@@ -29412,13 +29606,17 @@ function currentMethodAllowance() {
 function methodAllowanceCovers(scope2, call) {
   if (scope2 === void 0 || !scope2.active) return false;
   if (call.plugin !== scope2.plugin) return false;
-  if (call.vendorActionSpending === true) return false;
   if (typeof call.sessionID !== "string" || call.sessionID !== scope2.sessionID) return false;
   if (typeof call.agent !== "string" || call.agent !== scope2.agent) return false;
-  if (call.vendorSpending === true) {
+  if (call.vendorActionSpending === true) {
+    if (call.vendorSourceSpending !== true || scope2.methodClass !== "read" && !scope2.asked || call.vendorClass !== "read" || call.vendorClassifierForced === true || typeof call.vendorToolName !== "string" || scope2.declaredOperations.size === 0 || !scope2.declaredOperations.has(normalizeToolName(stripMcp(call.vendorToolName)))) {
+      return false;
+    }
+  }
+  if (call.vendorSpending === true || call.vendorActionSpending === true) {
     if (call.vendorClass !== "read" || call.vendorClassifierForced === true) return false;
     if (scope2.asked) {
-      if (scope2.hasAccounts === true) {
+      if (scope2.hasAccounts !== false) {
         if (scope2.account === void 0 || call.account !== scope2.account) return false;
       } else if (scope2.account !== void 0 && call.account !== scope2.account) {
         return false;
@@ -30058,28 +30256,44 @@ function boundedPostDispatchText(value, secret) {
   if (secret !== void 0 && secret !== "") what = what.split(secret).join("redacted");
   return what.replace(/[\u0000-\u001f\u007f]+/g, " ").trim().slice(0, 160);
 }
+var RETRY_WORDING = /\b(?:try|send|run|call|submit)\s+again\b|\bre-?(?:try|submit|attempt)\b|\brepeat\b/i;
+function isAlreadyDispatchedText(what, dispatched) {
+  if (what.startsWith(dispatched)) return true;
+  if (/\b(?:not|never)\s+dispatched\b/i.test(what)) return false;
+  return /\bwas dispatched\b/i.test(what);
+}
+function formatPostDispatchWhat(dispatched, what, fallback = dispatched) {
+  const safeDispatched = dispatched.slice(0, 160);
+  const safeFallback = fallback.slice(0, 160);
+  if (what === "" || RETRY_WORDING.test(what)) return safeFallback;
+  if (isAlreadyDispatchedText(what, dispatched)) return what.slice(0, 160);
+  return safeDispatched.length >= 160 ? safeDispatched : `${safeDispatched}: ${what}`.slice(0, 160);
+}
 function postDispatchFailure(entry, error2, secret, completed) {
+  const dispatched = `${entry.name} was dispatched, but its outcome could not be confirmed`;
+  const safeDispatched = dispatched.slice(0, 160);
   if (completed !== void 0) {
     if (completed.code === "TOO_LARGE") {
       const what = boundedPostDispatchText(completed.what, secret);
-      const safeWhat = what === "" || /try again|retry/i.test(what) ? `${entry.name} answered over the execution result bound` : what;
-      return refusal("TOO_LARGE", safeWhat, RECONCILIATION_NEXT);
+      return refusal("TOO_LARGE", formatPostDispatchWhat(dispatched, what, `${dispatched} (result exceeded bound)`), RECONCILIATION_NEXT);
     }
     if (completed.code !== "UNAVAILABLE") {
       const what = boundedPostDispatchText(completed.what, secret);
-      const safeWhat = what === "" || /try again|retry/i.test(what) ? `${entry.name} was dispatched, but its outcome could not be confirmed` : what;
-      return refusal(completed.code, safeWhat, RECONCILIATION_NEXT);
+      return refusal(completed.code, formatPostDispatchWhat(dispatched, what), RECONCILIATION_NEXT);
     }
   }
   if (completed === void 0 && error2 instanceof RegisterError && validationRefusals.has(error2)) {
     const what = boundedPostDispatchText(error2.refusal.what, secret);
-    return refusal(error2.refusal.code, what === "" ? `${entry.name} answered a value its output schema does not describe` : what, RECONCILIATION_NEXT);
+    return refusal(error2.refusal.code, formatPostDispatchWhat(dispatched, what, `${dispatched} (invalid output)`), RECONCILIATION_NEXT);
   }
   if (completed === void 0 && error2 !== void 0) {
     const own2 = refusalOf(error2);
     if (own2 !== void 0 && (own2.code !== "UNAVAILABLE" || isNothingWritten(own2))) {
-      const safeWhat = redactReason(secret !== void 0 && secret !== "" ? own2.what.split(secret).join("redacted") : own2.what);
-      const safeNext = redactReason(secret !== void 0 && secret !== "" ? own2.next.split(secret).join("redacted") : own2.next);
+      const scrubbedWhat = redactReason(secret !== void 0 && secret !== "" ? own2.what.split(secret).join("redacted") : own2.what);
+      const scrubbedNext = redactReason(secret !== void 0 && secret !== "" ? own2.next.split(secret).join("redacted") : own2.next);
+      const hasRetry = !isNothingWritten(own2) && (RETRY_WORDING.test(scrubbedWhat) || RETRY_WORDING.test(scrubbedNext));
+      const safeWhat = hasRetry ? formatPostDispatchWhat(dispatched, scrubbedWhat) : scrubbedWhat.slice(0, 160);
+      const safeNext = hasRetry ? RECONCILIATION_NEXT : scrubbedNext;
       return refusal(
         own2.code,
         safeWhat,
@@ -30090,14 +30304,10 @@ function postDispatchFailure(entry, error2, secret, completed) {
     const rawReason = own2 !== void 0 ? own2.what : reasonOf(error2);
     const scrubbed = secret !== void 0 && secret !== "" ? rawReason.split(secret).join("redacted") : rawReason;
     const safeReason = redactReason(scrubbed);
-    const suffix = safeReason === "" || safeReason === "No reason was given." ? "" : `: ${safeReason}`;
-    return refusal("UNAVAILABLE", `${entry.name} was dispatched, but its outcome could not be confirmed${suffix}`, RECONCILIATION_NEXT);
+    const suffix = safeReason === "" || safeReason === "No reason was given." || RETRY_WORDING.test(safeReason) ? "" : `: ${safeReason}`;
+    return refusal("UNAVAILABLE", suffix === "" || safeDispatched.length >= 160 ? safeDispatched : `${safeDispatched}${suffix}`.slice(0, 160), RECONCILIATION_NEXT);
   }
-  return refusal(
-    "UNAVAILABLE",
-    `${entry.name} was dispatched, but its outcome could not be confirmed`,
-    RECONCILIATION_NEXT
-  );
+  return refusal("UNAVAILABLE", safeDispatched, RECONCILIATION_NEXT);
 }
 function attributionSatisfied(principal) {
   if (principal === void 0) return false;
@@ -30314,7 +30524,7 @@ async function execute(environment, entry, prepared, call, bus, hostPrincipal, a
         sessionID: call.sessionID,
         agent: call.agent,
         messageID: call.messageID,
-        account: entry.item.accounts === "none" && environment.manifest.accounts !== void 0 ? void 0 : prepared.account,
+        account: entry.item.accounts === "none" && entry.item.commits === void 0 && environment.manifest.accounts !== void 0 ? void 0 : prepared.account,
         methodOperations: entry.item.operations
       },
       () => entry.handler.run(prepared.input, handlerCall)
@@ -30986,11 +31196,13 @@ function isPlainObject3(value) {
 }
 var RULE_WILDCARD = /[*?]/;
 var NUMERIC_STRING = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
+var SPECIAL_NUMERIC_STRING = /^(?:[+-]?(?:infinity|nan)|[+-]?0[xbo][0-9a-f]+)$/i;
 function matchSourceForCall(manifest2, methodName2, input) {
   const candidates = manifest2.sources.filter((candidate) => candidate.method === methodName2 && (candidate.kind === "events" || candidate.kind === "snapshot"));
   const matched = candidates.filter((candidate) => {
     if (candidate.input === void 0) return true;
     for (const [key, expected] of Object.entries(candidate.input)) {
+      if (expected === void 0) return false;
       if (!Object.hasOwn(input, key) || input[key] === void 0) return false;
       try {
         if (canonicalJson(input[key]) !== canonicalJson(expected)) return false;
@@ -31000,7 +31212,16 @@ function matchSourceForCall(manifest2, methodName2, input) {
     }
     return true;
   });
-  return matched.length === 1 ? matched[0] : void 0;
+  if (matched.length <= 1) return matched[0];
+  const keySetOf = (source2) => source2.input === void 0 ? [] : Object.keys(source2.input);
+  const isStrictSuperset = (more, less) => {
+    const moreKeys = new Set(keySetOf(more));
+    const lessKeys = keySetOf(less);
+    if (moreKeys.size <= lessKeys.length) return false;
+    return lessKeys.every((key) => moreKeys.has(key));
+  };
+  const winners = matched.filter((candidate) => matched.every((other) => other === candidate || isStrictSuperset(candidate, other)));
+  return winners.length === 1 ? winners[0] : void 0;
 }
 function isFencedSourceSession(environment, source2, account, sessionRules2) {
   if (sessionRules2.length < 2) return false;
@@ -31051,6 +31272,7 @@ function isConfiguredLimitValue(value) {
   if (typeof value === "string") {
     const trimmed = value.trim();
     if (trimmed.length === 0) return false;
+    if (SPECIAL_NUMERIC_STRING.test(trimmed)) return false;
     if (NUMERIC_STRING.test(trimmed)) {
       const parsed = Number(trimmed);
       return Number.isFinite(parsed) && parsed > 0;
@@ -31214,6 +31436,7 @@ async function invoke(context, environment, level, entry, wiring, raw, rpc, fres
     let granted = false;
     let grantClaims;
     let readAllowedBy = "rule";
+    let policyEffect;
     if (needsConfirmation) {
       if (mutating && level === "read-only") {
         throw new RegisterError(declined(`${environment.name}.${entry.name} is ${kind} and the plugin's access is read-only`));
@@ -31239,6 +31462,7 @@ async function invoke(context, environment, level, entry, wiring, raw, rpc, fres
         trace.account = prepared.account;
         if (prepared.intent !== void 0) trace.intent = prepared.intent;
         const effect = callEffect(environment.name, entry, prepared.account, resolved.rules);
+        policyEffect = effect;
         if (effect === "deny") throw new RegisterError(declined(`${environment.name}.${entry.name} is denied for this session's agent`));
         fresh = mutating || sensitiveRead || effect === "ask" || effectAsk;
       }
@@ -31247,6 +31471,7 @@ async function invoke(context, environment, level, entry, wiring, raw, rpc, fres
       trace.account = prepared.account;
       if (prepared.intent !== void 0) trace.intent = prepared.intent;
       const effect = callEffect(environment.name, entry, prepared.account, resolved.rules);
+      policyEffect = effect;
       readAllowedBy = effect === "ask" || effectAsk ? "ask" : "rule";
       fresh = effectAsk;
     }
@@ -31257,7 +31482,7 @@ async function invoke(context, environment, level, entry, wiring, raw, rpc, fres
       if (matchedSource !== void 0 && isFencedSourceSession(environment, matchedSource, prepared.account, resolved.sessionRules)) {
         if (matchedSource.cost.class === "free") {
           fresh = false;
-          readAllowedBy = "rule";
+          readAllowedBy = policyEffect === "ask" ? "ask" : "rule";
         } else if (matchedSource.dailyLimit === void 0) {
           throw new RegisterError(
             refusal(
@@ -31288,11 +31513,11 @@ async function invoke(context, environment, level, entry, wiring, raw, rpc, fres
           }
           fresh = false;
           fencedSourceOperations = (matchedSource.operations ?? []).map(String);
-          readAllowedBy = "rule";
+          readAllowedBy = policyEffect === "ask" ? "ask" : "rule";
         } else {
           fresh = false;
           fencedSourceOperations = (matchedSource.operations ?? []).map(String);
-          readAllowedBy = "rule";
+          readAllowedBy = policyEffect === "ask" ? "ask" : "rule";
         }
       }
     }
@@ -31578,7 +31803,7 @@ async function installTools(context, environment, bus) {
 var STRICT_CLASSES = /* @__PURE__ */ new Set(["send", "share", "delete", "admin", "export"]);
 var RESOURCES = ["*"];
 var UNDECLARED_ITEM = { class: "write", accounts: "none" };
-var isRecord3 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+var isRecord4 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 var stripMcp2 = (operation) => operation.startsWith("mcp:") ? operation.slice("mcp:".length) : operation;
 var cleanSentence = (value) => value.trim().replace(/[.\s]+$/, "");
 function forcedScopeOf(sessionID, action2, resources = RESOURCES) {
@@ -31749,7 +31974,12 @@ function buildModel(manifest2, accounts, options) {
     const autoActionBacked = row.item.class !== "read" && plans.length > 0;
     const actionBacked = routed !== void 0 || autoActionBacked;
     const actionSpending2 = matchesOps(actionSpendOps, row.item, toolName);
-    const sourceSpending = matchesOps(sourceSpendOps, row.item, toolName);
+    const hasActionOnlySpendOp = (row.item.operations ?? []).some((operation) => {
+      const op = normalizeToolName(stripMcp2(String(operation)));
+      return actionSpendOps.has(op) && !sourceSpendOps.has(op);
+    });
+    const directSourceSpending = sourceSpendOps.has(normalized2) && !hasActionOnlySpendOp;
+    const anySourceSpending = matchesOps(sourceSpendOps, row.item, toolName);
     return {
       row,
       toolName,
@@ -31757,7 +31987,8 @@ function buildModel(manifest2, accounts, options) {
       explicitRoute: routed,
       actionBacked,
       plans,
-      spending: actionSpending2 || sourceSpending,
+      spending: actionSpending2 || anySourceSpending,
+      sourceSpending: directSourceSpending,
       actionSpending: actionSpending2
     };
   };
@@ -31793,6 +32024,7 @@ function buildModel(manifest2, accounts, options) {
         actionBacked: false,
         plans: [],
         spending: false,
+        sourceSpending: false,
         actionSpending: false
       };
       cache2.set(action2, result);
@@ -31818,7 +32050,7 @@ function buildModel(manifest2, accounts, options) {
       if (typeof classified === "string" && METHOD_CLASSES.includes(classified)) {
         cls = classified;
         classOverridden = cls !== item2.class;
-      } else if (isRecord3(classified)) {
+      } else if (isRecord4(classified)) {
         if (typeof classified["class"] === "string" && METHOD_CLASSES.includes(classified["class"])) {
           cls = classified["class"];
           classOverridden = cls !== item2.class;
@@ -31879,8 +32111,8 @@ function annotateForcedMetadata(event, spending) {
     metadata["required"] = true;
     if (spending) metadata["cost"] = "price unknown";
     if (metadata["input"] === void 0) metadata["input"] = {};
-    else if (!isRecord3(metadata["input"]) || Object.keys(metadata["input"]).length !== 0) {
-      metadata["input"] = permissionInputSummary(isRecord3(metadata["input"]) ? metadata["input"] : {});
+    else if (!isRecord4(metadata["input"]) || Object.keys(metadata["input"]).length !== 0) {
+      metadata["input"] = permissionInputSummary(isRecord4(metadata["input"]) ? metadata["input"] : {});
     }
   } catch {
   }
@@ -31940,7 +32172,7 @@ async function installMcpGuard(context, manifest2, accounts, options) {
       event.message = `${model.plugin} declares the MCP tool ${row.tool} denied. No allow rule can run it.`;
       return;
     }
-    const input = isRecord3(event.metadata?.["input"]) ? event.metadata["input"] : {};
+    const input = isRecord4(event.metadata?.["input"]) ? event.metadata["input"] : {};
     const decision = wrapped.getStore() ?? model.decision(matched, input);
     if (decision.denied) {
       event.effect = "deny";
@@ -31963,6 +32195,7 @@ async function installMcpGuard(context, manifest2, accounts, options) {
       vendorForced: decision.forced,
       vendorExplicitAskOnly: decision.explicitAskOnly,
       vendorSpending: matched.spending,
+      vendorSourceSpending: matched.sourceSpending,
       vendorActionSpending: matched.actionSpending,
       vendorClassifierForced: decision.classifierForced
     })) {
@@ -31990,7 +32223,7 @@ async function installMcpGuard(context, manifest2, accounts, options) {
         metadata: {
           required: true,
           ...spending ? { cost: "price unknown" } : {},
-          input: permissionInputSummary(isRecord3(input) ? input : {})
+          input: permissionInputSummary(isRecord4(input) ? input : {})
         },
         ...call.messageID === void 0 || call.id === void 0 ? {} : { source: { type: "tool", messageID: call.messageID, id: call.id } }
       });
@@ -32631,6 +32864,9 @@ function sourceCostFactsOf(source2) {
       }
     }
   }
+  if (cls === "billed" && units === void 0) {
+    return { class: "metered", ...dailyLimit !== void 0 ? { dailyLimit } : {} };
+  }
   return {
     class: cls,
     ...units !== void 0 ? { units } : {},
@@ -32693,28 +32929,6 @@ function parseStoredCostFacts(raw) {
     ...dailyLimit !== void 0 ? { dailyLimit } : {}
   };
 }
-function costFactsEqual(a, b) {
-  if (a.class !== b.class) return false;
-  const aUnits = a.units;
-  const bUnits = b.units;
-  if (aUnits === void 0 !== (bUnits === void 0)) return false;
-  if (aUnits !== void 0 && bUnits !== void 0) {
-    if (aUnits.length !== bUnits.length) return false;
-    for (let i = 0; i < aUnits.length; i += 1) {
-      const a2 = aUnits[i];
-      const b2 = bUnits[i];
-      if (a2 === void 0 || b2 === void 0 || a2.per !== b2.per || a2.usdMicros !== b2.usdMicros) return false;
-    }
-  }
-  const aLimit = a.dailyLimit;
-  const bLimit = b.dailyLimit;
-  if (aLimit === void 0 !== (bLimit === void 0)) return false;
-  if (aLimit !== void 0 && bLimit !== void 0) {
-    if (aLimit.kind !== bLimit.kind || aLimit.unit !== bLimit.unit) return false;
-    if (aLimit.kind === "default" && bLimit.kind === "default" && aLimit.limit !== bLimit.limit) return false;
-  }
-  return true;
-}
 function costIncreaseBetween(prev, next) {
   if (next.class === "free") return void 0;
   if (prev.class === "free") return { code: "free_to_paid", short: "free to paid" };
@@ -32757,7 +32971,8 @@ function costIncreaseBetween(prev, next) {
 // src/auto-grants.ts
 var ALLOWED_AUTO_CONSUMERS = ["memory", "decisions", "artifacts"];
 var ALLOWED_AUTO_CONSUMER_SET = new Set(ALLOWED_AUTO_CONSUMERS);
-var AUTO_GRANTS_STORAGE_KEY = "catalog.autoGrants.v1";
+var AUTO_GRANTS_STORAGE_KEY = "catalog.autoGrants.v2";
+var AUTO_GRANTS_LEGACY_STORAGE_KEY = "catalog.autoGrants.v1";
 var AUTO_GRANTS_RECONCILE_INTERVAL_MS = 3e5;
 var AUTO_GRANTS_RECONCILE_CONCURRENCY = 4;
 var AUTO_GRANTS_RECONCILE_DEBOUNCE_MS = 250;
@@ -32768,6 +32983,8 @@ var SHA256_RE = /^sha256:[0-9a-f]{64}$/;
 var ISO_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/;
 var SAFE_READ_ACTION_RE = /^[a-z0-9][a-z0-9_-]*\.[a-z0-9][a-z0-9_.-]*$/;
 var LEGACY_PAUSED_REASON = "previous price unknown";
+var UNREADABLE_RECORD_REASON = "stored agreement unreadable";
+var STATUS_REASON_MAX = 160;
 var plain14 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 function autoGrantsOptionError(problem) {
   return new Error(`OPTIONS_INVALID: options.autoGrants ${problem}. Next step: fix the plugin's autoGrants option.`);
@@ -32891,25 +33108,24 @@ function normalizeOwnerId(value) {
   if (trimmed.length === 0 || FORBIDDEN_KEYS2.has(trimmed)) return void 0;
   return trimmed;
 }
-function activeCredentialIdOf(entry) {
-  const credentials = entry.credentials;
-  if (!Array.isArray(credentials)) return void 0;
-  const activeIds = /* @__PURE__ */ new Set();
-  for (const cred of credentials) {
-    if (!plain14(cred) || cred.active !== true || typeof cred.credentialID !== "string") continue;
-    const trimmed = cred.credentialID.trim();
-    if (trimmed.length > 0 && !FORBIDDEN_KEYS2.has(trimmed)) activeIds.add(trimmed);
+function normalizeConnectionId2(value) {
+  if (typeof value !== "string") return void 0;
+  for (let index = 0; index < value.length; index += 1) {
+    const code = value.charCodeAt(index);
+    if (code <= 31 || code >= 127 && code <= 159) return void 0;
   }
-  return activeIds.size === 1 ? [...activeIds][0] : void 0;
+  const trimmed = value.trim();
+  if (trimmed.length === 0 || trimmed.length > 512 || FORBIDDEN_KEYS2.has(trimmed)) return void 0;
+  return trimmed;
 }
 function accountStatesFromStatus(status) {
   const byAlias = /* @__PURE__ */ new Map();
   if (!plain14(status)) {
-    return { readyAccountOwners: /* @__PURE__ */ new Map(), readyAccounts: /* @__PURE__ */ new Set(), signedOutAccounts: /* @__PURE__ */ new Set() };
+    return { readyAccountOwners: /* @__PURE__ */ new Map(), readyAccounts: /* @__PURE__ */ new Set() };
   }
   const accounts = status.accounts;
   if (!Array.isArray(accounts)) {
-    return { readyAccountOwners: /* @__PURE__ */ new Map(), readyAccounts: /* @__PURE__ */ new Set(), signedOutAccounts: /* @__PURE__ */ new Set() };
+    return { readyAccountOwners: /* @__PURE__ */ new Map(), readyAccounts: /* @__PURE__ */ new Set() };
   }
   for (const entry of accounts) {
     if (!plain14(entry)) continue;
@@ -32922,7 +33138,6 @@ function accountStatesFromStatus(status) {
       bucket = {
         states: /* @__PURE__ */ new Set(),
         ownerIds: /* @__PURE__ */ new Set(),
-        credentialIds: /* @__PURE__ */ new Set(),
         sawOwnerId: false,
         sawMissingOwnerId: false,
         invalidOwner: false
@@ -32930,8 +33145,6 @@ function accountStatesFromStatus(status) {
       byAlias.set(alias, bucket);
     }
     bucket.states.add(state);
-    const credentialId = activeCredentialIdOf(entry);
-    if (credentialId !== void 0) bucket.credentialIds.add(credentialId);
     if (!Object.hasOwn(entry, "owner") || entry.owner === void 0) {
       bucket.sawMissingOwnerId = true;
       continue;
@@ -32949,25 +33162,17 @@ function accountStatesFromStatus(status) {
     bucket.ownerIds.add(trimmed);
   }
   const readyAccountOwners = /* @__PURE__ */ new Map();
-  const signedOutAccounts = /* @__PURE__ */ new Set();
   for (const [alias, bucket] of byAlias) {
-    if (bucket.states.size === 1 && bucket.states.has("needs_sign_in")) {
-      signedOutAccounts.add(alias);
-      continue;
-    }
     if (bucket.states.size !== 1 || !bucket.states.has("ready")) continue;
     if (bucket.invalidOwner || bucket.ownerIds.size > 1 || bucket.sawOwnerId && bucket.sawMissingOwnerId) continue;
     const ownerId = bucket.ownerIds.size === 1 ? [...bucket.ownerIds][0] : void 0;
-    const credentialId = bucket.credentialIds.size === 1 ? [...bucket.credentialIds][0] : void 0;
     readyAccountOwners.set(alias, {
-      ...ownerId === void 0 ? {} : { ownerId },
-      ...credentialId === void 0 ? {} : { credentialId }
+      ...ownerId === void 0 ? {} : { ownerId }
     });
   }
   return {
     readyAccountOwners,
-    readyAccounts: new Set(readyAccountOwners.keys()),
-    signedOutAccounts
+    readyAccounts: new Set(readyAccountOwners.keys())
   };
 }
 function entryKey(consumer, packageName2, source2, account) {
@@ -32978,9 +33183,6 @@ function sourceCostKey(consumer, packageName2, source2, account) {
 }
 function consentKey(consumer, packageName2) {
   return `${consumer}\0${packageName2}`;
-}
-function accountKey(packageName2, account) {
-  return `${packageName2}\0${account}`;
 }
 function readKey(packageName2, account, source2) {
   return `${packageName2}\0${account}\0${source2}`;
@@ -33012,20 +33214,10 @@ function parseStoredEntry(item2, version3) {
     if (!isSha256(item2.consentHash)) return void 0;
     consentHash2 = item2.consentHash;
   }
-  let costFacts;
-  if (Object.hasOwn(item2, "costFacts") && item2.costFacts !== void 0) {
-    costFacts = parseStoredCostFacts(item2.costFacts);
-    if (costFacts === void 0) return void 0;
-  }
   let ownerId;
   if (Object.hasOwn(item2, "ownerId") && item2.ownerId !== void 0) {
     if (!isExactNonEmptyText(item2.ownerId)) return void 0;
     ownerId = item2.ownerId;
-  }
-  let pauseReason;
-  if (Object.hasOwn(item2, "pauseReason") && item2.pauseReason !== void 0) {
-    if (!isNonEmptyText(item2.pauseReason)) return void 0;
-    pauseReason = item2.pauseReason;
   }
   return {
     consumer: item2.consumer,
@@ -33037,9 +33229,7 @@ function parseStoredEntry(item2, version3) {
     ...ownerId !== void 0 ? { ownerId } : {},
     manifestHash: item2.manifestHash,
     ...consentHash2 !== void 0 ? { consentHash: consentHash2 } : {},
-    ...costFacts !== void 0 ? { costFacts } : {},
     status: item2.status,
-    ...pauseReason !== void 0 ? { pauseReason } : {},
     createdAt: item2.createdAt,
     updatedAt: item2.updatedAt
   };
@@ -33059,79 +33249,61 @@ function parseStoredLegacyConsent(item2) {
     updatedAt: item2.updatedAt
   };
 }
-function parseStoredSourceCost(item2) {
+function parseStoredAgreedSource(item2) {
   if (!plain14(item2)) return void 0;
   if (!isConsumer(item2.consumer)) return void 0;
   if (!isNonEmptyText(item2.package) || !isNonEmptyText(item2.source) || !isNonEmptyText(item2.account) || !isIsoStamp(item2.updatedAt)) {
     return void 0;
   }
-  let approvedCost;
-  if (Object.hasOwn(item2, "approvedCost") && item2.approvedCost !== void 0) {
-    approvedCost = parseStoredCostFacts(item2.approvedCost);
-    if (approvedCost === void 0) return void 0;
+  let connectionId;
+  if (Object.hasOwn(item2, "connectionId") && item2.connectionId !== void 0) {
+    connectionId = normalizeConnectionId2(item2.connectionId);
+    if (connectionId === void 0) return void 0;
   }
-  let paused;
-  if (Object.hasOwn(item2, "paused") && item2.paused !== void 0) {
-    if (!plain14(item2.paused)) return void 0;
-    if (!isNonEmptyText(item2.paused.reason) || !isIsoStamp(item2.paused.pausedAt)) return void 0;
-    const nextCost = parseStoredCostFacts(item2.paused.nextCost);
-    if (nextCost === void 0) return void 0;
-    let credentialId;
-    if (Object.hasOwn(item2.paused, "credentialId") && item2.paused.credentialId !== void 0) {
-      if (!isExactNonEmptyText(item2.paused.credentialId)) return void 0;
-      credentialId = item2.paused.credentialId;
-    }
-    paused = {
-      reason: item2.paused.reason,
-      nextCost,
-      ...credentialId !== void 0 ? { credentialId } : {},
-      pausedAt: item2.paused.pausedAt
-    };
+  let agreedCost;
+  if (Object.hasOwn(item2, "agreedCost") && item2.agreedCost !== void 0) {
+    agreedCost = parseStoredCostFacts(item2.agreedCost);
+    if (agreedCost === void 0) return void 0;
   }
-  let legacyPaused;
-  if (Object.hasOwn(item2, "legacyPaused") && item2.legacyPaused !== void 0) {
-    if (typeof item2.legacyPaused !== "boolean") return void 0;
-    legacyPaused = item2.legacyPaused;
-  }
-  if (approvedCost === void 0 && paused === void 0 && legacyPaused !== true) return void 0;
   return {
     consumer: item2.consumer,
     package: item2.package,
     source: item2.source,
     account: item2.account,
-    ...approvedCost !== void 0 ? { approvedCost } : {},
-    ...paused !== void 0 ? { paused } : {},
-    ...legacyPaused === true ? { legacyPaused: true } : {},
+    ...connectionId !== void 0 ? { connectionId } : {},
+    ...agreedCost !== void 0 ? { agreedCost } : {},
     updatedAt: item2.updatedAt
   };
 }
-function parseStoredDisconnected(item2) {
+function extractRecordIdentity(item2) {
   if (!plain14(item2)) return void 0;
-  if (!isNonEmptyText(item2.package) || !isNonEmptyText(item2.account) || !isIsoStamp(item2.observedAt)) return void 0;
-  return { package: item2.package, account: item2.account, observedAt: item2.observedAt };
+  if (!isConsumer(item2.consumer)) return void 0;
+  if (!isNonEmptyText(item2.package) || !isNonEmptyText(item2.source) || !isNonEmptyText(item2.account)) return void 0;
+  const connectionId = Object.hasOwn(item2, "connectionId") ? normalizeConnectionId2(item2.connectionId) : void 0;
+  return {
+    consumer: item2.consumer,
+    package: item2.package,
+    source: item2.source,
+    account: item2.account,
+    ...connectionId !== void 0 ? { connectionId } : {}
+  };
 }
-function parseStoredLegacyPausedPackage(item2) {
-  if (!plain14(item2)) return void 0;
-  if (!isConsumer(item2.consumer) || !isNonEmptyText(item2.package) || !isIsoStamp(item2.updatedAt)) return void 0;
-  return { consumer: item2.consumer, package: item2.package, updatedAt: item2.updatedAt };
-}
-function parseStoredState(raw, stamp) {
+function parseStoredState(raw, stamp, allowLegacy) {
   if (raw === void 0 || raw === null) {
     return {
       entries: [],
-      sourceCostState: [],
-      disconnectedAccounts: [],
-      legacyPausedPackages: [],
+      agreedSources: [],
+      unreadableSources: [],
       corrupt: false,
       migratedFromLegacy: false
     };
   }
-  if (!plain14(raw) || raw.version !== 1 && raw.version !== 2 && raw.version !== 3 || !Array.isArray(raw.entries)) {
+  const allowedVersion = allowLegacy ? plain14(raw) && (raw.version === 1 || raw.version === 2) : plain14(raw) && raw.version === 3;
+  if (!plain14(raw) || !allowedVersion || !Array.isArray(raw.entries)) {
     return {
       entries: [],
-      sourceCostState: [],
-      disconnectedAccounts: [],
-      legacyPausedPackages: [],
+      agreedSources: [],
+      unreadableSources: [],
       corrupt: true,
       migratedFromLegacy: false
     };
@@ -33154,60 +33326,45 @@ function parseStoredState(raw, stamp) {
     seenEntries.add(key);
     entries.push(parsed);
   }
-  const byCostKey = /* @__PURE__ */ new Map();
-  const disconnectedAccounts = /* @__PURE__ */ new Map();
-  const legacyPausedPackages = /* @__PURE__ */ new Map();
+  const agreedSources = /* @__PURE__ */ new Map();
+  const unreadableSources = /* @__PURE__ */ new Map();
   if (version3 === 3) {
-    if (!Array.isArray(raw.sourceCostState)) {
+    if (!Array.isArray(raw.agreedSources)) {
       corrupt = true;
     } else {
-      for (const item2 of raw.sourceCostState) {
-        const parsed = parseStoredSourceCost(item2);
+      for (const item2 of raw.agreedSources) {
+        const parsed = parseStoredAgreedSource(item2);
         if (parsed === void 0) {
-          corrupt = true;
+          const identity = extractRecordIdentity(item2);
+          if (identity === void 0) {
+            corrupt = true;
+            continue;
+          }
+          const sKey = sourceCostKey(identity.consumer, identity.package, identity.source, identity.account);
+          agreedSources.delete(sKey);
+          unreadableSources.set(sKey, { ...identity, raw: item2 });
           continue;
         }
         const key = sourceCostKey(parsed.consumer, parsed.package, parsed.source, parsed.account);
-        if (byCostKey.has(key)) {
-          corrupt = true;
+        if (unreadableSources.has(key) || agreedSources.has(key)) {
+          agreedSources.delete(key);
+          unreadableSources.set(key, {
+            consumer: parsed.consumer,
+            package: parsed.package,
+            source: parsed.source,
+            account: parsed.account,
+            ...parsed.connectionId !== void 0 ? { connectionId: parsed.connectionId } : {},
+            raw: item2
+          });
           continue;
         }
-        byCostKey.set(key, parsed);
-      }
-    }
-    if (raw.disconnectedAccounts !== void 0) {
-      if (!Array.isArray(raw.disconnectedAccounts)) {
-        corrupt = true;
-      } else {
-        for (const item2 of raw.disconnectedAccounts) {
-          const parsed = parseStoredDisconnected(item2);
-          if (parsed === void 0) {
-            corrupt = true;
-            continue;
-          }
-          disconnectedAccounts.set(accountKey(parsed.package, parsed.account), parsed);
-        }
-      }
-    }
-    if (raw.legacyPausedPackages !== void 0) {
-      if (!Array.isArray(raw.legacyPausedPackages)) {
-        corrupt = true;
-      } else {
-        for (const item2 of raw.legacyPausedPackages) {
-          const parsed = parseStoredLegacyPausedPackage(item2);
-          if (parsed === void 0) {
-            corrupt = true;
-            continue;
-          }
-          legacyPausedPackages.set(consentKey(parsed.consumer, parsed.package), parsed);
-        }
+        agreedSources.set(key, parsed);
       }
     }
     return {
       entries,
-      sourceCostState: [...byCostKey.values()],
-      disconnectedAccounts: [...disconnectedAccounts.values()],
-      legacyPausedPackages: [...legacyPausedPackages.values()],
+      agreedSources: [...agreedSources.values()],
+      unreadableSources: [...unreadableSources.values()],
       corrupt,
       migratedFromLegacy: false
     };
@@ -33229,42 +33386,29 @@ function parseStoredState(raw, stamp) {
           continue;
         }
         seenConsent.add(key);
-        if (parsed.reconsentConsentHash !== void 0 || parsed.approvedConsentHash === void 0) {
-          legacyPausedPackages.set(key, {
-            consumer: parsed.consumer,
-            package: parsed.package,
-            updatedAt: parsed.updatedAt
-          });
-        }
       }
     }
   }
-  const migratedEntries = entries.map((entry) => {
-    if (entry.status !== "needs_reconsent") return entry;
+  for (const entry of entries) {
+    if (entry.status !== "needs_reconsent") continue;
     const sKey = sourceCostKey(entry.consumer, entry.package, entry.source, entry.account);
-    byCostKey.set(sKey, {
+    agreedSources.set(sKey, {
       consumer: entry.consumer,
       package: entry.package,
       source: entry.source,
       account: entry.account,
-      legacyPaused: true,
       updatedAt: entry.updatedAt || stamp
     });
-    return {
-      ...entry,
-      pauseReason: LEGACY_PAUSED_REASON
-    };
-  });
+  }
   return {
-    entries: migratedEntries,
-    sourceCostState: [...byCostKey.values()],
-    disconnectedAccounts: [],
-    legacyPausedPackages: [...legacyPausedPackages.values()],
+    entries,
+    agreedSources: [...agreedSources.values()],
+    unreadableSources: [],
     corrupt,
     migratedFromLegacy: true
   };
 }
-async function withTimeout(promise2, timeoutMs, label) {
+async function withTimeout2(promise2, timeoutMs, label) {
   let timer;
   try {
     return await Promise.race([
@@ -33283,9 +33427,9 @@ function createAutoGrantLedger(options) {
   const statusTimeoutMs = options.statusTimeoutMs ?? AUTO_GRANTS_STATUS_TIMEOUT_MS;
   const isExplicitlyGoverned = options.isExplicitlyGoverned ?? (() => false);
   const entries = /* @__PURE__ */ new Map();
-  const sourceCostState = /* @__PURE__ */ new Map();
-  const disconnectedAccounts = /* @__PURE__ */ new Map();
-  const legacyPausedPackages = /* @__PURE__ */ new Map();
+  const agreedSources = /* @__PURE__ */ new Map();
+  const unreadableSources = /* @__PURE__ */ new Map();
+  const pauseNotices = /* @__PURE__ */ new Map();
   const activeReads = /* @__PURE__ */ new Map();
   const packageEpoch = /* @__PURE__ */ new Map();
   let globalEpoch = 0;
@@ -33318,9 +33462,10 @@ function createAutoGrantLedger(options) {
     const snapshot = {
       version: 3,
       entries: [...entries.values()],
-      sourceCostState: [...sourceCostState.values()],
-      disconnectedAccounts: [...disconnectedAccounts.values()],
-      legacyPausedPackages: [...legacyPausedPackages.values()]
+      agreedSources: [
+        ...agreedSources.values(),
+        ...[...unreadableSources.values()].map((item2) => item2.raw)
+      ]
     };
     persistDirty = true;
     const next = persistChain.then(() => storage.set(AUTO_GRANTS_STORAGE_KEY, snapshot));
@@ -33379,17 +33524,16 @@ function createAutoGrantLedger(options) {
         return;
       }
       try {
-        const raw = await options.storage.get(AUTO_GRANTS_STORAGE_KEY);
-        const parsed = parseStoredState(raw, new Date(now()).toISOString());
+        const currentRaw = await options.storage.get(AUTO_GRANTS_STORAGE_KEY);
+        const hasCurrent = currentRaw !== void 0 && currentRaw !== null;
+        const raw = hasCurrent ? currentRaw : await options.storage.get(AUTO_GRANTS_LEGACY_STORAGE_KEY);
+        const parsed = parseStoredState(raw, new Date(now()).toISOString(), !hasCurrent);
         corruptLedger = parsed.corrupt;
-        for (const record3 of parsed.sourceCostState) {
-          sourceCostState.set(sourceCostKey(record3.consumer, record3.package, record3.source, record3.account), record3);
+        for (const record3 of parsed.agreedSources) {
+          agreedSources.set(sourceCostKey(record3.consumer, record3.package, record3.source, record3.account), record3);
         }
-        for (const record3 of parsed.disconnectedAccounts) {
-          disconnectedAccounts.set(accountKey(record3.package, record3.account), record3);
-        }
-        for (const record3 of parsed.legacyPausedPackages) {
-          legacyPausedPackages.set(consentKey(record3.consumer, record3.package), record3);
+        for (const item2 of parsed.unreadableSources) {
+          unreadableSources.set(sourceCostKey(item2.consumer, item2.package, item2.source, item2.account), item2);
         }
         for (const entry of parsed.entries) {
           entries.set(entryKey(entry.consumer, entry.package, entry.source, entry.account), entry);
@@ -33429,20 +33573,7 @@ function createAutoGrantLedger(options) {
     if (readyAccountOwners === void 0) return void 0;
     return normalizeOwnerId(readyAccountOwners.get(account)?.ownerId);
   };
-  const hasPausedStateForAccount = (packageName2, account) => {
-    for (const record3 of sourceCostState.values()) {
-      if (record3.package === packageName2 && record3.account === account && (record3.paused !== void 0 || record3.legacyPaused === true)) {
-        return true;
-      }
-    }
-    for (const entry of entries.values()) {
-      if (entry.package === packageName2 && entry.account === account && entry.status === "needs_reconsent") {
-        return true;
-      }
-    }
-    return false;
-  };
-  const reconcileTargetLocked = async (target, readyAccounts, readyAccountOwners, signedOutAccounts) => {
+  const reconcileTargetLocked = async (target, readyAccounts, readyAccountOwners) => {
     await load();
     const pluginName = target.manifest.plugin.name;
     const packageName2 = target.package;
@@ -33453,18 +33584,28 @@ function createAutoGrantLedger(options) {
       }
     }
     const stamp = new Date(now()).toISOString();
-    let changed = false;
+    let storeChanged = false;
+    let memChanged = false;
     const accountsToAbort = /* @__PURE__ */ new Set();
     const sourcesToAbort = [];
-    if (signedOutAccounts !== void 0 && !corruptLedger) {
-      for (const account of signedOutAccounts) {
-        if (readyAccounts.has(account)) continue;
-        const aKey = accountKey(packageName2, account);
-        const shouldTrack = hasPausedStateForAccount(packageName2, account) || legacyPausedPackages.size > 0;
-        if (shouldTrack && !disconnectedAccounts.has(aKey)) {
-          disconnectedAccounts.set(aKey, { package: packageName2, account, observedAt: stamp });
-          changed = true;
-        }
+    for (const [key, record3] of [...agreedSources.entries()]) {
+      if (record3.package !== packageName2) continue;
+      const stillAllowed = allowedAutoConsumerFor(options.config, record3.consumer);
+      const explicit = isExplicitlyGoverned(record3.consumer, record3.source);
+      if (!readSources.has(record3.source) || !stillAllowed || explicit) {
+        agreedSources.delete(key);
+        pauseNotices.delete(key);
+        storeChanged = true;
+      }
+    }
+    for (const [key, item2] of [...unreadableSources.entries()]) {
+      if (item2.package !== packageName2) continue;
+      const stillAllowed = allowedAutoConsumerFor(options.config, item2.consumer);
+      const explicit = isExplicitlyGoverned(item2.consumer, item2.source);
+      if (!readSources.has(item2.source) || !stillAllowed || explicit) {
+        unreadableSources.delete(key);
+        pauseNotices.delete(key);
+        storeChanged = true;
       }
     }
     for (const [key, entry] of [...entries.entries()]) {
@@ -33474,136 +33615,133 @@ function createAutoGrantLedger(options) {
       const explicit = isExplicitlyGoverned(entry.consumer, entry.source);
       if (!readyAccounts.has(entry.account) || sourceInfo === void 0 || !stillAllowed || explicit) {
         entries.delete(key);
+        pauseNotices.delete(key);
         accountsToAbort.add(entry.account);
-        changed = true;
+        storeChanged = true;
         continue;
       }
       const hasLiveOwners = readyAccountOwners !== void 0;
       const liveOwnerId = liveOwnerFor(readyAccountOwners, entry.account);
       if (hasLiveOwners && entry.ownerId !== void 0 && liveOwnerId !== entry.ownerId) {
         entries.delete(key);
+        pauseNotices.delete(key);
         accountsToAbort.add(entry.account);
-        changed = true;
+        storeChanged = true;
       }
     }
     if (options.config.enabled && !corruptLedger) {
       for (const account of readyAccounts) {
-        const aKey = accountKey(packageName2, account);
-        const wasSignedOut = disconnectedAccounts.has(aKey);
         const ownerId = liveOwnerFor(readyAccountOwners, account);
-        const liveCredentialId = readyAccountOwners?.get(account)?.credentialId;
+        const liveConnectionId = normalizeConnectionId2(readyAccountOwners?.get(account)?.connectionId);
         for (const consumer of options.config.consumers) {
           if (!allowedAutoConsumerFor(options.config, consumer)) continue;
-          const cKey = consentKey(consumer, packageName2);
-          const wasLegacyPausedPkg = legacyPausedPackages.has(cKey);
           for (const [source2, sourceInfo] of readSources) {
             if (isExplicitlyGoverned(consumer, source2)) continue;
             const currentCost = sourceInfo.costFacts;
             const sKey = sourceCostKey(consumer, packageName2, source2, account);
-            const prevRecord = sourceCostState.get(sKey);
+            const key = entryKey(consumer, packageName2, source2, account);
             let desiredStatus = "active";
             let pauseReason;
-            if (prevRecord?.paused !== void 0) {
-              const credChanged = prevRecord.paused.credentialId !== void 0 && liveCredentialId !== void 0 && liveCredentialId !== prevRecord.paused.credentialId;
-              if (currentCost.class === "free" || wasSignedOut || credChanged) {
-                sourceCostState.set(sKey, {
+            let pauseNoConnId = false;
+            const unreadable = unreadableSources.get(sKey);
+            if (unreadable !== void 0) {
+              const newConnectionAfterUnreadable = unreadable.connectionId !== void 0 && liveConnectionId !== void 0 && liveConnectionId !== unreadable.connectionId;
+              if (newConnectionAfterUnreadable) {
+                unreadableSources.delete(sKey);
+                agreedSources.set(sKey, {
                   consumer,
                   package: packageName2,
                   source: source2,
                   account,
-                  approvedCost: currentCost,
+                  connectionId: liveConnectionId,
+                  agreedCost: currentCost,
                   updatedAt: stamp
                 });
-                changed = true;
+                storeChanged = true;
               } else {
                 desiredStatus = "needs_reconsent";
-                pauseReason = prevRecord.paused.reason;
-                const shouldStoreCred = prevRecord.paused.credentialId === void 0 && liveCredentialId !== void 0;
-                if (!costFactsEqual(prevRecord.paused.nextCost, currentCost) || shouldStoreCred) {
-                  sourceCostState.set(sKey, {
-                    ...prevRecord,
-                    paused: {
-                      ...prevRecord.paused,
-                      nextCost: currentCost,
-                      ...liveCredentialId !== void 0 ? { credentialId: liveCredentialId } : {}
-                    },
-                    updatedAt: stamp
-                  });
-                  changed = true;
-                }
-              }
-            } else if (prevRecord?.legacyPaused === true || prevRecord === void 0 && wasLegacyPausedPkg) {
-              if (currentCost.class === "free" || wasSignedOut) {
-                sourceCostState.set(sKey, {
-                  consumer,
-                  package: packageName2,
-                  source: source2,
-                  account,
-                  approvedCost: currentCost,
-                  updatedAt: stamp
-                });
-                changed = true;
-              } else {
-                desiredStatus = "needs_reconsent";
-                pauseReason = LEGACY_PAUSED_REASON;
-                sourceCostState.set(sKey, {
-                  consumer,
-                  package: packageName2,
-                  source: source2,
-                  account,
-                  paused: {
-                    reason: LEGACY_PAUSED_REASON,
-                    nextCost: currentCost,
-                    ...liveCredentialId !== void 0 ? { credentialId: liveCredentialId } : {},
-                    pausedAt: stamp
-                  },
-                  updatedAt: stamp
-                });
-                changed = true;
-              }
-            } else if (prevRecord?.approvedCost !== void 0) {
-              const increase = costIncreaseBetween(prevRecord.approvedCost, currentCost);
-              if (increase !== void 0) {
-                desiredStatus = "needs_reconsent";
-                pauseReason = increase.short;
-                sourceCostState.set(sKey, {
-                  consumer,
-                  package: packageName2,
-                  source: source2,
-                  account,
-                  approvedCost: prevRecord.approvedCost,
-                  paused: {
-                    reason: increase.short,
-                    nextCost: currentCost,
-                    ...liveCredentialId !== void 0 ? { credentialId: liveCredentialId } : {},
-                    pausedAt: stamp
-                  },
-                  updatedAt: stamp
-                });
-                changed = true;
-              } else if (!costFactsEqual(prevRecord.approvedCost, currentCost)) {
-                sourceCostState.set(sKey, {
-                  consumer,
-                  package: packageName2,
-                  source: source2,
-                  account,
-                  approvedCost: currentCost,
-                  updatedAt: stamp
-                });
-                changed = true;
+                pauseReason = UNREADABLE_RECORD_REASON;
+                pauseNoConnId = liveConnectionId === void 0;
               }
             } else {
-              sourceCostState.set(sKey, {
-                consumer,
-                package: packageName2,
+              const prevRecord = agreedSources.get(sKey);
+              const isNewConnection = prevRecord !== void 0 && prevRecord.connectionId !== void 0 && liveConnectionId !== void 0 && liveConnectionId !== prevRecord.connectionId;
+              if (currentCost.class === "free") {
+                if (prevRecord === void 0 || isNewConnection) {
+                  agreedSources.set(sKey, {
+                    consumer,
+                    package: packageName2,
+                    source: source2,
+                    account,
+                    ...liveConnectionId !== void 0 ? { connectionId: liveConnectionId } : {},
+                    agreedCost: currentCost,
+                    updatedAt: stamp
+                  });
+                  storeChanged = true;
+                } else if (prevRecord.connectionId === void 0 && liveConnectionId !== void 0) {
+                  agreedSources.set(sKey, {
+                    ...prevRecord,
+                    connectionId: liveConnectionId
+                  });
+                  storeChanged = true;
+                }
+              } else if (prevRecord === void 0 || isNewConnection) {
+                agreedSources.set(sKey, {
+                  consumer,
+                  package: packageName2,
+                  source: source2,
+                  account,
+                  ...liveConnectionId !== void 0 ? { connectionId: liveConnectionId } : {},
+                  agreedCost: currentCost,
+                  updatedAt: stamp
+                });
+                storeChanged = true;
+              } else if (prevRecord.agreedCost === void 0) {
+                desiredStatus = "needs_reconsent";
+                pauseReason = LEGACY_PAUSED_REASON;
+                pauseNoConnId = liveConnectionId === void 0;
+                if (prevRecord.connectionId === void 0 && liveConnectionId !== void 0) {
+                  agreedSources.set(sKey, {
+                    ...prevRecord,
+                    connectionId: liveConnectionId
+                  });
+                  storeChanged = true;
+                }
+              } else {
+                const increase = costIncreaseBetween(prevRecord.agreedCost, currentCost);
+                if (increase === void 0) {
+                  if (prevRecord.connectionId === void 0 && liveConnectionId !== void 0) {
+                    agreedSources.set(sKey, {
+                      ...prevRecord,
+                      connectionId: liveConnectionId
+                    });
+                    storeChanged = true;
+                  }
+                } else {
+                  desiredStatus = "needs_reconsent";
+                  pauseReason = increase.short;
+                  pauseNoConnId = liveConnectionId === void 0;
+                  if (prevRecord.connectionId === void 0 && liveConnectionId !== void 0) {
+                    agreedSources.set(sKey, {
+                      ...prevRecord,
+                      connectionId: liveConnectionId
+                    });
+                    storeChanged = true;
+                  }
+                }
+              }
+            }
+            if (desiredStatus === "needs_reconsent") {
+              pauseNotices.set(key, {
+                pluginName,
                 source: source2,
                 account,
-                approvedCost: currentCost,
-                updatedAt: stamp
+                reason: pauseReason ?? "cost changed",
+                noConnectionId: pauseNoConnId
               });
-              changed = true;
+            } else {
+              pauseNotices.delete(key);
             }
-            const key = entryKey(consumer, packageName2, source2, account);
             const existing = entries.get(key);
             if (existing === void 0) {
               entries.set(key, {
@@ -33615,18 +33753,16 @@ function createAutoGrantLedger(options) {
                 account,
                 ...ownerId !== void 0 ? { ownerId } : {},
                 manifestHash: target.hash,
-                costFacts: currentCost,
                 status: desiredStatus,
-                ...pauseReason !== void 0 ? { pauseReason } : {},
                 createdAt: stamp,
                 updatedAt: stamp
               });
-              changed = true;
+              if (desiredStatus === "active") storeChanged = true;
+              else memChanged = true;
             } else {
               const hasLiveOwners = readyAccountOwners !== void 0;
               const ownerToPin = hasLiveOwners && existing.ownerId === void 0 ? ownerId : void 0;
-              const costChanged = existing.costFacts === void 0 || !costFactsEqual(existing.costFacts, currentCost);
-              if (existing.status !== desiredStatus || existing.pauseReason !== pauseReason || existing.manifestHash !== target.hash || costChanged || ownerToPin !== void 0) {
+              if (existing.status !== desiredStatus || existing.manifestHash !== target.hash || ownerToPin !== void 0) {
                 const nextEntry = {
                   consumer,
                   package: packageName2,
@@ -33636,31 +33772,22 @@ function createAutoGrantLedger(options) {
                   account,
                   ...(ownerToPin ?? existing.ownerId) !== void 0 ? { ownerId: ownerToPin ?? existing.ownerId } : {},
                   manifestHash: target.hash,
-                  costFacts: currentCost,
                   status: desiredStatus,
-                  ...pauseReason !== void 0 ? { pauseReason } : {},
                   createdAt: existing.createdAt,
                   updatedAt: stamp
                 };
                 entries.set(key, nextEntry);
-                changed = true;
-                if (desiredStatus === "needs_reconsent" && existing.status !== "needs_reconsent") {
-                  sourcesToAbort.push({ account, source: source2 });
+                if (desiredStatus === "needs_reconsent") {
+                  memChanged = true;
+                  if (existing.status !== "needs_reconsent") {
+                    sourcesToAbort.push({ account, source: source2 });
+                  }
+                } else {
+                  storeChanged = true;
                 }
               }
             }
           }
-        }
-        if (wasSignedOut) {
-          disconnectedAccounts.delete(aKey);
-          changed = true;
-        }
-      }
-      if (readyAccounts.size > 0) {
-        for (const consumer of options.config.consumers) {
-          if (!allowedAutoConsumerFor(options.config, consumer)) continue;
-          const cKey = consentKey(consumer, packageName2);
-          if (legacyPausedPackages.delete(cKey)) changed = true;
         }
       }
     }
@@ -33670,10 +33797,10 @@ function createAutoGrantLedger(options) {
     for (const item2 of sourcesToAbort) {
       abortSource(packageName2, item2.account, item2.source);
     }
-    if (changed) bumpPackageEpoch(packageName2);
-    if (!corruptLedger && (changed || persistDirty)) await persist();
+    if (storeChanged || memChanged) bumpPackageEpoch(packageName2);
+    if (!corruptLedger && (storeChanged || persistDirty)) await persist();
   };
-  const reconcileTarget = async (target, readyAccounts, readyAccountOwners, signedOutAccounts) => runExclusive(() => reconcileTargetLocked(target, readyAccounts, readyAccountOwners, signedOutAccounts));
+  const reconcileTarget = async (target, readyAccounts, readyAccountOwners) => runExclusive(() => reconcileTargetLocked(target, readyAccounts, readyAccountOwners));
   const reconcileAll = async (host2) => {
     try {
       await load();
@@ -33684,7 +33811,7 @@ function createAutoGrantLedger(options) {
     }
     let listing;
     try {
-      listing = await withTimeout(host2.listing(), statusTimeoutMs, "catalog listing");
+      listing = await withTimeout2(host2.listing(), statusTimeoutMs, "catalog listing");
     } catch (error2) {
       options.onError?.(error2);
       abortAll();
@@ -33692,6 +33819,7 @@ function createAutoGrantLedger(options) {
         abortAll();
         const hadEntries = entries.size > 0;
         entries.clear();
+        pauseNotices.clear();
         if (!corruptLedger && (hadEntries || persistDirty)) {
           await persist().catch((persistError) => {
             options.onError?.(persistError);
@@ -33706,8 +33834,23 @@ function createAutoGrantLedger(options) {
       for (const [key, entry] of [...entries.entries()]) {
         if (!installedPackages.has(entry.package)) {
           entries.delete(key);
+          pauseNotices.delete(key);
           bumpPackageEpoch(entry.package);
           abortAccount(entry.package, entry.account);
+          changed = true;
+        }
+      }
+      for (const [key, record3] of [...agreedSources.entries()]) {
+        if (!installedPackages.has(record3.package)) {
+          agreedSources.delete(key);
+          pauseNotices.delete(key);
+          changed = true;
+        }
+      }
+      for (const [key, item2] of [...unreadableSources.entries()]) {
+        if (!installedPackages.has(item2.package)) {
+          unreadableSources.delete(key);
+          pauseNotices.delete(key);
           changed = true;
         }
       }
@@ -33718,7 +33861,7 @@ function createAutoGrantLedger(options) {
       }
       return listing.plugins.filter((plugin2) => {
         const hasReadSource = plugin2.manifest.sources.some((source2) => source2.kind === "events" || source2.kind === "snapshot");
-        const hasStored = [...entries.values()].some((entry) => entry.package === plugin2.package);
+        const hasStored = [...entries.values()].some((entry) => entry.package === plugin2.package) || [...agreedSources.values()].some((record3) => record3.package === plugin2.package);
         return hasReadSource || hasStored;
       }).map((plugin2) => ({
         plugin: plugin2,
@@ -33738,10 +33881,37 @@ function createAutoGrantLedger(options) {
         if (globalEpoch !== candidate.globalEpochBefore) continue;
         const { plugin: plugin2 } = candidate;
         try {
-          const status = await withTimeout(host2.status({ package: plugin2.package }), statusTimeoutMs, `${plugin2.package} status`);
+          const status = await withTimeout2(host2.status({ package: plugin2.package }), statusTimeoutMs, `${plugin2.package} status`);
+          const parsed = accountStatesFromStatus(status);
+          let readyAccountOwners = parsed.readyAccountOwners;
+          if (host2.connectionId !== void 0 && parsed.readyAccounts.size > 0) {
+            const enriched = new Map(parsed.readyAccountOwners);
+            for (const account of parsed.readyAccounts) {
+              const connectionId = await withTimeout2(
+                host2.connectionId({
+                  pluginName: plugin2.manifest.plugin.name,
+                  account,
+                  aliases: [account]
+                }),
+                statusTimeoutMs,
+                `${plugin2.package} connection`
+              ).catch(() => void 0);
+              if (connectionId !== void 0) {
+                const prev = enriched.get(account);
+                enriched.set(account, { ...prev ?? {}, connectionId });
+              }
+            }
+            readyAccountOwners = enriched;
+          }
           results[index] = {
             status: "fulfilled",
-            value: { plugin: plugin2, parsed: accountStatesFromStatus(status) }
+            value: {
+              plugin: plugin2,
+              parsed: {
+                readyAccountOwners,
+                readyAccounts: parsed.readyAccounts
+              }
+            }
           };
         } catch (reason) {
           results[index] = { status: "rejected", reason };
@@ -33765,6 +33935,7 @@ function createAutoGrantLedger(options) {
           for (const [key, entry] of [...entries.entries()]) {
             if (entry.package === pkg) {
               entries.delete(key);
+              pauseNotices.delete(key);
               deleted = true;
             }
           }
@@ -33778,8 +33949,7 @@ function createAutoGrantLedger(options) {
         await reconcileTargetLocked(
           result.value.plugin,
           result.value.parsed.readyAccounts,
-          result.value.parsed.readyAccountOwners,
-          result.value.parsed.signedOutAccounts
+          result.value.parsed.readyAccountOwners
         ).catch((error2) => {
           options.onError?.(error2);
         });
@@ -33844,7 +34014,7 @@ function createAutoGrantLedger(options) {
         );
       }
     }
-    await reconcileTargetLocked(input.target, input.readyAccounts, effectiveOwners, input.signedOutAccounts);
+    await reconcileTargetLocked(input.target, input.readyAccounts, effectiveOwners);
     if (!input.readyAccounts.has(input.account)) {
       throw new RegisterError(
         refusal(
@@ -33875,11 +34045,13 @@ function createAutoGrantLedger(options) {
       );
     }
     if (entry.status === "needs_reconsent") {
-      const why = entry.pauseReason ?? "cost changed";
+      const notice = pauseNotices.get(key);
+      const why = notice?.reason ?? "cost changed";
+      const detail2 = notice?.noConnectionId ? `${why}; no connection id` : why;
       throw new RegisterError(
         refusal(
           "PERMISSION_DENIED",
-          `${entry.source} is paused (${why})`,
+          `${entry.source} (${entry.account}) is paused (${detail2})`,
           `Reconnect ${entry.pluginName} (${entry.account}) to resume.`
         )
       );
@@ -33910,26 +34082,50 @@ function createAutoGrantLedger(options) {
       }
     };
   });
+  const formatPauseLine = (first, extraCount) => {
+    const reason = first.noConnectionId ? `${first.reason}; no connection id` : first.reason;
+    const suffix = extraCount === 0 ? `. Reconnect ${first.pluginName} to resume.` : ". Reconnect to resume.";
+    const label = extraCount === 0 ? `${first.pluginName} (${first.source}/${first.account})` : `${first.pluginName} (${first.source}/${first.account}) +${extraCount}`;
+    const prefix = `${label}: `;
+    const full = `${prefix}${reason}${suffix}`;
+    if (full.length <= STATUS_REASON_MAX) return full;
+    const reasonBudget = STATUS_REASON_MAX - prefix.length - suffix.length;
+    if (reasonBudget >= 10) {
+      return `${prefix}${reason.slice(0, reasonBudget - 1)}\u2026${suffix}`;
+    }
+    const shortPrefix = `${first.pluginName}/${first.account}: `;
+    const shortBudget = STATUS_REASON_MAX - shortPrefix.length - suffix.length;
+    if (shortBudget >= 10) {
+      return `${shortPrefix}${reason.slice(0, shortBudget - 1)}\u2026${suffix}`;
+    }
+    const fallback = `${first.account}: paused${suffix}`;
+    return fallback.length <= STATUS_REASON_MAX ? fallback : `${fallback.slice(0, STATUS_REASON_MAX - suffix.length - 1)}\u2026${suffix}`;
+  };
   const statusProblems = () => {
     if (!options.config.enabled) return [];
     if (corruptLedger) {
       return ["Stored automatic grant state is invalid and stays closed. Clear it or add options.grants."];
     }
     const paused = /* @__PURE__ */ new Map();
-    for (const entry of entries.values()) {
-      if (entry.status !== "needs_reconsent") continue;
-      const key = `${entry.source}\0${entry.account}`;
+    for (const notice of pauseNotices.values()) {
+      const key = `${notice.source}\0${notice.account}`;
+      if (!paused.has(key)) paused.set(key, notice);
+    }
+    for (const item2 of unreadableSources.values()) {
+      const key = `${item2.source}\0${item2.account}`;
       if (!paused.has(key)) {
+        const pluginName = item2.source.split(".")[0] || item2.package;
         paused.set(key, {
-          pluginName: entry.pluginName,
-          source: entry.source,
-          account: entry.account,
-          reason: entry.pauseReason ?? "cost changed"
+          pluginName,
+          source: item2.source,
+          account: item2.account,
+          reason: UNREADABLE_RECORD_REASON,
+          noConnectionId: false
         });
       }
     }
-    for (const record3 of sourceCostState.values()) {
-      if (record3.paused === void 0 && record3.legacyPaused !== true) continue;
+    for (const record3 of agreedSources.values()) {
+      if (record3.agreedCost !== void 0) continue;
       const key = `${record3.source}\0${record3.account}`;
       if (!paused.has(key)) {
         const pluginName = record3.source.split(".")[0] || record3.package;
@@ -33937,7 +34133,8 @@ function createAutoGrantLedger(options) {
           pluginName,
           source: record3.source,
           account: record3.account,
-          reason: record3.paused?.reason ?? LEGACY_PAUSED_REASON
+          reason: LEGACY_PAUSED_REASON,
+          noConnectionId: false
         });
       }
     }
@@ -33945,10 +34142,7 @@ function createAutoGrantLedger(options) {
     const items2 = [...paused.values()];
     const first = items2[0];
     if (first === void 0) return [];
-    if (items2.length === 1) {
-      return [`${first.pluginName} (${first.source}): ${first.reason}. Reconnect ${first.pluginName} to resume.`];
-    }
-    return [`${first.pluginName} (${first.source}) and ${items2.length - 1} more paused: ${first.reason}. Reconnect to resume.`];
+    return [formatPauseLine(first, items2.length - 1)];
   };
   return {
     config: options.config,
@@ -35216,7 +35410,7 @@ function isLegacyBrokerRequest(request) {
 var STATES = /* @__PURE__ */ new Set(["ready", "needs_sign_in", "error"]);
 var FIXES = /* @__PURE__ */ new Set(["sign_in", "settings", "provider_admin", "none"]);
 var STATUS_IDENTITY_MAX = 320;
-var STATUS_REASON_MAX = 160;
+var STATUS_REASON_MAX2 = 160;
 var STATUS_KEYS = /* @__PURE__ */ new Set(["name", "version", "host", "state", "accounts", "unguardedAgents", "nextStep"]);
 var HOST_KEYS = /* @__PURE__ */ new Set(["version", "range", "tested", "note"]);
 var ACCOUNT_KEYS = /* @__PURE__ */ new Set(["alias", "state", "integrationID", "server", "credentials", "owner", "reason", "shortfalls"]);
@@ -35262,8 +35456,8 @@ function checkStatus(value) {
         if (entry.integrationID !== void 0 && !statusText(entry.integrationID)) problems.push(`${where}.integrationID must be a non-empty string of at most ${STATUS_IDENTITY_MAX}`);
         if (entry.server !== void 0 && !statusText(entry.server)) problems.push(`${where}.server must be a non-empty string of at most ${STATUS_IDENTITY_MAX}`);
         if (entry.owner !== void 0 && !plain19(entry.owner)) problems.push(`${where}.owner must be an object`);
-        if (entry.reason !== void 0 && (typeof entry.reason !== "string" || entry.reason.length === 0 || entry.reason.length > STATUS_REASON_MAX)) {
-          problems.push(`${where}.reason must be a string of at most ${STATUS_REASON_MAX} characters`);
+        if (entry.reason !== void 0 && (typeof entry.reason !== "string" || entry.reason.length === 0 || entry.reason.length > STATUS_REASON_MAX2)) {
+          problems.push(`${where}.reason must be a string of at most ${STATUS_REASON_MAX2} characters`);
         }
         if (entry.credentials !== void 0) {
           if (!Array.isArray(entry.credentials) || entry.credentials.length === 0) problems.push(`${where}.credentials must be a non-empty list`);
@@ -35296,7 +35490,7 @@ function checkStatus(value) {
                 break;
               }
               unknownKeys(shortfall, SHORTFALL_KEYS, at, problems);
-              if (!statusText(shortfall.what, STATUS_REASON_MAX)) problems.push(`${at}.what must be a string of 1 to ${STATUS_REASON_MAX} characters`);
+              if (!statusText(shortfall.what, STATUS_REASON_MAX2)) problems.push(`${at}.what must be a string of 1 to ${STATUS_REASON_MAX2} characters`);
               if (!FIXES.has(String(shortfall.fix))) problems.push(`${at}.fix must be sign_in, settings, provider_admin or none`);
               if (shortfall.signIn !== void 0 && !plain19(shortfall.signIn)) problems.push(`${at}.signIn must be an object`);
             }
@@ -35891,15 +36085,37 @@ async function readWithOptionGrants(runtime, request, call) {
     );
     account = await accountFor(timedHost, target, request.account);
     const liveStatus = await timedHost.status({ package: target.package });
-    const { readyAccountOwners, readyAccounts, signedOutAccounts } = accountStatesFromStatus(liveStatus);
+    const parsed = accountStatesFromStatus(liveStatus);
+    let readyAccountOwners = parsed.readyAccountOwners;
+    if (host2.connectionId !== void 0 && parsed.readyAccounts.has(account)) {
+      const connectionIdFn = host2.connectionId;
+      const connectionId = await raceWithReadTimeout(
+        () => connectionIdFn({
+          pluginName: target.manifest.plugin.name,
+          account,
+          aliases: [account]
+        }),
+        budget.timeoutMs,
+        `${target.package} (${source2.id}) connection`,
+        {
+          deadlineMs: budget.deadlineMs,
+          ...call.signal === void 0 ? {} : { callerSignal: call.signal }
+        }
+      ).catch(() => void 0);
+      if (connectionId !== void 0) {
+        const enriched = new Map(parsed.readyAccountOwners);
+        const prev = enriched.get(account);
+        enriched.set(account, { ...prev ?? {}, connectionId });
+        readyAccountOwners = enriched;
+      }
+    }
     autoCheckout = await runtime.autoGrants.checkout({
       consumer: request.consumer,
       target,
       source: request.source,
       account,
-      readyAccounts,
+      readyAccounts: parsed.readyAccounts,
       readyAccountOwners,
-      signedOutAccounts,
       callSignal: call.signal
     });
     grant = autoCheckout.grant;
@@ -35967,12 +36183,10 @@ async function readWithOptionGrants(runtime, request, call) {
     const autoAbortRefusal = () => {
       if (call.signal?.aborted === true || autoCheckout?.signal.aborted !== true) return void 0;
       const reasonText = autoCheckout.signal.reason instanceof Error ? autoCheckout.signal.reason.message : typeof autoCheckout.signal.reason === "string" ? autoCheckout.signal.reason : "";
-      const code = reasonText === "account status unavailable" ? "PERMISSION_DENIED" : "ACCOUNT_MISMATCH";
-      return refused2(
-        code,
-        `${target.package} account ${account} changed while reading`,
-        "Re-read the source afresh for the current signed-in owner."
-      );
+      const code = reasonText === "account status unavailable" || reasonText === "source paused" ? "PERMISSION_DENIED" : "ACCOUNT_MISMATCH";
+      const message2 = reasonText === "source paused" ? `${target.package} (${source2.id}) paused while reading` : `${target.package} account ${account} changed while reading`;
+      const next = reasonText === "source paused" ? `Reconnect ${target.manifest.plugin.name} (${account}) to resume.` : "Re-read the source afresh for the current signed-in owner.";
+      return refused2(code, message2, next);
     };
     const aliases = await statusAliases(timedHost, target);
     if (!aliases.ok) {
@@ -36011,6 +36225,33 @@ async function readWithOptionGrants(runtime, request, call) {
     }
     let raw;
     try {
+      if (autoCheckout !== void 0) {
+        const readListing = host2.freshListing ?? host2.listing;
+        const freshListing = await raceWithReadTimeout(
+          () => readListing(),
+          budget.timeoutMs,
+          `${target.package} (${source2.id}) listing`,
+          {
+            deadlineMs: budget.deadlineMs,
+            ...callerSignal === void 0 ? {} : { callerSignal },
+            onTimeout: () => {
+              callTimedOut = true;
+              abandoned = true;
+            },
+            onAbort: () => {
+              abandoned = true;
+            }
+          }
+        );
+        const currentInstalled = freshListing.plugins.find((entry) => entry.package === target.package);
+        if (currentInstalled === void 0 || currentInstalled.hash !== target.hash) {
+          return refused2(
+            "UNAVAILABLE",
+            `${target.package} changed before the read started`,
+            "Read catalog.list and retry the read with the current manifest."
+          );
+        }
+      }
       raw = await raceWithReadTimeout(
         (signal) => host2.call({
           package: target.package,
@@ -36494,7 +36735,7 @@ function bareStatusOperations(target) {
   }
   return bare;
 }
-function statusRules(target) {
+function statusRules2(target) {
   const pluginID = target.manifest.plugin.name;
   const rules = [DENY_ALL, { action: `${pluginID}.status`, resource: "*", effect: "allow" }];
   const bareOps = bareStatusOperations(target);
@@ -36515,7 +36756,12 @@ function statusRules(target) {
 function callHost(context, caller) {
   const { agent, sessionID: parentID, traceparent, tracestate } = caller;
   let cached2;
-  const listing = () => cached2 ??= listInstalledPlugins(context);
+  const freshListing = () => listInstalledPlugins(context);
+  const listing = () => cached2 ??= freshListing();
+  const connectionId = ({ pluginName, account, aliases }) => resolveActiveConnectionId(context, pluginName, account, {
+    ...aliases !== void 0 ? { aliases } : {},
+    timeoutMs: 5e3
+  });
   const installed = async (packageName2) => (await listing()).plugins.find((entry) => entry.package === packageName2);
   const pluginID = async (packageName2) => {
     const target = await installed(packageName2);
@@ -36571,7 +36817,7 @@ function callHost(context, caller) {
       throw readAbortedError(`${packageName2} status`);
     }
     const session = await createSession(
-      { rules: statusRules(target), title: `catalog reads ${id}'s status` },
+      { rules: statusRules2(target), title: `catalog reads ${id}'s status` },
       { ephemeral: true }
     );
     if (signal?.aborted) {
@@ -36608,7 +36854,7 @@ function callHost(context, caller) {
     statuses.set(packageName2, pending);
     return pending;
   };
-  return { listing, installed, openSession, call, status };
+  return { listing, freshListing, connectionId, installed, openSession, call, status };
 }
 
 // src/manifest.ts

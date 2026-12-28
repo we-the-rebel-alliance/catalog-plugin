@@ -159,7 +159,7 @@ function fakeHost(
       if (onCall !== undefined) return onCall(request.input as Record<string, unknown>, request.signal)
       return {
         trust: "untrusted",
-        source: targetRef().manifest.plugin.name,
+        source: typeof request.input.source === "string" && request.input.source !== "" ? request.input.source : "notes",
         account: (request.input.account as string) ?? "work",
         owner: { id: "mailto:owner@example.test", label: "Owner" },
         events: [],
@@ -368,7 +368,7 @@ test("disconnect revokes persisted grant, aborts in-flight read, and reconciles 
       })
       return {
         trust: "untrusted",
-        source: "harbour",
+        source: "notes",
         account: "work",
         owner: { id: "mailto:owner@example.test", label: "Owner" },
         events: [],
@@ -1038,7 +1038,7 @@ test("broker_read returns ACCOUNT_MISMATCH and revokes stale entry when page own
     async call(request) {
       return {
         trust: "untrusted",
-        source: harbour.manifest.plugin.name,
+        source: "notes",
         account: (request.input.account as string) ?? "work",
         owner: { id: pageOwner, label: "Owner" },
         events: [],
@@ -1398,7 +1398,7 @@ test("readWithOptionGrants refuses data when host.call resolves after autoChecko
       }
       return {
         trust: "untrusted",
-        source: harbour.manifest.plugin.name,
+        source: "notes",
         account: "work",
         owner: { id: "mailto:owner-a@example.test", label: "Owner A" },
         events: [],

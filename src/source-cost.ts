@@ -109,6 +109,9 @@ export function sourceCostFactsOf(source: { readonly cost?: unknown; readonly da
       }
     }
   }
+  if (cls === "billed" && units === undefined) {
+    return { class: "metered", ...(dailyLimit !== undefined ? { dailyLimit } : {}) }
+  }
   return {
     class: cls,
     ...(units !== undefined ? { units } : {}),
