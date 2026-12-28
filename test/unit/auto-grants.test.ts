@@ -15,6 +15,8 @@ import type { MethodCall } from "@we-the-rebel-alliance/plugin-contract/register
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import {
+  AUTO_GRANTS_RECONCILE_CONCURRENCY,
+  AUTO_GRANTS_RECONCILE_INTERVAL_MS,
   allowedAutoConsumerFor,
   allowedWorkerActionsFor,
   createAutoGrantLedger,
@@ -1651,4 +1653,103 @@ test("checkout merges input.ownerId when readyAccountOwners omits owner for inpu
     /ACCOUNT_MISMATCH/,
   )
   assert.equal(ledger.list().some((entry) => entry.account === "work"), false)
+})
+
+test("AUTO_GRANTS_RECONCILE_INTERVAL_MS is 5 minutes and reconcileAll caps concurrency at 4 while preserving order and aborting unstarted work", async () => {
+  assert.equal(AUTO_GRANTS_RECONCILE_INTERVAL_MS, 300_000)
+  assert.equal(AUTO_GRANTS_RECONCILE_CONCURRENCY, 4)
+
+  const targets = Array.from({ length: 14 }, (_, index) =>
+    makeTarget(harbour, {
+      package: `@we-the-rebel-alliance/p${String(index).padStart(2, "0")}-plugin`,
+      name: `p${String(index).padStart(2, "0")}`,
+    }),
+  )
+  const storage = memoryStorage()
+  const ledger = createAutoGrantLedger({ config: parseAutoGrantsOption({}), storage, now: () => NOW })
+
+  let inFlight = 0
+  let maxInFlight = 0
+  const calls: string[] = []
+  const failingPkg = targets[5]?.package
+  assert.ok(failingPkg !== undefined)
+  const slowFirstPkg = targets[0]?.package
+  assert.ok(slowFirstPkg !== undefined)
+
+  await ledger.reconcileAll({
+    async listing() {
+      return { trust: "untrusted", plugins: targets, problems: [] }
+    },
+    async status({ package: pkg }) {
+      calls.push(pkg)
+      inFlight += 1
+      if (inFlight > maxInFlight) maxInFlight = inFlight
+      try {
+        // Make plugin 0 finish slowest so worker completion order differs from candidate order.
+        const delayMs = pkg === slowFirstPkg ? 40 : 5
+        await new Promise((resolve) => setTimeout(resolve, delayMs))
+        if (pkg === failingPkg) throw new Error("boom")
+        return {
+          name: pkg.split("/")[1]?.replace("-plugin", ""),
+          version: harbour.version,
+          host: { version: "2.6.7", range: "2.6.7", tested: [] },
+          state: "ready",
+          accounts: [{ alias: "work", state: "ready", owner: { id: `owner-${pkg}` } }],
+          unguardedAgents: [],
+          nextStep: null,
+        }
+      } finally {
+        inFlight -= 1
+      }
+    },
+  })
+
+  assert.equal(calls.length, targets.length, "every candidate plugin must be probed once")
+  assert.equal(maxInFlight, AUTO_GRANTS_RECONCILE_CONCURRENCY, "worker pool must saturate at concurrency 4")
+  assert.equal(inFlight, 0)
+  const persistedPackages = new Set(ledger.list().map((entry) => entry.package))
+  assert.equal(persistedPackages.size, targets.length - 1, "only the failing plugin is omitted")
+  assert.equal(persistedPackages.has(slowFirstPkg), true, "slowest index-0 candidate must still reconcile")
+  assert.equal(persistedPackages.has(failingPkg), false, "failing candidate must not persist grants")
+
+  // Calling abortAll() mid-sweep stops queued workers from probing unstarted candidates.
+  const startedAfterAbort: string[] = []
+  let firstBatchStarted!: () => void
+  let releaseFirstBatch!: () => void
+  const firstBatchGate = new Promise<void>((resolve) => {
+    releaseFirstBatch = resolve
+  })
+  const firstBatchReady = new Promise<void>((resolve) => {
+    firstBatchStarted = resolve
+  })
+  let entered = 0
+  const abortSweep = ledger.reconcileAll({
+    async listing() {
+      return { trust: "untrusted", plugins: targets, problems: [] }
+    },
+    async status({ package: pkg }) {
+      startedAfterAbort.push(pkg)
+      entered += 1
+      if (entered === AUTO_GRANTS_RECONCILE_CONCURRENCY) firstBatchStarted()
+      await firstBatchGate
+      return {
+        name: pkg.split("/")[1]?.replace("-plugin", ""),
+        version: harbour.version,
+        host: { version: "2.6.7", range: "2.6.7", tested: [] },
+        state: "ready",
+        accounts: [{ alias: "work", state: "ready" }],
+        unguardedAgents: [],
+        nextStep: null,
+      }
+    },
+  })
+  await firstBatchReady
+  ledger.abortAll()
+  releaseFirstBatch()
+  await abortSweep
+  assert.equal(
+    startedAfterAbort.length,
+    AUTO_GRANTS_RECONCILE_CONCURRENCY,
+    "abortAll must prevent queued candidates from starting status probes",
+  )
 })

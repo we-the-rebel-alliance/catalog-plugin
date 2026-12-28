@@ -12,6 +12,7 @@ import { assertHost, register } from "@we-the-rebel-alliance/plugin-contract/reg
 import {
   AUTO_GRANTS_RECONCILE_INTERVAL_MS,
   createAutoGrantLedger,
+  createReconcileScheduler,
   hasExplicitReadGrant,
   parseAutoGrantsOption,
 } from "./auto-grants.ts"
@@ -147,20 +148,27 @@ export function createPlugin(hostRegistration: HostRegistration = { register }) 
           )
           .catch(() => undefined)
       }
+      const reconciler = createReconcileScheduler(reconcile)
       // Reconcile once at startup so any account disconnected while OpenCode was stopped is revoked immediately.
-      if (useAutoReconcile) await reconcile()
+      if (useAutoReconcile) await reconciler.runNow()
       const reconcileTimer = useAutoReconcile
         ? setInterval(() => {
-            void reconcile()
+            void reconciler.runNow()
           }, AUTO_GRANTS_RECONCILE_INTERVAL_MS)
         : undefined
       reconcileTimer?.unref?.()
       const stopWatching = await watchInstalledSet({
         context,
         bus: registration.bus,
-        ...(useAutoReconcile ? { onChange: reconcile } : {}),
+        ...(useAutoReconcile
+          ? {
+              onChange: () => reconciler.runNow(),
+              onAccountChange: () => reconciler.schedule(),
+            }
+          : {}),
       })
       return async () => {
+        reconciler.dispose()
         stopWatching()
         if (reconcileTimer !== undefined) clearInterval(reconcileTimer)
         autoGrants.abortAll()

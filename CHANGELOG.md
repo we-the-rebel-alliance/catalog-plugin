@@ -4,6 +4,7 @@
 
 - **Status session rules:** allows exact `<pluginID>_<operation>` tool actions declared under a plugin's `methods.status.operations` inside the fenced status session, keeping `DENY_ALL` as rule 0 and `<pluginID>.status` as rule 1. Scopes bare operations strictly to the exact `default` server `<pluginID>` (non-default aliases are not guessed from `mcp.list()`), validates bare names against `/^[A-Za-z][A-Za-z0-9_-]{0,199}$/`, skips duplicates, and never emits wildcard rules for dotted operations.
 - **Status probe session marker:** passes `metadata: { ephemeral: true }` when creating short-lived status probe sessions.
+- **Event-driven auto-grant reconciliation:** increases the periodic safety-net interval (`AUTO_GRANTS_RECONCILE_INTERVAL_MS`) from 30 s to 5 minutes (`300_000` ms), bounds `reconcileAll` status probes to at most 4 concurrent calls (`AUTO_GRANTS_RECONCILE_CONCURRENCY = 4`) while preserving result order and epoch checks (and skipping unstarted candidates after `abortAll()`), subscribes to `integration.updated`, `mcp.status.changed`, `credential.updated` and `credential.switched` to trigger reconciliation without emitting a false `catalog.list` `installed` nudge, and coalesces/debounces (250 ms, single-flight with one follow-up on mid-sweep events, clean timer and stream teardown on dispose).
 - **Release metadata:** updates the version, install pins, conformance fixture and `dist/index.js` bundle to `0.0.0-beta.5`.
 
 ## 0.0.0-beta.4 (2026-12-28)
