@@ -33,7 +33,9 @@ export const ALLOWED_AUTO_CONSUMERS: readonly AutoGrantConsumer[] = ["memory", "
 const ALLOWED_AUTO_CONSUMER_SET: ReadonlySet<string> = new Set(ALLOWED_AUTO_CONSUMERS)
 
 export const AUTO_GRANTS_STORAGE_KEY = "catalog.autoGrants.v1"
-export const AUTO_GRANTS_RECONCILE_INTERVAL_MS = 30_000
+export const AUTO_GRANTS_RECONCILE_INTERVAL_MS = 300_000
+export const AUTO_GRANTS_RECONCILE_CONCURRENCY = 4
+export const AUTO_GRANTS_RECONCILE_DEBOUNCE_MS = 250
 export const AUTO_GRANTS_STATUS_TIMEOUT_MS = 10_000
 
 const AUTO_GRANT_OPTION_KEYS = new Set(["enabled", "consumers"])
@@ -969,13 +971,37 @@ export function createAutoGrantLedger(options: {
           globalEpochBefore: globalEpoch,
         }))
     })
-    const results = await Promise.allSettled(
-      candidates.map(async ({ plugin }) => {
-        const status = await withTimeout(host.status({ package: plugin.package }), statusTimeoutMs, `${plugin.package} status`)
-        const readyAccountOwners = readyAccountStatesFromStatus(status)
-        return { plugin, readyAccounts: new Set(readyAccountOwners.keys()), readyAccountOwners }
-      }),
-    )
+    const results: Array<
+      | PromiseSettledResult<{
+          readonly plugin: CatalogPlugin
+          readonly readyAccounts: ReadonlySet<string>
+          readonly readyAccountOwners: ReadonlyMap<string, ReadyAccountState>
+        }>
+      | undefined
+    > = new Array(candidates.length)
+    let nextIndex = 0
+    const workerCount = Math.min(AUTO_GRANTS_RECONCILE_CONCURRENCY, candidates.length)
+    const workers = Array.from({ length: workerCount }, async () => {
+      while (nextIndex < candidates.length) {
+        const index = nextIndex
+        nextIndex += 1
+        const candidate = candidates[index]
+        if (candidate === undefined) continue
+        if (globalEpoch !== candidate.globalEpochBefore) continue
+        const { plugin } = candidate
+        try {
+          const status = await withTimeout(host.status({ package: plugin.package }), statusTimeoutMs, `${plugin.package} status`)
+          const readyAccountOwners = readyAccountStatesFromStatus(status)
+          results[index] = {
+            status: "fulfilled",
+            value: { plugin, readyAccounts: new Set(readyAccountOwners.keys()), readyAccountOwners },
+          }
+        } catch (reason) {
+          results[index] = { status: "rejected", reason }
+        }
+      }
+    })
+    await Promise.all(workers)
     await runExclusive(async () => {
       for (let index = 0; index < results.length; index += 1) {
         const result = results[index]
@@ -1165,4 +1191,79 @@ export function createAutoGrantLedger(options: {
     abortPackage,
     abortAll,
   }
+}
+
+export interface ReconcileScheduler {
+  /** Schedule a debounced reconcile; rapid bursts coalesce into one sweep, and mid-sweep calls queue one follow-up. */
+  schedule(): void
+  /** Run a reconcile immediately (single-flight: joins and queues one follow-up when a sweep is already running). */
+  runNow(): Promise<void>
+  /** Clear any pending debounce timer, drop queued follow-ups, and prevent further runs. */
+  dispose(): void
+}
+
+/**
+ * Coalesce and debounce auto-grant reconciles so bursts of account or MCP events trigger one sweep after settling,
+ * at most one sweep runs at a time, and an event arriving mid-sweep triggers exactly one follow-up.
+ */
+export function createReconcileScheduler(
+  run: () => Promise<void>,
+  options?: { readonly debounceMs?: number },
+): ReconcileScheduler {
+  const debounceMs = options?.debounceMs ?? AUTO_GRANTS_RECONCILE_DEBOUNCE_MS
+  let disposed = false
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let inFlight: Promise<void> | undefined
+  let pending = false
+
+  const clearTimer = (): void => {
+    if (timer !== undefined) {
+      clearTimeout(timer)
+      timer = undefined
+    }
+  }
+
+  const start = (): Promise<void> => {
+    if (disposed) return Promise.resolve()
+    clearTimer()
+    if (inFlight !== undefined) {
+      pending = true
+      return inFlight
+    }
+    const loop = (async () => {
+      try {
+        do {
+          pending = false
+          await run().catch(() => undefined)
+        } while (!disposed && pending)
+      } finally {
+        inFlight = undefined
+      }
+    })()
+    inFlight = loop
+    return loop
+  }
+
+  const schedule = (): void => {
+    if (disposed) return
+    if (inFlight !== undefined) {
+      pending = true
+      clearTimer()
+      return
+    }
+    clearTimer()
+    timer = setTimeout(() => {
+      timer = undefined
+      void start()
+    }, debounceMs)
+    timer.unref?.()
+  }
+
+  const dispose = (): void => {
+    disposed = true
+    pending = false
+    clearTimer()
+  }
+
+  return { schedule, runNow: start, dispose }
 }

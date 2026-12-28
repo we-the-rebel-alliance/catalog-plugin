@@ -32130,7 +32130,9 @@ async function registerWithCapability(context, manifest2, handlers, wiring, host
 var ALLOWED_AUTO_CONSUMERS = ["memory", "decisions", "artifacts"];
 var ALLOWED_AUTO_CONSUMER_SET = new Set(ALLOWED_AUTO_CONSUMERS);
 var AUTO_GRANTS_STORAGE_KEY = "catalog.autoGrants.v1";
-var AUTO_GRANTS_RECONCILE_INTERVAL_MS = 3e4;
+var AUTO_GRANTS_RECONCILE_INTERVAL_MS = 3e5;
+var AUTO_GRANTS_RECONCILE_CONCURRENCY = 4;
+var AUTO_GRANTS_RECONCILE_DEBOUNCE_MS = 250;
 var AUTO_GRANTS_STATUS_TIMEOUT_MS = 1e4;
 var AUTO_GRANT_OPTION_KEYS = /* @__PURE__ */ new Set(["enabled", "consumers"]);
 var FORBIDDEN_KEYS = /* @__PURE__ */ new Set(["__proto__", "constructor", "prototype"]);
@@ -32818,13 +32820,30 @@ function createAutoGrantLedger(options) {
         globalEpochBefore: globalEpoch
       }));
     });
-    const results = await Promise.allSettled(
-      candidates.map(async ({ plugin: plugin2 }) => {
-        const status = await withTimeout(host2.status({ package: plugin2.package }), statusTimeoutMs, `${plugin2.package} status`);
-        const readyAccountOwners = readyAccountStatesFromStatus(status);
-        return { plugin: plugin2, readyAccounts: new Set(readyAccountOwners.keys()), readyAccountOwners };
-      })
-    );
+    const results = new Array(candidates.length);
+    let nextIndex = 0;
+    const workerCount = Math.min(AUTO_GRANTS_RECONCILE_CONCURRENCY, candidates.length);
+    const workers = Array.from({ length: workerCount }, async () => {
+      while (nextIndex < candidates.length) {
+        const index = nextIndex;
+        nextIndex += 1;
+        const candidate = candidates[index];
+        if (candidate === void 0) continue;
+        if (globalEpoch !== candidate.globalEpochBefore) continue;
+        const { plugin: plugin2 } = candidate;
+        try {
+          const status = await withTimeout(host2.status({ package: plugin2.package }), statusTimeoutMs, `${plugin2.package} status`);
+          const readyAccountOwners = readyAccountStatesFromStatus(status);
+          results[index] = {
+            status: "fulfilled",
+            value: { plugin: plugin2, readyAccounts: new Set(readyAccountOwners.keys()), readyAccountOwners }
+          };
+        } catch (reason) {
+          results[index] = { status: "rejected", reason };
+        }
+      }
+    });
+    await Promise.all(workers);
     await runExclusive(async () => {
       for (let index = 0; index < results.length; index += 1) {
         const result = results[index];
@@ -33004,6 +33023,59 @@ function createAutoGrantLedger(options) {
     abortPackage,
     abortAll
   };
+}
+function createReconcileScheduler(run, options) {
+  const debounceMs = options?.debounceMs ?? AUTO_GRANTS_RECONCILE_DEBOUNCE_MS;
+  let disposed = false;
+  let timer;
+  let inFlight;
+  let pending = false;
+  const clearTimer = () => {
+    if (timer !== void 0) {
+      clearTimeout(timer);
+      timer = void 0;
+    }
+  };
+  const start = () => {
+    if (disposed) return Promise.resolve();
+    clearTimer();
+    if (inFlight !== void 0) {
+      pending = true;
+      return inFlight;
+    }
+    const loop = (async () => {
+      try {
+        do {
+          pending = false;
+          await run().catch(() => void 0);
+        } while (!disposed && pending);
+      } finally {
+        inFlight = void 0;
+      }
+    })();
+    inFlight = loop;
+    return loop;
+  };
+  const schedule = () => {
+    if (disposed) return;
+    if (inFlight !== void 0) {
+      pending = true;
+      clearTimer();
+      return;
+    }
+    clearTimer();
+    timer = setTimeout(() => {
+      timer = void 0;
+      void start();
+    }, debounceMs);
+    timer.unref?.();
+  };
+  const dispose = () => {
+    disposed = true;
+    pending = false;
+    clearTimer();
+  };
+  return { schedule, runNow: start, dispose };
 }
 
 // src/grants.ts
@@ -35907,6 +35979,14 @@ async function registerSkills(context, skills = readSkills()) {
 }
 
 // src/watch.ts
+var ACCOUNT_RECONCILE_EVENT_TYPES = [
+  "integration.updated",
+  "mcp.status.changed",
+  "credential.updated",
+  "credential.switched"
+];
+var WATCH_EVENT_TYPES = ["plugin.updated", ...ACCOUNT_RECONCILE_EVENT_TYPES];
+var ACCOUNT_RECONCILE_EVENT_SET = new Set(ACCOUNT_RECONCILE_EVENT_TYPES);
 function entryOf(plugin2) {
   const source2 = plugin2.source;
   const target = source2.type === "package" ? source2.target : source2.type === "local" ? source2.path : "";
@@ -35925,18 +36005,24 @@ async function watchInstalledSet(options) {
     await options.bus.emit("changed", { capability: "catalog.list", account: "default", reason: "installed" });
   };
   let previous = await inventorySignature(options.context);
+  const types2 = options.onAccountChange === void 0 ? ["plugin.updated"] : WATCH_EVENT_TYPES;
   const loop = async () => {
     const atSubscription = await inventorySignature(options.context);
     if (atSubscription !== previous) {
       previous = atSubscription;
       await emit2();
     }
-    for await (const event of options.context.event.subscribe({ types: ["plugin.updated"], signal: controller.signal })) {
-      if (event.type !== "plugin.updated") continue;
-      const next = await inventorySignature(options.context);
-      if (next === previous) continue;
-      previous = next;
-      await emit2();
+    for await (const event of options.context.event.subscribe({ types: [...types2], signal: controller.signal })) {
+      if (event.type === "plugin.updated") {
+        const next = await inventorySignature(options.context);
+        if (next === previous) continue;
+        previous = next;
+        await emit2();
+        continue;
+      }
+      if (options.onAccountChange !== void 0 && ACCOUNT_RECONCILE_EVENT_SET.has(event.type)) {
+        await Promise.resolve(options.onAccountChange()).catch(() => void 0);
+      }
     }
   };
   void loop().catch(() => void 0);
@@ -36034,17 +36120,22 @@ function createPlugin(hostRegistration = { register }) {
           })
         ).catch(() => void 0);
       };
-      if (useAutoReconcile) await reconcile();
+      const reconciler = createReconcileScheduler(reconcile);
+      if (useAutoReconcile) await reconciler.runNow();
       const reconcileTimer = useAutoReconcile ? setInterval(() => {
-        void reconcile();
+        void reconciler.runNow();
       }, AUTO_GRANTS_RECONCILE_INTERVAL_MS) : void 0;
       reconcileTimer?.unref?.();
       const stopWatching = await watchInstalledSet({
         context,
         bus: registration.bus,
-        ...useAutoReconcile ? { onChange: reconcile } : {}
+        ...useAutoReconcile ? {
+          onChange: () => reconciler.runNow(),
+          onAccountChange: () => reconciler.schedule()
+        } : {}
       });
       return async () => {
+        reconciler.dispose();
         stopWatching();
         if (reconcileTimer !== void 0) clearInterval(reconcileTimer);
         autoGrants.abortAll();
