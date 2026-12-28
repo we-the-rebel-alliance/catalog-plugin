@@ -21,6 +21,7 @@ import { hostAuthorityOf } from "./host/authority.ts"
 import { callHost } from "./host/broker.ts"
 import { manifest, version } from "./manifest.ts"
 import { readSkills, registerSkills } from "./skills.ts"
+import { parseBrokerReadTimeoutOption } from "./timeout.ts"
 import { watchInstalledSet } from "./watch.ts"
 
 export {
@@ -59,6 +60,7 @@ export function createPlugin(hostRegistration: HostRegistration = { register }) 
       // Check every skill and grant before anything registers, so a malformed one fails setup with one clear error.
       const skills = readSkills()
       const grants = optionGrantsOf(context.options ?? {})
+      const brokerReadTimeoutMs = parseBrokerReadTimeoutOption(context.options ?? {})
       const autoGrantsConfig = parseAutoGrantsOption(context.options ?? {})
       const autoGrants = createAutoGrantLedger({
         config: autoGrantsConfig,
@@ -84,6 +86,7 @@ export function createPlugin(hostRegistration: HostRegistration = { register }) 
         clock: Date.now,
         timeZone: timeZone(),
         grants,
+        brokerReadTimeoutMs,
         autoGrants,
         sessionGet,
         hasAuthority: () => hostAuthorityOf(context) !== undefined,

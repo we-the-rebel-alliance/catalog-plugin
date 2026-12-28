@@ -34814,7 +34814,189 @@ function brokerActHandler(runtime) {
   };
 }
 
+// src/timeout.ts
+var DEFAULT_BROKER_READ_TIMEOUT_MS = 3e5;
+var MAX_BROKER_READ_TIMEOUT_MS = 2147483647;
+var DEFAULT_CLOSE_TIMEOUT_MS = 1e3;
+function brokerReadTimeoutOptionError(problem) {
+  return new Error(
+    `OPTIONS_INVALID: options.brokerReadTimeoutMs ${problem}. Next step: fix the plugin's brokerReadTimeoutMs option.`
+  );
+}
+function parseBrokerReadTimeoutOption(options) {
+  if (!Object.hasOwn(options, "brokerReadTimeoutMs") || options.brokerReadTimeoutMs === void 0) {
+    return DEFAULT_BROKER_READ_TIMEOUT_MS;
+  }
+  const raw = options.brokerReadTimeoutMs;
+  if (typeof raw !== "number" || !Number.isInteger(raw) || raw < 1 || raw > MAX_BROKER_READ_TIMEOUT_MS) {
+    throw brokerReadTimeoutOptionError(`must be an integer between 1 and ${MAX_BROKER_READ_TIMEOUT_MS}`);
+  }
+  return raw;
+}
+function readTimeoutError(label, timeoutMs) {
+  return new SourceError({
+    code: "UNAVAILABLE",
+    what: `${label} timed out after ${timeoutMs} ms`,
+    next: "Try again later; if it keeps timing out, check the plugin's status."
+  });
+}
+function readAbortedError(label) {
+  return new SourceError({
+    code: "UNAVAILABLE",
+    what: `${label} was aborted`,
+    next: "Retry the read if it is still needed."
+  });
+}
+function createReadBudget(timeoutMs) {
+  return { timeoutMs, deadlineMs: performance.now() + timeoutMs };
+}
+function combineSignals(...signals) {
+  const present = signals.filter((signal) => signal !== void 0);
+  if (present.length === 0) return void 0;
+  if (present.length === 1) return present[0];
+  return AbortSignal.any(present);
+}
+function fireAndForgetClose(session) {
+  try {
+    void Promise.resolve(session.close()).catch(() => void 0);
+  } catch {
+  }
+}
+async function closeSessionBounded(session, options = {}) {
+  if (options.aborted === true) {
+    fireAndForgetClose(session);
+    return;
+  }
+  const cap = options.maxCloseMs ?? DEFAULT_CLOSE_TIMEOUT_MS;
+  const remainingMs = options.deadlineMs === void 0 ? cap : Math.min(cap, options.deadlineMs - performance.now());
+  if (remainingMs <= 0) {
+    fireAndForgetClose(session);
+    return;
+  }
+  let closing;
+  try {
+    closing = Promise.resolve(session.close()).catch(() => void 0);
+  } catch {
+    return;
+  }
+  let timer;
+  try {
+    await Promise.race([
+      closing,
+      new Promise((resolve3) => {
+        timer = setTimeout(resolve3, Math.max(1, remainingMs));
+        timer.unref?.();
+      })
+    ]);
+  } finally {
+    if (timer !== void 0) clearTimeout(timer);
+  }
+}
+async function raceWithReadTimeout(run, timeoutMs, label, options = {}) {
+  const callerSignal = options.callerSignal;
+  const abortError = readAbortedError(label);
+  if (callerSignal?.aborted === true) {
+    options.onAbort?.();
+    throw abortError;
+  }
+  const timeoutError = readTimeoutError(label, timeoutMs);
+  const remainingMs = options.deadlineMs === void 0 ? timeoutMs : options.deadlineMs - performance.now();
+  if (remainingMs <= 0) {
+    options.onTimeout?.();
+    throw timeoutError;
+  }
+  const controller = new AbortController();
+  const signal = combineSignals(callerSignal, controller.signal) ?? controller.signal;
+  const work = run(signal);
+  let raceWinner;
+  const invokeLateResolve = (value) => {
+    try {
+      options.onLateResolve?.(value);
+    } catch {
+    }
+  };
+  const workRacer = work.then(
+    (value) => {
+      if (raceWinner === void 0) {
+        raceWinner = "work";
+      } else if (raceWinner !== "work") {
+        invokeLateResolve(value);
+      }
+      return value;
+    },
+    (error2) => {
+      if (raceWinner === void 0) raceWinner = "work";
+      throw error2;
+    }
+  );
+  workRacer.catch(() => void 0);
+  const isAborted = (target) => target?.aborted === true;
+  if (isAborted(callerSignal)) {
+    raceWinner = "abort";
+    options.onAbort?.();
+    throw abortError;
+  }
+  let timer;
+  let onCallerAbort;
+  try {
+    const racers = [
+      workRacer,
+      new Promise((_resolve, reject3) => {
+        timer = setTimeout(() => {
+          if (raceWinner !== void 0) return;
+          raceWinner = "timeout";
+          options.onTimeout?.();
+          controller.abort(timeoutError);
+          reject3(timeoutError);
+        }, Math.max(1, remainingMs));
+        timer.unref?.();
+      })
+    ];
+    if (callerSignal !== void 0) {
+      racers.push(
+        new Promise((_resolve, reject3) => {
+          onCallerAbort = () => {
+            if (raceWinner !== void 0) return;
+            raceWinner = "abort";
+            options.onAbort?.();
+            reject3(abortError);
+          };
+          callerSignal.addEventListener("abort", onCallerAbort, { once: true });
+        })
+      );
+    }
+    return await Promise.race(racers);
+  } catch (error2) {
+    if (raceWinner === "timeout") throw timeoutError;
+    if (raceWinner === "abort") throw abortError;
+    throw error2;
+  } finally {
+    if (timer !== void 0) clearTimeout(timer);
+    if (callerSignal !== void 0 && onCallerAbort !== void 0) {
+      callerSignal.removeEventListener("abort", onCallerAbort);
+    }
+  }
+}
+
 // src/handlers/broker-read.ts
+function withTimedStatus(host2, target, sourceId, budget, getCallerSignal, onAbandoned) {
+  return {
+    status: (request) => {
+      const callerSignal = getCallerSignal();
+      return raceWithReadTimeout(
+        (signal) => host2.status({ package: request.package, signal }),
+        budget.timeoutMs,
+        `${target.package} (${sourceId}) status`,
+        {
+          deadlineMs: budget.deadlineMs,
+          ...callerSignal === void 0 ? {} : { callerSignal },
+          onTimeout: onAbandoned,
+          onAbort: onAbandoned
+        }
+      );
+    }
+  };
+}
 var plain19 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 function topLevelMeParams(params) {
   if (params === void 0) return { ok: true, names: [], values: {} };
@@ -34882,15 +35064,21 @@ async function readWithOptionGrants(runtime, request, call) {
   const host2 = runtime.host(call);
   const target = await resolveTarget(host2, request);
   const source2 = declaredSource(target, request.source);
+  const budget = createReadBudget(runtime.brokerReadTimeoutMs ?? DEFAULT_BROKER_READ_TIMEOUT_MS);
+  let abandoned = false;
+  let autoCheckout;
+  const getCallerSignal = () => autoCheckout?.signal ?? call.signal;
+  const timedHost = withTimedStatus(host2, target, source2.id, budget, getCallerSignal, () => {
+    abandoned = true;
+  });
   const grants = runtime.grants ?? [];
   const explicit = hasExplicitReadGrant(grants, request.consumer, request.source);
   let account;
   let grant;
   let effectiveScope;
-  let autoCheckout;
   if (explicit || runtime.autoGrants === void 0 || !runtime.autoGrants.config.enabled) {
     precheckOptionReadGrant(grants, { consumer: request.consumer, source: request.source, manifestHash: target.hash }, runtime.clock());
-    account = await accountFor(host2, target, request.account);
+    account = await accountFor(timedHost, target, request.account);
     const resolved = optionReadGrant(
       grants,
       {
@@ -34920,8 +35108,8 @@ async function readWithOptionGrants(runtime, request, call) {
       request.consumer,
       allowedWorkerActionsFor(target.manifest.plugin.name, source2.method)
     );
-    account = await accountFor(host2, target, request.account);
-    const liveStatus = await host2.status({ package: target.package });
+    account = await accountFor(timedHost, target, request.account);
+    const liveStatus = await timedHost.status({ package: target.package });
     const readyAccountOwners = readyAccountStatesFromStatus(liveStatus);
     const readyAccounts = new Set(readyAccountOwners.keys());
     autoCheckout = await runtime.autoGrants.checkout({
@@ -34994,27 +35182,9 @@ async function readWithOptionGrants(runtime, request, call) {
         methodInput[key] = value2;
       }
     }
-    const aliases = await statusAliases(host2, target);
-    if (!aliases.ok) return { offered: true, ok: false, ...failureAnswer(aliases.failure) };
-    const rules = sessionRules(source2, grant, aliases.value);
-    if (!rules.ok) return refused2("PERMISSION_DENIED", rules.problems.join("; "), "Fix the source's declaration or the grant.");
-    const signal = autoCheckout?.signal ?? call.signal;
-    const session = await host2.openSession({ rules: rules.value, title: `${request.consumer} reads ${source2.id}` });
-    let raw;
-    try {
-      raw = await host2.call({
-        package: target.package,
-        method: source2.method,
-        sessionID: session.sessionID,
-        input: methodInput,
-        traceparent: call.traceparent,
-        ...call.tracestate === void 0 ? {} : { tracestate: call.tracestate },
-        ...signal === void 0 ? {} : { signal }
-      });
-    } finally {
-      await session.close().catch(() => void 0);
-    }
-    if (autoCheckout?.signal.aborted === true) {
+    const callerSignal = getCallerSignal();
+    const autoAbortRefusal = () => {
+      if (call.signal?.aborted === true || autoCheckout?.signal.aborted !== true) return void 0;
       const reasonText = autoCheckout.signal.reason instanceof Error ? autoCheckout.signal.reason.message : typeof autoCheckout.signal.reason === "string" ? autoCheckout.signal.reason : "";
       const code = reasonText === "account status unavailable" ? "PERMISSION_DENIED" : "ACCOUNT_MISMATCH";
       return refused2(
@@ -35022,7 +35192,82 @@ async function readWithOptionGrants(runtime, request, call) {
         `${target.package} account ${account} changed while reading`,
         "Re-read the source afresh for the current signed-in owner."
       );
+    };
+    const aliases = await statusAliases(timedHost, target);
+    if (!aliases.ok) {
+      const autoRefusal2 = autoAbortRefusal();
+      if (autoRefusal2 !== void 0) return autoRefusal2;
+      return { offered: true, ok: false, ...failureAnswer(aliases.failure) };
     }
+    const rules = sessionRules(source2, grant, aliases.value);
+    if (!rules.ok) return refused2("PERMISSION_DENIED", rules.problems.join("; "), "Fix the source's declaration or the grant.");
+    let callTimedOut = false;
+    let session;
+    try {
+      session = await raceWithReadTimeout(
+        () => host2.openSession({ rules: rules.value, title: `${request.consumer} reads ${source2.id}` }),
+        budget.timeoutMs,
+        `${target.package} (${source2.id}) session`,
+        {
+          deadlineMs: budget.deadlineMs,
+          ...callerSignal === void 0 ? {} : { callerSignal },
+          onTimeout: () => {
+            callTimedOut = true;
+            abandoned = true;
+          },
+          onAbort: () => {
+            abandoned = true;
+          },
+          onLateResolve: (lateSession) => fireAndForgetClose(lateSession)
+        }
+      );
+    } catch (error2) {
+      if (!callTimedOut) {
+        const autoRefusal2 = autoAbortRefusal();
+        if (autoRefusal2 !== void 0) return autoRefusal2;
+      }
+      throw error2;
+    }
+    let raw;
+    try {
+      raw = await raceWithReadTimeout(
+        (signal) => host2.call({
+          package: target.package,
+          method: source2.method,
+          sessionID: session.sessionID,
+          input: methodInput,
+          traceparent: call.traceparent,
+          ...call.tracestate === void 0 ? {} : { tracestate: call.tracestate },
+          signal
+        }),
+        budget.timeoutMs,
+        `${target.package} (${source2.id})`,
+        {
+          deadlineMs: budget.deadlineMs,
+          ...callerSignal === void 0 ? {} : { callerSignal },
+          onTimeout: () => {
+            callTimedOut = true;
+            abandoned = true;
+          },
+          onAbort: () => {
+            abandoned = true;
+          }
+        }
+      );
+    } catch (error2) {
+      if (!callTimedOut) {
+        const autoRefusal2 = autoAbortRefusal();
+        if (autoRefusal2 !== void 0) return autoRefusal2;
+      }
+      throw error2;
+    } finally {
+      await closeSessionBounded(session, {
+        deadlineMs: budget.deadlineMs,
+        aborted: abandoned || callerSignal?.aborted === true
+      });
+    }
+    const autoRefusal = autoAbortRefusal();
+    if (autoRefusal !== void 0) return autoRefusal;
     if (autoCheckout?.ownerId !== void 0 && runtime.autoGrants !== void 0) {
       const rawOwner = returnedOwnerId(raw);
       if (rawOwner.state === "invalid" || rawOwner.state === "valid" && rawOwner.id !== autoCheckout.ownerId) {
@@ -35091,6 +35336,11 @@ function brokerReadHandler(runtime) {
         const host2 = runtime.host(call);
         const target = await resolveTarget(host2, request);
         const source2 = declaredSource(target, request.source);
+        const budget = createReadBudget(runtime.brokerReadTimeoutMs ?? DEFAULT_BROKER_READ_TIMEOUT_MS);
+        let abandoned = false;
+        const timedHost = withTimedStatus(host2, target, source2.id, budget, () => call.signal, () => {
+          abandoned = true;
+        });
         const hostPolicy = catalogReadPolicy({ target, authority: runtime.authority, invocation, clock: runtime.clock });
         const compiled = compileReadPolicySource(source2);
         if (!compiled.ok) return { offered: true, ok: false, ...failureAnswer(compiled.failure) };
@@ -35165,7 +35415,7 @@ function brokerReadHandler(runtime) {
             authority.authorities
           );
           if (!nonMe.ok) return { offered: true, ok: false, ...failureAnswer(nonMe.failure) };
-          const owner = await verifiedOwner(host2, target, request.account);
+          const owner = await verifiedOwner(timedHost, target, request.account);
           if (owner === void 0) {
             return refused2(
               "SCHEMA_VIOLATION",
@@ -35237,15 +35487,56 @@ function brokerReadHandler(runtime) {
           selection: plan.selection,
           ...priorRecord === void 0 ? {} : { cursor: priorRecord }
         };
-        await accountFor(host2, target, request.account);
+        await accountFor(timedHost, target, request.account);
         let rawAnswer;
         let hasRawAnswer = false;
         const readHost = {
           policy: hostPolicy,
-          openSession: host2.openSession,
-          status: host2.status,
+          async openSession(sessionRequest) {
+            const session = await raceWithReadTimeout(
+              () => host2.openSession(sessionRequest),
+              budget.timeoutMs,
+              `${target.package} (${source2.id}) session`,
+              {
+                deadlineMs: budget.deadlineMs,
+                callerSignal: call.signal,
+                onTimeout: () => {
+                  abandoned = true;
+                },
+                onAbort: () => {
+                  abandoned = true;
+                },
+                onLateResolve: (lateSession) => fireAndForgetClose(lateSession)
+              }
+            );
+            return {
+              sessionID: session.sessionID,
+              async close() {
+                await closeSessionBounded(session, {
+                  deadlineMs: budget.deadlineMs,
+                  aborted: abandoned || call.signal?.aborted === true
+                });
+              }
+            };
+          },
+          status: timedHost.status,
           async call(callRequest) {
-            const answer = await host2.call(callRequest);
+            const callerSignal = callRequest.signal ?? call.signal;
+            const answer = await raceWithReadTimeout(
+              (signal) => host2.call({ ...callRequest, signal }),
+              budget.timeoutMs,
+              `${target.package} (${source2.id})`,
+              {
+                deadlineMs: budget.deadlineMs,
+                ...callerSignal === void 0 ? {} : { callerSignal },
+                onTimeout: () => {
+                  abandoned = true;
+                },
+                onAbort: () => {
+                  abandoned = true;
+                }
+              }
+            );
             rawAnswer = answer;
             hasRawAnswer = true;
             return answer;
@@ -35445,18 +35736,43 @@ function callHost(context, caller) {
     );
   };
   const statuses = /* @__PURE__ */ new Map();
-  const status = ({ package: packageName2 }) => {
+  const readStatus = async (packageName2, signal) => {
+    const id = await pluginID(packageName2);
+    if (signal?.aborted) {
+      throw readAbortedError(`${packageName2} status`);
+    }
+    const session = await openSession({ rules: statusRules(id), title: `catalog reads ${id}'s status` });
+    if (signal?.aborted) {
+      fireAndForgetClose(session);
+      throw readAbortedError(`${packageName2} status`);
+    }
+    try {
+      return await call({
+        package: packageName2,
+        method: "status",
+        sessionID: session.sessionID,
+        input: {},
+        ...signal === void 0 ? {} : { signal }
+      });
+    } finally {
+      await closeSessionBounded(session, { aborted: signal?.aborted === true });
+    }
+  };
+  const status = ({ package: packageName2, signal }) => {
+    if (signal?.aborted) {
+      return Promise.reject(readAbortedError(`${packageName2} status`));
+    }
+    if (signal !== void 0) {
+      return readStatus(packageName2, signal);
+    }
     const cached3 = statuses.get(packageName2);
     if (cached3 !== void 0) return cached3;
-    const pending = (async () => {
-      const id = await pluginID(packageName2);
-      const session = await openSession({ rules: statusRules(id), title: `catalog reads ${id}'s status` });
-      try {
-        return await call({ package: packageName2, method: "status", sessionID: session.sessionID, input: {} });
-      } finally {
-        await session.close();
+    const pending = readStatus(packageName2);
+    pending.catch(() => {
+      if (statuses.get(packageName2) === pending) {
+        statuses.delete(packageName2);
       }
-    })();
+    });
     statuses.set(packageName2, pending);
     return pending;
   };
@@ -35602,6 +35918,7 @@ function createPlugin(hostRegistration = { register }) {
       assertHost(context, manifest);
       const skills = readSkills();
       const grants = optionGrantsOf(context.options ?? {});
+      const brokerReadTimeoutMs = parseBrokerReadTimeoutOption(context.options ?? {});
       const autoGrantsConfig = parseAutoGrantsOption(context.options ?? {});
       const autoGrants = createAutoGrantLedger({
         config: autoGrantsConfig,
@@ -35623,6 +35940,7 @@ function createPlugin(hostRegistration = { register }) {
         clock: Date.now,
         timeZone: timeZone(),
         grants,
+        brokerReadTimeoutMs,
         autoGrants,
         sessionGet,
         hasAuthority: () => hostAuthorityOf(context) !== void 0,

@@ -3,6 +3,7 @@
 ## 0.0.0-beta.4 (2026-12-28)
 
 - **Contract:** moves to `plugin-contract` v0.0.0-beta.6, commit `c8fbd1b6d9af4bdb8459ef82f6979051c16aed23`, picking up the contract updates since v0.0.0-beta.3 (including `retryAfterSec` preservation on refusals, the `mcp-guard` dynamic-account write-ask fix, guard teardown ordering and redundant-`allow` elimination in `withRules`).
+- **Broker read timeout:** adds configurable `options.brokerReadTimeoutMs` (default `300000` ms / five minutes) for `broker_read`. Combines any caller `AbortSignal` with a timeout signal, races target read, session setup and `status` RPC calls against a shared monotonic per-read deadline (and short-circuits or cancels promptly on caller abort without misleading timeout text) so targets ignoring `AbortSignal` still fail cleanly with `UNAVAILABLE` (naming the target and timeout duration), clears and unrefs timers, avoids unhandled rejections on late settlement, avoids caching aborted or rejected status promises and bounds ephemeral session closes so they never block.
 - **Bundle and notices:** rebuilds `dist/index.js` and updates `NOTICE` for `@we-the-rebel-alliance/plugin-contract` 0.0.0-beta.6.
 - **Release metadata:** updates the version, install pins and conformance fixture to `0.0.0-beta.4`.
 

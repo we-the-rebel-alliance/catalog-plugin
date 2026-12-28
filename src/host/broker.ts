@@ -19,6 +19,7 @@ import { listInstalledPlugins, type CatalogListing, type CatalogPlugin } from "@
 import { SourceError } from "@we-the-rebel-alliance/plugin-contract/events"
 import type { ReadHost } from "@we-the-rebel-alliance/plugin-contract/read"
 import type { MethodCall as ContractMethodCall } from "@we-the-rebel-alliance/plugin-contract/register"
+import { closeSessionBounded, fireAndForgetClose, readAbortedError } from "../timeout.ts"
 
 /** One RPC method of a target plugin, called with the envelope OpenCode's RPC door takes. */
 type MethodCall = (envelope: unknown, options?: { readonly signal?: AbortSignal }) => Promise<unknown>
@@ -30,7 +31,7 @@ type MethodCall = (envelope: unknown, options?: { readonly signal?: AbortSignal 
  */
 export interface CallHost extends Omit<ReadHost, "policy"> {
   /** The target's own `status` answer, read through the RPC door. Required: the catalog always has it. */
-  status(request: { readonly package: string }): Promise<unknown>
+  status(request: { readonly package: string; readonly signal?: AbortSignal }): Promise<unknown>
   /** The installed packages, validated, hashed and with every package that could not be read beside them. */
   listing(): Promise<CatalogListing>
   /** One installed package, or undefined when no installed package carries that name. */
@@ -101,18 +102,45 @@ export function callHost(
   }
 
   const statuses = new Map<string, Promise<unknown>>()
-  const status: NonNullable<ReadHost["status"]> = ({ package: packageName }) => {
+  const readStatus = async (packageName: string, signal?: AbortSignal): Promise<unknown> => {
+    const id = await pluginID(packageName)
+    if (signal?.aborted) {
+      throw readAbortedError(`${packageName} status`)
+    }
+    const session = await openSession({ rules: statusRules(id), title: `catalog reads ${id}'s status` })
+    if (signal?.aborted) {
+      fireAndForgetClose(session)
+      throw readAbortedError(`${packageName} status`)
+    }
+    try {
+      return await call({
+        package: packageName,
+        method: "status",
+        sessionID: session.sessionID,
+        input: {},
+        ...(signal === undefined ? {} : { signal }),
+      })
+    } finally {
+      await closeSessionBounded(session, { aborted: signal?.aborted === true })
+    }
+  }
+  const status: CallHost["status"] = ({ package: packageName, signal }) => {
+    if (signal?.aborted) {
+      return Promise.reject(readAbortedError(`${packageName} status`))
+    }
+    // Never cache a caller-signal-bound status promise under `packageName` alone:
+    // one caller aborting must not cancel another caller or evict its cache entry.
+    if (signal !== undefined) {
+      return readStatus(packageName, signal)
+    }
     const cached = statuses.get(packageName)
     if (cached !== undefined) return cached
-    const pending = (async () => {
-      const id = await pluginID(packageName)
-      const session = await openSession({ rules: statusRules(id), title: `catalog reads ${id}'s status` })
-      try {
-        return await call({ package: packageName, method: "status", sessionID: session.sessionID, input: {} })
-      } finally {
-        await session.close()
+    const pending = readStatus(packageName)
+    pending.catch(() => {
+      if (statuses.get(packageName) === pending) {
+        statuses.delete(packageName)
       }
-    })()
+    })
     statuses.set(packageName, pending)
     return pending
   }
