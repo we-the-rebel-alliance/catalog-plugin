@@ -32983,7 +32983,6 @@ var SHA256_RE = /^sha256:[0-9a-f]{64}$/;
 var ISO_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/;
 var SAFE_READ_ACTION_RE = /^[a-z0-9][a-z0-9_-]*\.[a-z0-9][a-z0-9_.-]*$/;
 var LEGACY_PAUSED_REASON = "previous price unknown";
-var UNREADABLE_RECORD_REASON = "stored agreement unreadable";
 var STATUS_REASON_MAX = 160;
 var plain14 = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
 function autoGrantsOptionError(problem) {
@@ -33279,13 +33278,11 @@ function extractRecordIdentity(item2) {
   if (!plain14(item2)) return void 0;
   if (!isConsumer(item2.consumer)) return void 0;
   if (!isNonEmptyText(item2.package) || !isNonEmptyText(item2.source) || !isNonEmptyText(item2.account)) return void 0;
-  const connectionId = Object.hasOwn(item2, "connectionId") ? normalizeConnectionId2(item2.connectionId) : void 0;
   return {
     consumer: item2.consumer,
     package: item2.package,
     source: item2.source,
-    account: item2.account,
-    ...connectionId !== void 0 ? { connectionId } : {}
+    account: item2.account
   };
 }
 function parseStoredState(raw, stamp, allowLegacy) {
@@ -33293,7 +33290,6 @@ function parseStoredState(raw, stamp, allowLegacy) {
     return {
       entries: [],
       agreedSources: [],
-      unreadableSources: [],
       corrupt: false,
       migratedFromLegacy: false
     };
@@ -33303,7 +33299,6 @@ function parseStoredState(raw, stamp, allowLegacy) {
     return {
       entries: [],
       agreedSources: [],
-      unreadableSources: [],
       corrupt: true,
       migratedFromLegacy: false
     };
@@ -33315,19 +33310,17 @@ function parseStoredState(raw, stamp, allowLegacy) {
   for (const item2 of raw.entries) {
     const parsed = parseStoredEntry(item2, version3);
     if (parsed === void 0) {
-      corrupt = true;
       continue;
     }
     const key = entryKey(parsed.consumer, parsed.package, parsed.source, parsed.account);
     if (seenEntries.has(key)) {
-      corrupt = true;
       continue;
     }
     seenEntries.add(key);
     entries.push(parsed);
   }
   const agreedSources = /* @__PURE__ */ new Map();
-  const unreadableSources = /* @__PURE__ */ new Map();
+  const quarantinedKeys = /* @__PURE__ */ new Set();
   if (version3 === 3) {
     if (!Array.isArray(raw.agreedSources)) {
       corrupt = true;
@@ -33341,20 +33334,25 @@ function parseStoredState(raw, stamp, allowLegacy) {
             continue;
           }
           const sKey = sourceCostKey(identity.consumer, identity.package, identity.source, identity.account);
-          agreedSources.delete(sKey);
-          unreadableSources.set(sKey, { ...identity, raw: item2 });
+          quarantinedKeys.add(sKey);
+          agreedSources.set(sKey, {
+            consumer: identity.consumer,
+            package: identity.package,
+            source: identity.source,
+            account: identity.account,
+            updatedAt: stamp
+          });
           continue;
         }
         const key = sourceCostKey(parsed.consumer, parsed.package, parsed.source, parsed.account);
-        if (unreadableSources.has(key) || agreedSources.has(key)) {
-          agreedSources.delete(key);
-          unreadableSources.set(key, {
+        if (quarantinedKeys.has(key) || agreedSources.has(key)) {
+          quarantinedKeys.add(key);
+          agreedSources.set(key, {
             consumer: parsed.consumer,
             package: parsed.package,
             source: parsed.source,
             account: parsed.account,
-            ...parsed.connectionId !== void 0 ? { connectionId: parsed.connectionId } : {},
-            raw: item2
+            updatedAt: stamp
           });
           continue;
         }
@@ -33364,7 +33362,6 @@ function parseStoredState(raw, stamp, allowLegacy) {
     return {
       entries,
       agreedSources: [...agreedSources.values()],
-      unreadableSources: [...unreadableSources.values()],
       corrupt,
       migratedFromLegacy: false
     };
@@ -33403,7 +33400,6 @@ function parseStoredState(raw, stamp, allowLegacy) {
   return {
     entries,
     agreedSources: [...agreedSources.values()],
-    unreadableSources: [],
     corrupt,
     migratedFromLegacy: true
   };
@@ -33428,7 +33424,6 @@ function createAutoGrantLedger(options) {
   const isExplicitlyGoverned = options.isExplicitlyGoverned ?? (() => false);
   const entries = /* @__PURE__ */ new Map();
   const agreedSources = /* @__PURE__ */ new Map();
-  const unreadableSources = /* @__PURE__ */ new Map();
   const pauseNotices = /* @__PURE__ */ new Map();
   const activeReads = /* @__PURE__ */ new Map();
   const packageEpoch = /* @__PURE__ */ new Map();
@@ -33462,10 +33457,7 @@ function createAutoGrantLedger(options) {
     const snapshot = {
       version: 3,
       entries: [...entries.values()],
-      agreedSources: [
-        ...agreedSources.values(),
-        ...[...unreadableSources.values()].map((item2) => item2.raw)
-      ]
+      agreedSources: [...agreedSources.values()]
     };
     persistDirty = true;
     const next = persistChain.then(() => storage.set(AUTO_GRANTS_STORAGE_KEY, snapshot));
@@ -33532,9 +33524,6 @@ function createAutoGrantLedger(options) {
         for (const record3 of parsed.agreedSources) {
           agreedSources.set(sourceCostKey(record3.consumer, record3.package, record3.source, record3.account), record3);
         }
-        for (const item2 of parsed.unreadableSources) {
-          unreadableSources.set(sourceCostKey(item2.consumer, item2.package, item2.source, item2.account), item2);
-        }
         for (const entry of parsed.entries) {
           entries.set(entryKey(entry.consumer, entry.package, entry.source, entry.account), entry);
         }
@@ -33588,24 +33577,13 @@ function createAutoGrantLedger(options) {
     let memChanged = false;
     const accountsToAbort = /* @__PURE__ */ new Set();
     const sourcesToAbort = [];
-    for (const [key, record3] of [...agreedSources.entries()]) {
-      if (record3.package !== packageName2) continue;
-      const stillAllowed = allowedAutoConsumerFor(options.config, record3.consumer);
-      const explicit = isExplicitlyGoverned(record3.consumer, record3.source);
-      if (!readSources.has(record3.source) || !stillAllowed || explicit) {
-        agreedSources.delete(key);
+    for (const [key, notice] of [...pauseNotices.entries()]) {
+      const [consumer = "", pkg = ""] = key.split("\0");
+      if (pkg !== packageName2) continue;
+      const stillAllowed = allowedAutoConsumerFor(options.config, consumer);
+      const explicit = isExplicitlyGoverned(consumer, notice.source);
+      if (!readSources.has(notice.source) || !stillAllowed || explicit) {
         pauseNotices.delete(key);
-        storeChanged = true;
-      }
-    }
-    for (const [key, item2] of [...unreadableSources.entries()]) {
-      if (item2.package !== packageName2) continue;
-      const stillAllowed = allowedAutoConsumerFor(options.config, item2.consumer);
-      const explicit = isExplicitlyGoverned(item2.consumer, item2.source);
-      if (!readSources.has(item2.source) || !stillAllowed || explicit) {
-        unreadableSources.delete(key);
-        pauseNotices.delete(key);
-        storeChanged = true;
       }
     }
     for (const [key, entry] of [...entries.entries()]) {
@@ -33643,49 +33621,10 @@ function createAutoGrantLedger(options) {
             let desiredStatus = "active";
             let pauseReason;
             let pauseNoConnId = false;
-            const unreadable = unreadableSources.get(sKey);
-            if (unreadable !== void 0) {
-              const newConnectionAfterUnreadable = unreadable.connectionId !== void 0 && liveConnectionId !== void 0 && liveConnectionId !== unreadable.connectionId;
-              if (newConnectionAfterUnreadable) {
-                unreadableSources.delete(sKey);
-                agreedSources.set(sKey, {
-                  consumer,
-                  package: packageName2,
-                  source: source2,
-                  account,
-                  connectionId: liveConnectionId,
-                  agreedCost: currentCost,
-                  updatedAt: stamp
-                });
-                storeChanged = true;
-              } else {
-                desiredStatus = "needs_reconsent";
-                pauseReason = UNREADABLE_RECORD_REASON;
-                pauseNoConnId = liveConnectionId === void 0;
-              }
-            } else {
-              const prevRecord = agreedSources.get(sKey);
-              const isNewConnection = prevRecord !== void 0 && prevRecord.connectionId !== void 0 && liveConnectionId !== void 0 && liveConnectionId !== prevRecord.connectionId;
-              if (currentCost.class === "free") {
-                if (prevRecord === void 0 || isNewConnection) {
-                  agreedSources.set(sKey, {
-                    consumer,
-                    package: packageName2,
-                    source: source2,
-                    account,
-                    ...liveConnectionId !== void 0 ? { connectionId: liveConnectionId } : {},
-                    agreedCost: currentCost,
-                    updatedAt: stamp
-                  });
-                  storeChanged = true;
-                } else if (prevRecord.connectionId === void 0 && liveConnectionId !== void 0) {
-                  agreedSources.set(sKey, {
-                    ...prevRecord,
-                    connectionId: liveConnectionId
-                  });
-                  storeChanged = true;
-                }
-              } else if (prevRecord === void 0 || isNewConnection) {
+            const prevRecord = agreedSources.get(sKey);
+            const isNewConnection = prevRecord !== void 0 && prevRecord.connectionId !== void 0 && liveConnectionId !== void 0 && liveConnectionId !== prevRecord.connectionId;
+            if (currentCost.class === "free") {
+              if (prevRecord === void 0 || isNewConnection) {
                 agreedSources.set(sKey, {
                   consumer,
                   package: packageName2,
@@ -33696,10 +33635,38 @@ function createAutoGrantLedger(options) {
                   updatedAt: stamp
                 });
                 storeChanged = true;
-              } else if (prevRecord.agreedCost === void 0) {
-                desiredStatus = "needs_reconsent";
-                pauseReason = LEGACY_PAUSED_REASON;
-                pauseNoConnId = liveConnectionId === void 0;
+              } else if (prevRecord.connectionId === void 0 && liveConnectionId !== void 0) {
+                agreedSources.set(sKey, {
+                  ...prevRecord,
+                  connectionId: liveConnectionId
+                });
+                storeChanged = true;
+              }
+            } else if (prevRecord === void 0 || isNewConnection) {
+              agreedSources.set(sKey, {
+                consumer,
+                package: packageName2,
+                source: source2,
+                account,
+                ...liveConnectionId !== void 0 ? { connectionId: liveConnectionId } : {},
+                agreedCost: currentCost,
+                updatedAt: stamp
+              });
+              storeChanged = true;
+            } else if (prevRecord.agreedCost === void 0) {
+              desiredStatus = "needs_reconsent";
+              pauseReason = LEGACY_PAUSED_REASON;
+              pauseNoConnId = liveConnectionId === void 0;
+              if (prevRecord.connectionId === void 0 && liveConnectionId !== void 0) {
+                agreedSources.set(sKey, {
+                  ...prevRecord,
+                  connectionId: liveConnectionId
+                });
+                storeChanged = true;
+              }
+            } else {
+              const increase = costIncreaseBetween(prevRecord.agreedCost, currentCost);
+              if (increase === void 0) {
                 if (prevRecord.connectionId === void 0 && liveConnectionId !== void 0) {
                   agreedSources.set(sKey, {
                     ...prevRecord,
@@ -33708,26 +33675,15 @@ function createAutoGrantLedger(options) {
                   storeChanged = true;
                 }
               } else {
-                const increase = costIncreaseBetween(prevRecord.agreedCost, currentCost);
-                if (increase === void 0) {
-                  if (prevRecord.connectionId === void 0 && liveConnectionId !== void 0) {
-                    agreedSources.set(sKey, {
-                      ...prevRecord,
-                      connectionId: liveConnectionId
-                    });
-                    storeChanged = true;
-                  }
-                } else {
-                  desiredStatus = "needs_reconsent";
-                  pauseReason = increase.short;
-                  pauseNoConnId = liveConnectionId === void 0;
-                  if (prevRecord.connectionId === void 0 && liveConnectionId !== void 0) {
-                    agreedSources.set(sKey, {
-                      ...prevRecord,
-                      connectionId: liveConnectionId
-                    });
-                    storeChanged = true;
-                  }
+                desiredStatus = "needs_reconsent";
+                pauseReason = increase.short;
+                pauseNoConnId = liveConnectionId === void 0;
+                if (prevRecord.connectionId === void 0 && liveConnectionId !== void 0) {
+                  agreedSources.set(sKey, {
+                    ...prevRecord,
+                    connectionId: liveConnectionId
+                  });
+                  storeChanged = true;
                 }
               }
             }
@@ -33840,18 +33796,10 @@ function createAutoGrantLedger(options) {
           changed = true;
         }
       }
-      for (const [key, record3] of [...agreedSources.entries()]) {
-        if (!installedPackages.has(record3.package)) {
-          agreedSources.delete(key);
+      for (const key of [...pauseNotices.keys()]) {
+        const pkg = key.split("\0")[1];
+        if (pkg !== void 0 && !installedPackages.has(pkg)) {
           pauseNotices.delete(key);
-          changed = true;
-        }
-      }
-      for (const [key, item2] of [...unreadableSources.entries()]) {
-        if (!installedPackages.has(item2.package)) {
-          unreadableSources.delete(key);
-          pauseNotices.delete(key);
-          changed = true;
         }
       }
       if (!corruptLedger && (changed || persistDirty)) {
@@ -34110,33 +34058,6 @@ function createAutoGrantLedger(options) {
     for (const notice of pauseNotices.values()) {
       const key = `${notice.source}\0${notice.account}`;
       if (!paused.has(key)) paused.set(key, notice);
-    }
-    for (const item2 of unreadableSources.values()) {
-      const key = `${item2.source}\0${item2.account}`;
-      if (!paused.has(key)) {
-        const pluginName = item2.source.split(".")[0] || item2.package;
-        paused.set(key, {
-          pluginName,
-          source: item2.source,
-          account: item2.account,
-          reason: UNREADABLE_RECORD_REASON,
-          noConnectionId: false
-        });
-      }
-    }
-    for (const record3 of agreedSources.values()) {
-      if (record3.agreedCost !== void 0) continue;
-      const key = `${record3.source}\0${record3.account}`;
-      if (!paused.has(key)) {
-        const pluginName = record3.source.split(".")[0] || record3.package;
-        paused.set(key, {
-          pluginName,
-          source: record3.source,
-          account: record3.account,
-          reason: LEGACY_PAUSED_REASON,
-          noConnectionId: false
-        });
-      }
     }
     if (paused.size === 0) return [];
     const items2 = [...paused.values()];

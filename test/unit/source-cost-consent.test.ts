@@ -12,7 +12,11 @@
  * - Single unreadable agreed record closes only its own source, never the whole store.
  * - Malformed/duplicate `billed` units normalize to `metered` and round-trip through `parseStoredCostFacts`.
  * - `catalog.status` stays within 160 characters with the account name and reconnect step intact.
- * - Uninstalled plugins and removed sources prune their agreed records.
+ * - Agreed records are never deleted by missing plugins, missing sources, `options.grants`, or disabled readers (Cases E1/E2).
+ * - Unreadable or duplicate rows in `entries` are dropped instead of closing the whole store (Case F).
+ * - Migrated v6 paused free sources run `active` and report no problem in `catalog.status`.
+ * - Conflicting duplicate or malformed `agreedSources` rows become records without `agreedCost` or `connectionId`
+ *   (so paid sources pause until a real reconnect, free sources go on, and nothing is trusted from the broken row).
  */
 import assert from "node:assert/strict"
 import { test } from "node:test"
@@ -606,7 +610,7 @@ test("one unreadable agreedSources record closes only its own source, never the 
   assert.equal(ledger.list().find((entry) => entry.consumer === "memory" && entry.source === "demo.healthy")?.status, "active")
 })
 
-test("uninstalled plugins and removed sources prune agreedSources, and status line stays <= 160 chars with account and way out", async () => {
+test("uninstalled plugins clear status while keeping agreedSources, and status line stays <= 160 chars with account and way out", async () => {
   const storage = memoryStorage()
   const ledger = createAutoGrantLedger({ config: parseAutoGrantsOption({}), storage, now: () => NOW })
   const longName = "example-workspace-service"
@@ -630,7 +634,7 @@ test("uninstalled plugins and removed sources prune agreedSources, and status li
   assert.ok(line.includes("work"), `status line must name the account: ${line}`)
   assert.ok(line.includes(`Reconnect ${longName} to resume.`), `status line must keep the reconnect step: ${line}`)
 
-  // Removing the plugin prunes its agreedSources records.
+  // Removing the plugin clears its active entries and status message, but keeps agreedSources intact.
   await ledger.reconcileAll({
     async listing() {
       return { trust: "untrusted", plugins: [], problems: [] }
@@ -640,8 +644,244 @@ test("uninstalled plugins and removed sources prune agreedSources, and status li
     },
   })
   const afterUninstall = (await storage.get(AUTO_GRANTS_STORAGE_KEY)) as { readonly agreedSources: unknown[] }
-  assert.equal(afterUninstall.agreedSources.length, 0)
+  assert.equal(afterUninstall.agreedSources.length, 3)
   assert.equal((await readCatalogStatus(ledger)).state, "ready")
+  assert.equal((await readCatalogStatus(ledger)).nextStep, null)
+})
+
+test("Cases E1 and E2: missing plugins during restart never delete agreed price records", async () => {
+  // OpenCode v2.6.7 (packages/core/src/plugin/supervisor.ts, activate) activates locally present plugins
+  // first and leaves packages that still need installing as pending until the second apply. A plugin can
+  // therefore be absent from the first listing (empty list in E1, or only another plugin present in E2)
+  // right when it updates to a higher price. Do not prune agreedSources on missing plugins or sources.
+  const paid = (usd: number, hashChar: string) =>
+    makePlugin({
+      name: "paid",
+      hash: `sha256:${hashChar.repeat(64)}`,
+      sources: [{ id: "paid.feed", cost: { class: "metered", units: [{ per: "post", usd }] } }],
+    })
+  const other = makePlugin({
+    name: "other",
+    hash: `sha256:${"a".repeat(64)}`,
+    sources: [{ id: "other.feed", cost: { class: "free" } }],
+  })
+  const hostFor = (plugins: readonly CatalogPlugin[], connectionId = "conn-1") => ({
+    async listing() {
+      return { trust: "untrusted" as const, plugins: [...plugins], problems: [] }
+    },
+    async status() {
+      return { accounts: [{ alias: "work", state: "ready", owner: { id: "paid:1", label: "Owner" } }] }
+    },
+    async connectionId() {
+      return connectionId
+    },
+  })
+
+  // Case E1: agreed at $0.01, restart sees an empty plugin list once, then sees the plugin at $0.05.
+  const s1 = memoryStorage()
+  const l1Init = createAutoGrantLedger({ config: parseAutoGrantsOption({}), storage: s1, now: () => NOW })
+  await l1Init.reconcileAll(hostFor([paid(0.01, "1")]))
+  assert.equal(l1Init.list().find((e) => e.consumer === "memory" && e.source === "paid.feed")?.status, "active")
+
+  const l1Restart = createAutoGrantLedger({ config: parseAutoGrantsOption({}), storage: s1, now: () => NOW })
+  await l1Restart.reconcileAll(hostFor([]))
+  await l1Restart.reconcileAll(hostFor([paid(0.05, "2")]))
+  assert.equal(l1Restart.list().find((e) => e.consumer === "memory" && e.source === "paid.feed")?.status, "needs_reconsent")
+  assert.equal((await readCatalogStatus(l1Restart)).state, "error")
+
+  // Case E2: agreed at $0.01, restart sees only another plugin first, then sees the paid plugin at $0.05.
+  const s2 = memoryStorage()
+  const l2Init = createAutoGrantLedger({ config: parseAutoGrantsOption({}), storage: s2, now: () => NOW })
+  await l2Init.reconcileAll(hostFor([paid(0.01, "1")]))
+
+  const l2Restart = createAutoGrantLedger({ config: parseAutoGrantsOption({}), storage: s2, now: () => NOW })
+  await l2Restart.reconcileAll(hostFor([other]))
+  await l2Restart.reconcileAll(hostFor([paid(0.05, "2")]))
+  assert.equal(l2Restart.list().find((e) => e.consumer === "memory" && e.source === "paid.feed")?.status, "needs_reconsent")
+  assert.equal((await readCatalogStatus(l2Restart)).state, "error")
+})
+
+test("Case F: one unreadable row in entries is dropped instead of closing the whole store", async () => {
+  const storage = memoryStorage()
+  const paid = makePlugin({
+    name: "paid",
+    hash: `sha256:${"1".repeat(64)}`,
+    sources: [{ id: "paid.feed", cost: { class: "metered", units: [{ per: "post", usd: 0.01 }] } }],
+  })
+  const other = makePlugin({
+    name: "other",
+    hash: `sha256:${"2".repeat(64)}`,
+    sources: [{ id: "other.feed", cost: { class: "free" } }],
+  })
+  const host = {
+    async listing() {
+      return { trust: "untrusted" as const, plugins: [paid, other], problems: [] }
+    },
+    async status() {
+      return { accounts: [{ alias: "work", state: "ready" }] }
+    },
+    async connectionId() {
+      return "conn-1"
+    },
+  }
+  const init = createAutoGrantLedger({ config: parseAutoGrantsOption({}), storage, now: () => NOW })
+  await init.reconcileAll(host)
+
+  const stored = (await storage.get(AUTO_GRANTS_STORAGE_KEY)) as {
+    version: number
+    entries: unknown[]
+    agreedSources: unknown[]
+  }
+  stored.entries.push({ consumer: "memory", nonsense: true })
+  await storage.set(AUTO_GRANTS_STORAGE_KEY, stored)
+
+  const restarted = createAutoGrantLedger({ config: parseAutoGrantsOption({}), storage, now: () => NOW })
+  await restarted.reconcileAll(host)
+  assert.equal(restarted.list().find((e) => e.consumer === "memory" && e.source === "paid.feed")?.status, "active")
+  assert.equal(restarted.list().find((e) => e.consumer === "memory" && e.source === "other.feed")?.status, "active")
+  assert.equal((await readCatalogStatus(restarted)).state, "ready")
+})
+
+test("migrated v6 paused free source is active and reports no problem in catalog.status", async () => {
+  const storage = memoryStorage()
+  const stamp = new Date(NOW).toISOString()
+  const freePlugin = makePlugin({
+    hash: `sha256:${"5".repeat(64)}`,
+    name: "demo",
+    sources: [{ id: "demo.free", cost: { class: "free" } }],
+  })
+  await storage.set(AUTO_GRANTS_LEGACY_STORAGE_KEY, {
+    version: 2,
+    entries: [
+      {
+        consumer: "memory",
+        package: freePlugin.package,
+        pluginName: "demo",
+        source: "demo.free",
+        kind: "events",
+        account: "work",
+        manifestHash: freePlugin.hash,
+        consentHash: consentHash(freePlugin.manifest),
+        status: "needs_reconsent",
+        createdAt: stamp,
+        updatedAt: stamp,
+      },
+    ],
+    consentState: [],
+  })
+
+  const ledger = createAutoGrantLedger({ config: parseAutoGrantsOption({}), storage, now: () => NOW })
+  await ledger.reconcileTarget(freePlugin, new Set(["work"]), readyMap([["work", { connectionId: "conn-1" }]]))
+  assert.equal(ledger.list().find((e) => e.consumer === "memory" && e.source === "demo.free")?.status, "active")
+  const status = await readCatalogStatus(ledger)
+  assert.equal(status.state, "ready")
+  assert.equal(status.nextStep, null)
+})
+
+test("r4 cases (a)/(b) and broken free source: unreadable/duplicate rows drop agreedCost and connectionId", async () => {
+  const stamp = new Date(NOW).toISOString()
+  const target = makePlugin({
+    hash: `sha256:${"8".repeat(64)}`,
+    sources: [
+      { id: "demo.dup", cost: { class: "metered", units: [{ per: "post", usd: 0.05 }] } },
+      { id: "demo.malformed", cost: { class: "metered", units: [{ per: "post", usd: 0.05 }] } },
+      { id: "demo.broken-free", cost: { class: "free" } },
+      { id: "demo.healthy", cost: { class: "metered", units: [{ per: "post", usd: 0.01 }] } },
+    ],
+  })
+  const dupA = {
+    consumer: "memory",
+    package: target.package,
+    source: "demo.dup",
+    account: "work",
+    connectionId: "conn-1",
+    agreedCost: { class: "metered", units: [{ per: "post", usdMicros: 10_000 }] },
+    updatedAt: stamp,
+  }
+  const dupB = {
+    consumer: "memory",
+    package: target.package,
+    source: "demo.dup",
+    account: "work",
+    connectionId: "conn-2",
+    agreedCost: { class: "metered", units: [{ per: "post", usdMicros: 50_000 }] },
+    updatedAt: stamp,
+  }
+  const malformed = {
+    consumer: "memory",
+    package: target.package,
+    source: "demo.malformed",
+    account: "work",
+    connectionId: "conn-2", // untrusted because this row is malformed
+    agreedCost: { class: "billed" },
+    updatedAt: stamp,
+  }
+  const brokenFree = {
+    consumer: "memory",
+    package: target.package,
+    source: "demo.broken-free",
+    account: "work",
+    connectionId: "conn-1",
+    agreedCost: { class: "billed" },
+    updatedAt: stamp,
+  }
+  const healthy = {
+    consumer: "memory",
+    package: target.package,
+    source: "demo.healthy",
+    account: "work",
+    connectionId: "conn-1",
+    agreedCost: { class: "metered", units: [{ per: "post", usdMicros: 10_000 }] },
+    updatedAt: stamp,
+  }
+  const storage = memoryStorage()
+  await storage.set(AUTO_GRANTS_STORAGE_KEY, {
+    version: 3,
+    entries: [],
+    agreedSources: [dupA, dupB, malformed, brokenFree, healthy],
+  })
+
+  // First look with live conn-1: dup & malformed pause (backfilling conn-1), broken-free & healthy run active.
+  const ledger = createAutoGrantLedger({ config: parseAutoGrantsOption({}), storage, now: () => NOW })
+  await ledger.reconcileTarget(target, new Set(["work"]), readyMap([["work", { connectionId: "conn-1" }]]))
+  assert.equal(ledger.list().find((e) => e.consumer === "memory" && e.source === "demo.dup")?.status, "needs_reconsent")
+  assert.equal(ledger.list().find((e) => e.consumer === "memory" && e.source === "demo.malformed")?.status, "needs_reconsent")
+  assert.equal(ledger.list().find((e) => e.consumer === "memory" && e.source === "demo.broken-free")?.status, "active")
+  assert.equal(ledger.list().find((e) => e.consumer === "memory" && e.source === "demo.healthy")?.status, "active")
+
+  // Repeat look with the same conn-1: dup and malformed stay paused.
+  const restarted = createAutoGrantLedger({ config: parseAutoGrantsOption({}), storage, now: () => NOW })
+  await restarted.reconcileTarget(target, new Set(["work"]), readyMap([["work", { connectionId: "conn-1" }]]))
+  assert.equal(restarted.list().find((e) => e.consumer === "memory" && e.source === "demo.dup")?.status, "needs_reconsent")
+  assert.equal(restarted.list().find((e) => e.consumer === "memory" && e.source === "demo.malformed")?.status, "needs_reconsent")
+  assert.equal(restarted.list().find((e) => e.consumer === "memory" && e.source === "demo.broken-free")?.status, "active")
+
+  // Real reconnect with a new connectionId (conn-2): resumes at the current price and clears status.
+  await restarted.reconcileTarget(target, new Set(["work"]), readyMap([["work", { connectionId: "conn-2" }]]))
+  assert.equal(restarted.list().find((e) => e.consumer === "memory" && e.source === "demo.dup")?.status, "active")
+  assert.equal(restarted.list().find((e) => e.consumer === "memory" && e.source === "demo.malformed")?.status, "active")
+  assert.equal(restarted.list().find((e) => e.consumer === "memory" && e.source === "demo.broken-free")?.status, "active")
+  const status = await readCatalogStatus(restarted)
+  assert.equal(status.state, "ready")
+  assert.equal(status.nextStep, null)
+
+  // Broken record of a free source alone leaves catalog.status clean.
+  const freeOnlyStorage = memoryStorage()
+  const freeTarget = makePlugin({
+    hash: `sha256:${"7".repeat(64)}`,
+    sources: [{ id: "demo.broken-free", cost: { class: "free" } }],
+  })
+  await freeOnlyStorage.set(AUTO_GRANTS_STORAGE_KEY, {
+    version: 3,
+    entries: [],
+    agreedSources: [brokenFree],
+  })
+  const freeLedger = createAutoGrantLedger({ config: parseAutoGrantsOption({}), storage: freeOnlyStorage, now: () => NOW })
+  await freeLedger.reconcileTarget(freeTarget, new Set(["work"]), readyMap([["work", { connectionId: "conn-1" }]]))
+  assert.equal(freeLedger.list().find((e) => e.consumer === "memory" && e.source === "demo.broken-free")?.status, "active")
+  const freeStatus = await readCatalogStatus(freeLedger)
+  assert.equal(freeStatus.state, "ready")
+  assert.equal(freeStatus.nextStep, null)
 })
 
 test("broker_read re-checks fresh installed hash before host.call and refuses when the plugin upgraded mid-flight", async () => {

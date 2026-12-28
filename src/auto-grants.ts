@@ -23,7 +23,14 @@
  *   a pause stays, and `catalog.status` says so.
  * - The store uses `catalog.autoGrants.v2` (version 3); the legacy `catalog.autoGrants.v1` store is read once on
  *   migration and never modified, so rolling back keeps the previous version's store intact.
- * - A single unreadable agreed record closes only its own source, never the whole store.
+ * - A single unreadable or duplicate agreed record that names its `(consumer, package, source, account)` becomes a
+ *   record without `agreedCost` and without `connectionId` (matching a migrated paused v6 row): free sources go on,
+ *   paid sources pause until a new `connectionId`, and nothing is trusted from the broken row.
+ * - Agreed records are never deleted by missing plugins, missing sources, `options.grants`, or disabled readers; only
+ *   a new `connectionId` replaces an agreed record.
+ * - An unreadable or duplicate row in `entries` is dropped and recomputed on the next reconcile; only an unreadable
+ *   store envelope closes the whole store.
+ * - `catalog.status` reports only pauses computed during the current run.
  * - Disconnecting removes the active ledger entry and aborts in-flight reads for that `(package, account)`.
  * - A corrupt store envelope stays closed and is never overwritten.
  */
@@ -58,7 +65,6 @@ const SHA256_RE = /^sha256:[0-9a-f]{64}$/
 const ISO_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/
 const SAFE_READ_ACTION_RE = /^[a-z0-9][a-z0-9_-]*\.[a-z0-9][a-z0-9_.-]*$/
 const LEGACY_PAUSED_REASON = "previous price unknown"
-const UNREADABLE_RECORD_REASON = "stored agreement unreadable"
 const STATUS_REASON_MAX = 160
 const plain = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value)
@@ -111,15 +117,6 @@ export interface AgreedSourceRecord {
   /** Cost facts agreed for this connection; omitted for a paused v6 row (stays paused until a new connection). */
   readonly agreedCost?: SourceCostFacts
   readonly updatedAt: string
-}
-
-interface UnreadableAgreedSource {
-  readonly consumer: AutoGrantConsumer
-  readonly package: string
-  readonly source: string
-  readonly account: string
-  readonly connectionId?: string
-  readonly raw: unknown
 }
 
 interface PauseNotice {
@@ -537,18 +534,15 @@ function extractRecordIdentity(item: unknown): {
   readonly package: string
   readonly source: string
   readonly account: string
-  readonly connectionId?: string
 } | undefined {
   if (!plain(item)) return undefined
   if (!isConsumer(item.consumer)) return undefined
   if (!isNonEmptyText(item.package) || !isNonEmptyText(item.source) || !isNonEmptyText(item.account)) return undefined
-  const connectionId = Object.hasOwn(item, "connectionId") ? normalizeConnectionId(item.connectionId) : undefined
   return {
     consumer: item.consumer,
     package: item.package,
     source: item.source,
     account: item.account,
-    ...(connectionId !== undefined ? { connectionId } : {}),
   }
 }
 
@@ -559,7 +553,6 @@ function parseStoredState(
 ): {
   readonly entries: AutoGrantEntry[]
   readonly agreedSources: AgreedSourceRecord[]
-  readonly unreadableSources: UnreadableAgreedSource[]
   readonly corrupt: boolean
   readonly migratedFromLegacy: boolean
 } {
@@ -567,7 +560,6 @@ function parseStoredState(
     return {
       entries: [],
       agreedSources: [],
-      unreadableSources: [],
       corrupt: false,
       migratedFromLegacy: false,
     }
@@ -579,7 +571,6 @@ function parseStoredState(
     return {
       entries: [],
       agreedSources: [],
-      unreadableSources: [],
       corrupt: true,
       migratedFromLegacy: false,
     }
@@ -591,12 +582,11 @@ function parseStoredState(
   for (const item of raw.entries) {
     const parsed = parseStoredEntry(item, version)
     if (parsed === undefined) {
-      corrupt = true
+      // Drop unreadable rows; they are recomputed on the next reconcile.
       continue
     }
     const key = entryKey(parsed.consumer, parsed.package, parsed.source, parsed.account)
     if (seenEntries.has(key)) {
-      corrupt = true
       continue
     }
     seenEntries.add(key)
@@ -604,7 +594,7 @@ function parseStoredState(
   }
 
   const agreedSources = new Map<string, AgreedSourceRecord>()
-  const unreadableSources = new Map<string, UnreadableAgreedSource>()
+  const quarantinedKeys = new Set<string>()
 
   if (version === 3) {
     if (!Array.isArray(raw.agreedSources)) {
@@ -619,20 +609,26 @@ function parseStoredState(
             continue
           }
           const sKey = sourceCostKey(identity.consumer, identity.package, identity.source, identity.account)
-          agreedSources.delete(sKey)
-          unreadableSources.set(sKey, { ...identity, raw: item })
+          quarantinedKeys.add(sKey)
+          // Drop broken price/connectionId fields so the record behaves like a migrated paused v6 row.
+          agreedSources.set(sKey, {
+            consumer: identity.consumer,
+            package: identity.package,
+            source: identity.source,
+            account: identity.account,
+            updatedAt: stamp,
+          })
           continue
         }
         const key = sourceCostKey(parsed.consumer, parsed.package, parsed.source, parsed.account)
-        if (unreadableSources.has(key) || agreedSources.has(key)) {
-          agreedSources.delete(key)
-          unreadableSources.set(key, {
+        if (quarantinedKeys.has(key) || agreedSources.has(key)) {
+          quarantinedKeys.add(key)
+          agreedSources.set(key, {
             consumer: parsed.consumer,
             package: parsed.package,
             source: parsed.source,
             account: parsed.account,
-            ...(parsed.connectionId !== undefined ? { connectionId: parsed.connectionId } : {}),
-            raw: item,
+            updatedAt: stamp,
           })
           continue
         }
@@ -642,7 +638,6 @@ function parseStoredState(
     return {
       entries,
       agreedSources: [...agreedSources.values()],
-      unreadableSources: [...unreadableSources.values()],
       corrupt,
       migratedFromLegacy: false,
     }
@@ -688,7 +683,6 @@ function parseStoredState(
   return {
     entries,
     agreedSources: [...agreedSources.values()],
-    unreadableSources: [],
     corrupt,
     migratedFromLegacy: true,
   }
@@ -768,7 +762,6 @@ export function createAutoGrantLedger(options: {
   const isExplicitlyGoverned = options.isExplicitlyGoverned ?? (() => false)
   const entries = new Map<string, AutoGrantEntry>()
   const agreedSources = new Map<string, AgreedSourceRecord>()
-  const unreadableSources = new Map<string, UnreadableAgreedSource>()
   const pauseNotices = new Map<string, PauseNotice>()
   const activeReads = new Map<string, Set<AbortController>>()
   const packageEpoch = new Map<string, number>()
@@ -805,10 +798,7 @@ export function createAutoGrantLedger(options: {
     const snapshot = {
       version: 3,
       entries: [...entries.values()],
-      agreedSources: [
-        ...agreedSources.values(),
-        ...[...unreadableSources.values()].map((item) => item.raw),
-      ],
+      agreedSources: [...agreedSources.values()],
     }
     persistDirty = true
     const next = persistChain.then(() => storage.set(AUTO_GRANTS_STORAGE_KEY, snapshot))
@@ -880,9 +870,6 @@ export function createAutoGrantLedger(options: {
         for (const record of parsed.agreedSources) {
           agreedSources.set(sourceCostKey(record.consumer, record.package, record.source, record.account), record)
         }
-        for (const item of parsed.unreadableSources) {
-          unreadableSources.set(sourceCostKey(item.consumer, item.package, item.source, item.account), item)
-        }
         for (const entry of parsed.entries) {
           entries.set(entryKey(entry.consumer, entry.package, entry.source, entry.account), entry)
         }
@@ -949,25 +936,15 @@ export function createAutoGrantLedger(options: {
     const accountsToAbort = new Set<string>()
     const sourcesToAbort: Array<{ readonly account: string; readonly source: string }> = []
 
-    // Prune agreed records for removed sources, disallowed consumers, or sources governed by explicit options.grants.
-    for (const [key, record] of [...agreedSources.entries()]) {
-      if (record.package !== packageName) continue
-      const stillAllowed = allowedAutoConsumerFor(options.config, record.consumer)
-      const explicit = isExplicitlyGoverned(record.consumer, record.source)
-      if (!readSources.has(record.source) || !stillAllowed || explicit) {
-        agreedSources.delete(key)
+    // Agreed records are never deleted here (only a new connectionId replaces an agreed record).
+    // Clear in-memory pause notices for removed sources, disallowed consumers, or sources governed by options.grants.
+    for (const [key, notice] of [...pauseNotices.entries()]) {
+      const [consumer = "", pkg = ""] = key.split("\u0000")
+      if (pkg !== packageName) continue
+      const stillAllowed = allowedAutoConsumerFor(options.config, consumer)
+      const explicit = isExplicitlyGoverned(consumer, notice.source)
+      if (!readSources.has(notice.source) || !stillAllowed || explicit) {
         pauseNotices.delete(key)
-        storeChanged = true
-      }
-    }
-    for (const [key, item] of [...unreadableSources.entries()]) {
-      if (item.package !== packageName) continue
-      const stillAllowed = allowedAutoConsumerFor(options.config, item.consumer)
-      const explicit = isExplicitlyGoverned(item.consumer, item.source)
-      if (!readSources.has(item.source) || !stillAllowed || explicit) {
-        unreadableSources.delete(key)
-        pauseNotices.delete(key)
-        storeChanged = true
       }
     }
 
@@ -1011,59 +988,16 @@ export function createAutoGrantLedger(options: {
             let pauseReason: string | undefined
             let pauseNoConnId = false
 
-            const unreadable = unreadableSources.get(sKey)
-            if (unreadable !== undefined) {
-              const newConnectionAfterUnreadable =
-                unreadable.connectionId !== undefined &&
-                liveConnectionId !== undefined &&
-                liveConnectionId !== unreadable.connectionId
-              if (newConnectionAfterUnreadable) {
-                unreadableSources.delete(sKey)
-                agreedSources.set(sKey, {
-                  consumer,
-                  package: packageName,
-                  source,
-                  account,
-                  connectionId: liveConnectionId,
-                  agreedCost: currentCost,
-                  updatedAt: stamp,
-                })
-                storeChanged = true
-              } else {
-                desiredStatus = "needs_reconsent"
-                pauseReason = UNREADABLE_RECORD_REASON
-                pauseNoConnId = liveConnectionId === undefined
-              }
-            } else {
-              const prevRecord = agreedSources.get(sKey)
-              const isNewConnection =
-                prevRecord !== undefined &&
-                prevRecord.connectionId !== undefined &&
-                liveConnectionId !== undefined &&
-                liveConnectionId !== prevRecord.connectionId
+            const prevRecord = agreedSources.get(sKey)
+            const isNewConnection =
+              prevRecord !== undefined &&
+              prevRecord.connectionId !== undefined &&
+              liveConnectionId !== undefined &&
+              liveConnectionId !== prevRecord.connectionId
 
-              if (currentCost.class === "free") {
-                // Free sources always run, whatever the record says.
-                if (prevRecord === undefined || isNewConnection) {
-                  agreedSources.set(sKey, {
-                    consumer,
-                    package: packageName,
-                    source,
-                    account,
-                    ...(liveConnectionId !== undefined ? { connectionId: liveConnectionId } : {}),
-                    agreedCost: currentCost,
-                    updatedAt: stamp,
-                  })
-                  storeChanged = true
-                } else if (prevRecord.connectionId === undefined && liveConnectionId !== undefined) {
-                  agreedSources.set(sKey, {
-                    ...prevRecord,
-                    connectionId: liveConnectionId,
-                  })
-                  storeChanged = true
-                }
-              } else if (prevRecord === undefined || isNewConnection) {
-                // No record, or the host names another connectionId: agreed at the price that stands there now.
+            if (currentCost.class === "free") {
+              // Free sources always run, whatever the record says.
+              if (prevRecord === undefined || isNewConnection) {
                 agreedSources.set(sKey, {
                   consumer,
                   package: packageName,
@@ -1074,11 +1008,41 @@ export function createAutoGrantLedger(options: {
                   updatedAt: stamp,
                 })
                 storeChanged = true
-              } else if (prevRecord.agreedCost === undefined) {
-                // Migrated paused row from v6 (no previous price stored): stays paused until a new connectionId.
-                desiredStatus = "needs_reconsent"
-                pauseReason = LEGACY_PAUSED_REASON
-                pauseNoConnId = liveConnectionId === undefined
+              } else if (prevRecord.connectionId === undefined && liveConnectionId !== undefined) {
+                agreedSources.set(sKey, {
+                  ...prevRecord,
+                  connectionId: liveConnectionId,
+                })
+                storeChanged = true
+              }
+            } else if (prevRecord === undefined || isNewConnection) {
+              // No record, or the host names another connectionId: agreed at the price that stands there now.
+              agreedSources.set(sKey, {
+                consumer,
+                package: packageName,
+                source,
+                account,
+                ...(liveConnectionId !== undefined ? { connectionId: liveConnectionId } : {}),
+                agreedCost: currentCost,
+                updatedAt: stamp,
+              })
+              storeChanged = true
+            } else if (prevRecord.agreedCost === undefined) {
+              // Migrated paused v6 row or quarantined unreadable/duplicate row (no trusted price): stays paused until a new connectionId.
+              desiredStatus = "needs_reconsent"
+              pauseReason = LEGACY_PAUSED_REASON
+              pauseNoConnId = liveConnectionId === undefined
+              if (prevRecord.connectionId === undefined && liveConnectionId !== undefined) {
+                agreedSources.set(sKey, {
+                  ...prevRecord,
+                  connectionId: liveConnectionId,
+                })
+                storeChanged = true
+              }
+            } else {
+              const increase = costIncreaseBetween(prevRecord.agreedCost, currentCost)
+              if (increase === undefined) {
+                // Same connectionId, price as agreed or lower: goes on without changing the agreed record.
                 if (prevRecord.connectionId === undefined && liveConnectionId !== undefined) {
                   agreedSources.set(sKey, {
                     ...prevRecord,
@@ -1087,28 +1051,16 @@ export function createAutoGrantLedger(options: {
                   storeChanged = true
                 }
               } else {
-                const increase = costIncreaseBetween(prevRecord.agreedCost, currentCost)
-                if (increase === undefined) {
-                  // Same connectionId, price as agreed or lower: goes on without changing the agreed record.
-                  if (prevRecord.connectionId === undefined && liveConnectionId !== undefined) {
-                    agreedSources.set(sKey, {
-                      ...prevRecord,
-                      connectionId: liveConnectionId,
-                    })
-                    storeChanged = true
-                  }
-                } else {
-                  // Same connectionId, dearer or limit higher/gone: paused, nothing written to agreedSources.
-                  desiredStatus = "needs_reconsent"
-                  pauseReason = increase.short
-                  pauseNoConnId = liveConnectionId === undefined
-                  if (prevRecord.connectionId === undefined && liveConnectionId !== undefined) {
-                    agreedSources.set(sKey, {
-                      ...prevRecord,
-                      connectionId: liveConnectionId,
-                    })
-                    storeChanged = true
-                  }
+                // Same connectionId, dearer or limit higher/gone: paused, nothing written unless backfilling missing connectionId.
+                desiredStatus = "needs_reconsent"
+                pauseReason = increase.short
+                pauseNoConnId = liveConnectionId === undefined
+                if (prevRecord.connectionId === undefined && liveConnectionId !== undefined) {
+                  agreedSources.set(sKey, {
+                    ...prevRecord,
+                    connectionId: liveConnectionId,
+                  })
+                  storeChanged = true
                 }
               }
             }
@@ -1236,18 +1188,11 @@ export function createAutoGrantLedger(options: {
           changed = true
         }
       }
-      for (const [key, record] of [...agreedSources.entries()]) {
-        if (!installedPackages.has(record.package)) {
-          agreedSources.delete(key)
+      // Agreed records are never deleted when a plugin is absent from listing; only entries and pause notices clear.
+      for (const key of [...pauseNotices.keys()]) {
+        const pkg = key.split("\u0000")[1]
+        if (pkg !== undefined && !installedPackages.has(pkg)) {
           pauseNotices.delete(key)
-          changed = true
-        }
-      }
-      for (const [key, item] of [...unreadableSources.entries()]) {
-        if (!installedPackages.has(item.package)) {
-          unreadableSources.delete(key)
-          pauseNotices.delete(key)
-          changed = true
         }
       }
       if (!corruptLedger && (changed || persistDirty)) {
@@ -1523,33 +1468,6 @@ export function createAutoGrantLedger(options: {
     for (const notice of pauseNotices.values()) {
       const key = `${notice.source}\u0000${notice.account}`
       if (!paused.has(key)) paused.set(key, notice)
-    }
-    for (const item of unreadableSources.values()) {
-      const key = `${item.source}\u0000${item.account}`
-      if (!paused.has(key)) {
-        const pluginName = item.source.split(".")[0] || item.package
-        paused.set(key, {
-          pluginName,
-          source: item.source,
-          account: item.account,
-          reason: UNREADABLE_RECORD_REASON,
-          noConnectionId: false,
-        })
-      }
-    }
-    for (const record of agreedSources.values()) {
-      if (record.agreedCost !== undefined) continue
-      const key = `${record.source}\u0000${record.account}`
-      if (!paused.has(key)) {
-        const pluginName = record.source.split(".")[0] || record.package
-        paused.set(key, {
-          pluginName,
-          source: record.source,
-          account: record.account,
-          reason: LEGACY_PAUSED_REASON,
-          noConnectionId: false,
-        })
-      }
     }
     if (paused.size === 0) return []
     const items = [...paused.values()]
