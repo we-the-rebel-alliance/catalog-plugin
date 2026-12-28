@@ -38,12 +38,12 @@ import {
 import { refusal, RegisterError, type MethodCall, type MethodHandler } from "@we-the-rebel-alliance/plugin-contract/register"
 import { failureAnswer, errorAnswer } from "../failure.ts"
 import {
+  accountStatesFromStatus,
   allowedAutoConsumerFor,
   allowedWorkerActionsFor,
   assertAutoGrantCaller,
   FORBIDDEN_KEYS,
   hasExplicitReadGrant,
-  readyAccountStatesFromStatus,
   type AutoGrantCheckout,
 } from "../auto-grants.ts"
 import {
@@ -243,8 +243,7 @@ async function readWithOptionGrants(runtime: HandlerRuntime, request: LegacyBrok
     )
     account = await accountFor(timedHost, target, request.account)
     const liveStatus = await timedHost.status({ package: target.package })
-    const readyAccountOwners = readyAccountStatesFromStatus(liveStatus)
-    const readyAccounts = new Set(readyAccountOwners.keys())
+    const { readyAccountOwners, readyAccounts, signedOutAccounts } = accountStatesFromStatus(liveStatus)
     autoCheckout = await runtime.autoGrants.checkout({
       consumer: request.consumer,
       target,
@@ -252,6 +251,7 @@ async function readWithOptionGrants(runtime: HandlerRuntime, request: LegacyBrok
       account,
       readyAccounts,
       readyAccountOwners,
+      signedOutAccounts,
       callSignal: call.signal,
     })
     grant = autoCheckout.grant
