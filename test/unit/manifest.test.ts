@@ -21,7 +21,7 @@ const runtime: HandlerRuntime = {
 
 test("one name everywhere: package, plugin, RPC id, capability ids", () => {
   assert.equal(packageName, "@we-the-rebel-alliance/catalog-plugin")
-  assert.equal(version, "0.0.0-beta.3")
+  assert.equal(version, "0.0.0-beta.4")
   assert.equal(manifest.version, 2)
   assert.equal(manifest.plugin.name, "catalog")
   assert.equal(manifest.plugin.host.opencode, "2.6.7")
