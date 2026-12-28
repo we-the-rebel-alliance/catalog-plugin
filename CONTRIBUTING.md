@@ -1,6 +1,6 @@
 # Contributing
 
-This repository is an OpenCode plugin on [plugin-contract](https://github.com/we-the-rebel-alliance/plugin-contract) v0.0.0-beta.3.
+This repository is an OpenCode plugin on [plugin-contract](https://github.com/we-the-rebel-alliance/plugin-contract) v0.0.0-beta.6.
 The contract is [docs/reference/contract.md](https://github.com/we-the-rebel-alliance/plugin-contract/blob/master/docs/reference/contract.md),
 the bar for every plugin repository is
 [docs/reference/plugin-standard.md](https://github.com/we-the-rebel-alliance/plugin-contract/blob/master/docs/reference/plugin-standard.md),
@@ -38,7 +38,7 @@ The host tests install the contract's three v2 example packages and the Brass te
 ## The contract pin
 
 `package.json` pins the contract to the v2 beta interface,
-`git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.0.0-beta.3`. Never copy a contract module into this repository.
+`git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.0.0-beta.6`. Never copy a contract module into this repository.
 
 The committed `package-lock.json` records the contract's repository over `git+https`, so a fresh `npm ci` needs no SSH
 key.

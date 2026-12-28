@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.0.0-beta.4 (2026-12-28)
+
+- **Contract:** moves to `plugin-contract` v0.0.0-beta.6, commit `c8fbd1b6d9af4bdb8459ef82f6979051c16aed23`, picking up the contract updates since v0.0.0-beta.3 (including `retryAfterSec` preservation on refusals, the `mcp-guard` dynamic-account write-ask fix, guard teardown ordering and redundant-`allow` elimination in `withRules`).
+- **Bundle and notices:** rebuilds `dist/index.js` and updates `NOTICE` for `@we-the-rebel-alliance/plugin-contract` 0.0.0-beta.6.
+- **Release metadata:** updates the version, install pins and conformance fixture to `0.0.0-beta.4`.
+
 ## 0.0.0-beta.3 (2026-12-27)
 
 - **Owner-keyed auto-grants:** stores each account's lasting `owner.id` beside its alias in the durable auto-grant ledger while staying backwards-compatible with existing v2 entries lacking `ownerId`. Adds `readyAccountStatesFromStatus` (keeping `readyAccountsFromStatus` derived from it) and fails closed on conflicting duplicate states, conflicting duplicate `owner.id` values, malformed values, or forbidden prototype keys.
