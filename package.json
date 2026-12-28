@@ -77,6 +77,13 @@
           "default": false,
           "description": "No effect in the beta, which supports OpenCode 2.6.7 and starts on other releases as untested."
         },
+        "brokerReadTimeoutMs": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647,
+          "default": 300000,
+          "description": "Maximum duration in milliseconds for one broker_read call, including target status checks."
+        },
         "autoGrants": {
           "type": "object",
           "default": {

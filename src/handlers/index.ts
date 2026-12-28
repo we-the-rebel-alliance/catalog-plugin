@@ -31,6 +31,8 @@ export interface HandlerRuntime {
   readonly timeZone: string
   /** The consumer grants configured through `options.grants`, used when no host authority is installed. */
   readonly grants?: readonly OptionGrantSpec[]
+  /** Per-read timeout in milliseconds for `broker_read` (defaults to `300_000`). */
+  readonly brokerReadTimeoutMs?: number
   /** Automatic read-only grants ledger derived from connected accounts (used when no explicit grant applies). */
   readonly autoGrants?: AutoGrantLedger
   /** Read the calling session directly from the host to verify background-worker-only auto-grant callers. */

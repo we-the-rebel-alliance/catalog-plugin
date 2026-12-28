@@ -1,15 +1,22 @@
 # Configuration
 
-The catalogue has four options. It declares no account.
+The catalogue has five options. It declares no account.
 
 <!-- generated:configuration -->
 | Option | Type | Default | Description |
 |---|---|---|---|
 | `access` | `all` \| `ask-changes` \| `read-only` | `"all"` | How much the plugin's methods may do. |
 | `allowUntestedHost` | boolean | `false` | No effect in the beta, which supports OpenCode 2.6.7 and starts on other releases as untested. |
+| `brokerReadTimeoutMs` | integer | `300000` | Maximum duration in milliseconds for one broker_read call, including target status checks. |
 | `autoGrants` | object | `{"enabled":true,"consumers":["memory","decisions","artifacts"]}` | Automatic read-only grants for connected accounts, usable only by allowed consumer background workers over RPC. |
 | `grants` | array | `[]` | The consumer grants this person consented to: one consumer, one source or action, one account, one scope, the installed manifest hash and an optional expiry. |
 <!-- /generated:configuration -->
+
+## Broker read timeout
+
+`brokerReadTimeoutMs` sets the per-read timeout for `broker_read` in milliseconds. It defaults to `300000` (five minutes) and applies to the target `status` RPC, ephemeral session setup and target read RPC.
+
+The catalogue passes an `AbortSignal` combining any caller signal with a timeout signal and also races each step against a timer, so a target that ignores `AbortSignal` still fails cleanly with `UNAVAILABLE` naming the target and timeout duration. Ephemeral session closes are bounded and do not block the return after timeout, abort or a hung close.
 
 ## Automatic read grants
 

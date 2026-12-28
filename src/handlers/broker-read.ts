@@ -56,11 +56,47 @@ import {
   type GrantSpec,
 } from "../grants.ts"
 import { invocationFrom, type HostCursorKey } from "../host/authority.ts"
+import type { CallHost } from "../host/broker.ts"
 import { accountFor, declaredSource, resolveTarget } from "../host/target.ts"
 import { catalogReadPolicy, resolveAuthority, type CallerIdentity } from "../host/policy.ts"
 import { isBrokerRequest, isLegacyBrokerRequest, type LegacyBrokerRequest } from "../requests.ts"
+import {
+  closeSessionBounded,
+  createReadBudget,
+  DEFAULT_BROKER_READ_TIMEOUT_MS,
+  fireAndForgetClose,
+  raceWithReadTimeout,
+  type ReadTimeoutBudget,
+} from "../timeout.ts"
 import { OBJECT, REQUEST } from "./shared.ts"
 import type { HandlerRuntime } from "./index.ts"
+
+/** Wrap a target's `status` RPC with the per-read timeout budget and abort signal. */
+function withTimedStatus(
+  host: CallHost,
+  target: { readonly package: string },
+  sourceId: string,
+  budget: ReadTimeoutBudget,
+  getCallerSignal: () => AbortSignal | undefined,
+  onAbandoned: () => void,
+): { status(request: { readonly package: string }): Promise<unknown> } {
+  return {
+    status: (request) => {
+      const callerSignal = getCallerSignal()
+      return raceWithReadTimeout(
+        (signal) => host.status({ package: request.package, signal }),
+        budget.timeoutMs,
+        `${target.package} (${sourceId}) status`,
+        {
+          deadlineMs: budget.deadlineMs,
+          ...(callerSignal === undefined ? {} : { callerSignal }),
+          onTimeout: onAbandoned,
+          onAbort: onAbandoned,
+        },
+      )
+    },
+  }
+}
 
 const plain = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value)
 
@@ -160,16 +196,22 @@ async function readWithOptionGrants(runtime: HandlerRuntime, request: LegacyBrok
   const host = runtime.host(call)
   const target = await resolveTarget(host, request)
   const source = declaredSource(target, request.source)
+  const budget = createReadBudget(runtime.brokerReadTimeoutMs ?? DEFAULT_BROKER_READ_TIMEOUT_MS)
+  let abandoned = false
+  let autoCheckout: AutoGrantCheckout | undefined
+  const getCallerSignal = (): AbortSignal | undefined => autoCheckout?.signal ?? call.signal
+  const timedHost = withTimedStatus(host, target, source.id, budget, getCallerSignal, () => {
+    abandoned = true
+  })
   const grants = runtime.grants ?? []
   const explicit = hasExplicitReadGrant(grants, request.consumer, request.source)
   let account: string
   let grant: ReturnType<typeof optionReadGrant>["grant"]
   let effectiveScope: Readonly<Record<string, readonly string[]>> | undefined
-  let autoCheckout: AutoGrantCheckout | undefined
   if (explicit || runtime.autoGrants === undefined || !runtime.autoGrants.config.enabled) {
     // Refuse a missing, wrong-manifest, disabled or expired grant before touching status or a session.
     precheckOptionReadGrant(grants, { consumer: request.consumer, source: request.source, manifestHash: target.hash }, runtime.clock())
-    account = await accountFor(host, target, request.account)
+    account = await accountFor(timedHost, target, request.account)
     const resolved = optionReadGrant(
       grants,
       {
@@ -199,8 +241,8 @@ async function readWithOptionGrants(runtime: HandlerRuntime, request: LegacyBrok
       request.consumer,
       allowedWorkerActionsFor(target.manifest.plugin.name, source.method),
     )
-    account = await accountFor(host, target, request.account)
-    const liveStatus = await host.status({ package: target.package })
+    account = await accountFor(timedHost, target, request.account)
+    const liveStatus = await timedHost.status({ package: target.package })
     const readyAccountOwners = readyAccountStatesFromStatus(liveStatus)
     const readyAccounts = new Set(readyAccountOwners.keys())
     autoCheckout = await runtime.autoGrants.checkout({
@@ -273,27 +315,9 @@ async function readWithOptionGrants(runtime: HandlerRuntime, request: LegacyBrok
         methodInput[key] = value
       }
     }
-    const aliases = await statusAliases(host, target)
-    if (!aliases.ok) return { offered: true as const, ok: false as const, ...failureAnswer(aliases.failure) }
-    const rules = sessionRules(source, grant, aliases.value)
-    if (!rules.ok) return refused("PERMISSION_DENIED", rules.problems.join("; "), "Fix the source's declaration or the grant.")
-    const signal = autoCheckout?.signal ?? call.signal
-    const session = await host.openSession({ rules: rules.value, title: `${request.consumer} reads ${source.id}` })
-    let raw: unknown
-    try {
-      raw = await host.call({
-        package: target.package,
-        method: source.method,
-        sessionID: session.sessionID,
-        input: methodInput,
-        traceparent: call.traceparent,
-        ...(call.tracestate === undefined ? {} : { tracestate: call.tracestate }),
-        ...(signal === undefined ? {} : { signal }),
-      })
-    } finally {
-      await session.close().catch(() => undefined)
-    }
-    if (autoCheckout?.signal.aborted === true) {
+    const callerSignal = getCallerSignal()
+    const autoAbortRefusal = () => {
+      if (call.signal?.aborted === true || autoCheckout?.signal.aborted !== true) return undefined
       const reasonText =
         autoCheckout.signal.reason instanceof Error
           ? autoCheckout.signal.reason.message
@@ -307,6 +331,82 @@ async function readWithOptionGrants(runtime: HandlerRuntime, request: LegacyBrok
         "Re-read the source afresh for the current signed-in owner.",
       )
     }
+    const aliases = await statusAliases(timedHost, target)
+    if (!aliases.ok) {
+      const autoRefusal = autoAbortRefusal()
+      if (autoRefusal !== undefined) return autoRefusal
+      return { offered: true as const, ok: false as const, ...failureAnswer(aliases.failure) }
+    }
+    const rules = sessionRules(source, grant, aliases.value)
+    if (!rules.ok) return refused("PERMISSION_DENIED", rules.problems.join("; "), "Fix the source's declaration or the grant.")
+    let callTimedOut = false
+    let session: Awaited<ReturnType<typeof host.openSession>>
+    try {
+      session = await raceWithReadTimeout(
+        () => host.openSession({ rules: rules.value, title: `${request.consumer} reads ${source.id}` }),
+        budget.timeoutMs,
+        `${target.package} (${source.id}) session`,
+        {
+          deadlineMs: budget.deadlineMs,
+          ...(callerSignal === undefined ? {} : { callerSignal }),
+          onTimeout: () => {
+            callTimedOut = true
+            abandoned = true
+          },
+          onAbort: () => {
+            abandoned = true
+          },
+          onLateResolve: (lateSession) => fireAndForgetClose(lateSession),
+        },
+      )
+    } catch (error) {
+      if (!callTimedOut) {
+        const autoRefusal = autoAbortRefusal()
+        if (autoRefusal !== undefined) return autoRefusal
+      }
+      throw error
+    }
+    let raw: unknown
+    try {
+      raw = await raceWithReadTimeout(
+        (signal) =>
+          host.call({
+            package: target.package,
+            method: source.method,
+            sessionID: session.sessionID,
+            input: methodInput,
+            traceparent: call.traceparent,
+            ...(call.tracestate === undefined ? {} : { tracestate: call.tracestate }),
+            signal,
+          }),
+        budget.timeoutMs,
+        `${target.package} (${source.id})`,
+        {
+          deadlineMs: budget.deadlineMs,
+          ...(callerSignal === undefined ? {} : { callerSignal }),
+          onTimeout: () => {
+            callTimedOut = true
+            abandoned = true
+          },
+          onAbort: () => {
+            abandoned = true
+          },
+        },
+      )
+    } catch (error) {
+      if (!callTimedOut) {
+        const autoRefusal = autoAbortRefusal()
+        if (autoRefusal !== undefined) return autoRefusal
+      }
+      throw error
+    } finally {
+      await closeSessionBounded(session, {
+        deadlineMs: budget.deadlineMs,
+        aborted: abandoned || callerSignal?.aborted === true,
+      })
+    }
+    const autoRefusal = autoAbortRefusal()
+    if (autoRefusal !== undefined) return autoRefusal
     if (autoCheckout?.ownerId !== undefined && runtime.autoGrants !== undefined) {
       const rawOwner = returnedOwnerId(raw)
       if (rawOwner.state === "invalid" || (rawOwner.state === "valid" && rawOwner.id !== autoCheckout.ownerId)) {
@@ -379,6 +479,11 @@ export function brokerReadHandler(runtime: HandlerRuntime): MethodHandler {
         const host = runtime.host(call)
         const target = await resolveTarget(host, request)
         const source = declaredSource(target, request.source)
+        const budget = createReadBudget(runtime.brokerReadTimeoutMs ?? DEFAULT_BROKER_READ_TIMEOUT_MS)
+        let abandoned = false
+        const timedHost = withTimedStatus(host, target, source.id, budget, () => call.signal, () => {
+          abandoned = true
+        })
         const hostPolicy = catalogReadPolicy({ target, authority: runtime.authority, invocation, clock: runtime.clock })
         const compiled = compileReadPolicySource(source)
         if (!compiled.ok) return { offered: true, ok: false, ...failureAnswer(compiled.failure) }
@@ -463,7 +568,7 @@ export function brokerReadHandler(runtime: HandlerRuntime): MethodHandler {
             authority.authorities,
           )
           if (!nonMe.ok) return { offered: true, ok: false, ...failureAnswer(nonMe.failure) }
-          const owner = await verifiedOwner(host, target, request.account)
+          const owner = await verifiedOwner(timedHost, target, request.account)
           if (owner === undefined) {
             return refused(
               "SCHEMA_VIOLATION",
@@ -553,15 +658,56 @@ export function brokerReadHandler(runtime: HandlerRuntime): MethodHandler {
         }
 
         // Validate the target account alias after the policy preflight; the target status is cached for the read.
-        await accountFor(host, target, request.account)
+        await accountFor(timedHost, target, request.account)
         let rawAnswer: unknown
         let hasRawAnswer = false
         const readHost: ReadHost = {
           policy: hostPolicy,
-          openSession: host.openSession,
-          status: host.status,
+          async openSession(sessionRequest) {
+            const session = await raceWithReadTimeout(
+              () => host.openSession(sessionRequest),
+              budget.timeoutMs,
+              `${target.package} (${source.id}) session`,
+              {
+                deadlineMs: budget.deadlineMs,
+                callerSignal: call.signal,
+                onTimeout: () => {
+                  abandoned = true
+                },
+                onAbort: () => {
+                  abandoned = true
+                },
+                onLateResolve: (lateSession) => fireAndForgetClose(lateSession),
+              },
+            )
+            return {
+              sessionID: session.sessionID,
+              async close() {
+                await closeSessionBounded(session, {
+                  deadlineMs: budget.deadlineMs,
+                  aborted: abandoned || call.signal?.aborted === true,
+                })
+              },
+            }
+          },
+          status: timedHost.status,
           async call(callRequest) {
-            const answer = await host.call(callRequest)
+            const callerSignal = callRequest.signal ?? call.signal
+            const answer = await raceWithReadTimeout(
+              (signal) => host.call({ ...callRequest, signal }),
+              budget.timeoutMs,
+              `${target.package} (${source.id})`,
+              {
+                deadlineMs: budget.deadlineMs,
+                ...(callerSignal === undefined ? {} : { callerSignal }),
+                onTimeout: () => {
+                  abandoned = true
+                },
+                onAbort: () => {
+                  abandoned = true
+                },
+              },
+            )
             rawAnswer = answer
             hasRawAnswer = true
             return answer
