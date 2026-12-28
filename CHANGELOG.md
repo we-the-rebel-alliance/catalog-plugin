@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.0.0-beta.7 (2026-12-28)
+
+### Changes
+
+- **Cost-only auto-grant consent:** replaces whole-manifest `consentHash` pausing with per-source cost facts (`class`, unit prices in exact USD micros, and `dailyLimit`). Non-cost updates (category, options, descriptions, action inputs, and newly added sources) never pause a connected source.
+- **Per-source pause on cost increases only:** only free-to-paid transitions, price increases, newly uncertain or newly added unit prices, and removed/raised/loosened/unit-changed daily limits pause the single affected source while sibling sources continue. Lower prices, moving to free, and adding or lowering a daily limit continue immediately.
+- **Clear status and recovery:** `catalog.status` reports paused services/sources, plain reasons, and a `nextStep` to reconnect. An observed `needs_sign_in` to `ready` transition or a changed active `credentialID` ends the pause for that account only; short failures (`error` state or unreachable `status()`) do not.
+- **Migration from v6 stores:** upgrades stored v1/v2 ledgers to version 3; previously paused free sources resume automatically, while previously paused paid sources stay paused with a plain status notice until reconnected. Corrupt stores stay closed and are never overwritten.
+- **Release metadata:** updates version and install pins to `0.0.0-beta.7` and rebuilds `dist/index.js` (stays on `plugin-contract` `v0.0.0-beta.8`).
+
 ## 0.0.0-beta.6 (2026-12-28)
 
 - **Contract:** moves to `plugin-contract` v0.0.0-beta.8, commit `e8a2dbce6b531a683e8015b1d7c0f1b91029b831`, accepting `failed[].kept: true` and `refused[].reason: "unreadable"` on `events` pages and `dailyLimit` (`{ limit, unit }` and `{ required: true, unit, fields }`) on source manifests in `catalog.list` and `catalog.broker_read`.

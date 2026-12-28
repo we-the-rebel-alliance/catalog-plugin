@@ -61,7 +61,7 @@ never falls through to an embedded read.
 - **Not for:** a plugin runtime, a provider connector or a grant verifier. OpenCode hosts and loads the plugins,
   [plugin-contract](https://github.com/we-the-rebel-alliance/plugin-contract) holds the protocol, the conformance suite
   and the fence, and each provider's plugin holds its own integration with its vendor's API or MCP server.
-- **Publishes:** the beta tag `v0.0.0-beta.6` and its GitHub Release, carrying the packed npm tarball of
+- **Publishes:** the beta tag `v0.0.0-beta.7` and its GitHub Release, carrying the packed npm tarball of
   `@we-the-rebel-alliance/catalog-plugin`, the plugin-kit conformance report `conformance.json` and `SHA256SUMS`. The
   tag installs the committed `dist/index.js`, whose manifest is at `capabilities.version` 2 and pins presentation v1.
   Nothing is published to npm.
@@ -100,10 +100,10 @@ it as ready without credentials.
 
 ## 30-second start
 
-`v0.0.0-beta.6` is a beta release for OpenCode 2.6.7.
+`v0.0.0-beta.7` is a beta release for OpenCode 2.6.7.
 
 ```sh
-opencode plugin add github:we-the-rebel-alliance/catalog-plugin#v0.0.0-beta.6
+opencode plugin add github:we-the-rebel-alliance/catalog-plugin#v0.0.0-beta.7
 opencode
 ```
 
@@ -166,6 +166,7 @@ None.
 | `TOO_LARGE` | the answer is larger than the source's maxBytes |
 | `INPUT_INVALID` | the input does not match the method's schema |
 | `SOURCE_UNKNOWN` | the plugin declares no such source |
+| `NOT_FOUND` | the requested item does not exist |
 | `SCHEMA_VIOLATION` | an answer does not keep the contract's shape |
 | `PERMISSION_DENIED` | the person's grant does not cover the call, or the person declined the change |
 | `PLAN_INVALID` | the plan is missing, or belongs to another method |

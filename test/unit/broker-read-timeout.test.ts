@@ -95,7 +95,7 @@ function statusFor(target: CatalogPlugin, alias = "work") {
 
 function harbourPage(account = "work") {
   return {
-    source: "harbour",
+    source: "notes",
     account,
     owner: { id: "mailto:owner@example.test", label: "Owner" },
     events: [],

@@ -42,7 +42,7 @@ const EFFECTS = new Set(["local", "notify", "spend", "irreversible"])
 const plain = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value)
 
 /** Exact whole USD micros for a non-negative finite USD number, or undefined when it cannot convert exactly. */
-function usdMicrosOf(value: unknown): number | undefined {
+export function usdMicrosOf(value: unknown): number | undefined {
   if (typeof value !== "number" || !Number.isFinite(value) || value < 0) return undefined
   if (value === 0) return 0
   const text = String(value)

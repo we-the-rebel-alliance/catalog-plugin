@@ -138,7 +138,7 @@ function makeFakeHost(
 }
 
 const KEPT_AND_UNREADABLE_PAGE = () => ({
-  source: "harbour",
+  source: "notes",
   account: "work",
   owner: { id: "mailto:owner@example.test", label: "Owner" },
   events: [],

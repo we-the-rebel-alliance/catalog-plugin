@@ -4,7 +4,8 @@
  * - Read-only sources only (never actions).
  * - Every installed plugin auto-grants to `memory`, `decisions` and `artifacts` with no plugin exemptions.
  * - Explicit `options.grants` overrides (`disabled: true` always wins).
- * - Display-only manifest upgrades (same `consentHash`) continue without asking; widening upgrades pause as `needs_reconsent`.
+ * - Non-cost manifest upgrades (display, category, options, action inputs, new sources) continue without asking;
+ *   only cost increases pause the affected source until a new connection.
  * - Disconnecting removes the durable ledger entry, aborts in-flight reads, and reconciles cleanly across restarts.
  */
 import assert from "node:assert/strict"
@@ -158,7 +159,7 @@ function fakeHost(
       if (onCall !== undefined) return onCall(request.input as Record<string, unknown>, request.signal)
       return {
         trust: "untrusted",
-        source: targetRef().manifest.plugin.name,
+        source: typeof request.input.source === "string" && request.input.source !== "" ? request.input.source : "notes",
         account: (request.input.account as string) ?? "work",
         owner: { id: "mailto:owner@example.test", label: "Owner" },
         events: [],
@@ -288,7 +289,7 @@ test("explicit disabled option grant always overrides auto-grants", async () => 
   assert.deepEqual([out.ok, out.code], [false, "SOURCE_DISABLED"])
 })
 
-test("display-only manifest upgrade continues; widened manifest stops with needs_reconsent", async () => {
+test("display-only and non-cost manifest upgrades (including a new source) continue without pausing", async () => {
   const storage = memoryStorage()
   const ledger = createAutoGrantLedger({ config: parseAutoGrantsOption({}), storage, now: () => NOW })
   let current = makeTarget(harbour, { hash: `sha256:${"1".repeat(64)}` })
@@ -324,16 +325,28 @@ test("display-only manifest upgrade continues; widened manifest stops with needs
 
   assert.equal((await read()).ok, true)
 
-  // Display-only change (title changed, consentHash identical): continues without asking.
+  // Display-only change: continues without asking.
   current = makeTarget(harbour, { title: "Harbour Renamed", hash: `sha256:${"2".repeat(64)}` })
   assert.equal((await read()).ok, true)
 
-  // Widening change (new source added, consentHash changed): stops as needs_reconsent.
+  // New source added on a connected plugin: existing source stays active and new source is granted immediately.
   current = makeTarget(harbour, { extraSource: true, hash: `sha256:${"3".repeat(64)}` })
-  const stopped = await read()
-  assert.equal(stopped.ok, false)
-  assert.equal(stopped.code, "PERMISSION_DENIED")
-  assert.match(stopped.message ?? "", /reads more than before/)
+  assert.equal((await read()).ok, true)
+  const extraRead = (await handler.run(
+    {
+      request: {
+        package: current.package,
+        version: current.version,
+        manifestHash: current.hash,
+        consumer: "memory",
+        source: "harbour.extra",
+        account: "work",
+        limit: 10,
+      },
+    },
+    fakeCall("rpc", "ses_worker"),
+  )) as { readonly ok: boolean }
+  assert.equal(extraRead.ok, true)
 })
 
 test("disconnect revokes persisted grant, aborts in-flight read, and reconciles cleanly after restart", async () => {
@@ -355,7 +368,7 @@ test("disconnect revokes persisted grant, aborts in-flight read, and reconciles 
       })
       return {
         trust: "untrusted",
-        source: "harbour",
+        source: "notes",
         account: "work",
         owner: { id: "mailto:owner@example.test", label: "Owner" },
         events: [],
@@ -488,7 +501,7 @@ test("auto-grant refuses last-match-wins fence bypasses (wildcard, bash, ask)", 
   }
 })
 
-test("widening upgrade pauses brand-new sources too and survives disconnect/reconnect", async () => {
+test("new source on a connected plugin is granted immediately without pausing existing sources", async () => {
   const storage = memoryStorage()
   const ledger = createAutoGrantLedger({ config: parseAutoGrantsOption({}), storage, now: () => NOW })
   await ledger.reconcileTarget(harbour, new Set(["work"]))
@@ -498,26 +511,20 @@ test("widening upgrade pauses brand-new sources too and survives disconnect/reco
   await ledger.reconcileTarget(widened, new Set(["work"]))
   const widenedEntries = ledger.list()
   assert.ok(widenedEntries.length > 0)
-  assert.ok(widenedEntries.every((entry) => entry.status === "needs_reconsent"), "new source must also pause as needs_reconsent")
+  assert.ok(widenedEntries.every((entry) => entry.status === "active"), "new source on a connected plugin must be granted immediately")
   const extra = widenedEntries.find((entry) => entry.source === "harbour.extra" && entry.consumer === "memory")
-  assert.equal(extra?.status, "needs_reconsent")
+  assert.equal(extra?.status, "active")
 
-  // Disconnect clears active/paused entries, then reconnect on the same widened manifest MUST stay needs_reconsent.
-  await ledger.reconcileTarget(widened, new Set())
-  assert.equal(ledger.list().length, 0)
-  await ledger.reconcileTarget(widened, new Set(["work"]))
-  assert.ok(ledger.list().every((entry) => entry.status === "needs_reconsent"), "disconnect/reconnect must not clear needs_reconsent")
-  await assert.rejects(
-    ledger.checkout({
-      consumer: "memory",
-      target: widened,
-      source: "harbour.extra",
-      account: "work",
-      readyAccounts: new Set(["work"]),
-      callSignal: new AbortController().signal,
-    }),
-    /PERMISSION_DENIED.*reads more than before/,
-  )
+  const checkout = await ledger.checkout({
+    consumer: "memory",
+    target: widened,
+    source: "harbour.extra",
+    account: "work",
+    readyAccounts: new Set(["work"]),
+    callSignal: new AbortController().signal,
+  })
+  assert.equal(checkout.grant.source, "harbour.extra")
+  checkout.release()
 })
 
 test("concurrent load/reconcile serializes cleanly and duplicate conflicting status fails closed", async () => {
@@ -635,12 +642,12 @@ test("reconcileAll aborts reads on status timeout without blocking other plugins
   )
 })
 
-test("v1/v2 needs_reconsent migration without baseline and duplicate consentState fail closed", async () => {
+test("v2 migration resumes paused free sources and fails closed on duplicate consentState", async () => {
   const stamp = new Date(NOW).toISOString()
   const { consentHash } = await import("@we-the-rebel-alliance/plugin-contract/manifest")
   const current = consentHash(harbour.manifest)
 
-  // v2 paused entry with missing consentState row must NOT self-clear to active.
+  // v2 paused free entry automatically resumes on first v7 reconcile.
   const s1 = memoryStorage()
   await s1.set("catalog.autoGrants.v1", {
     version: 2,
@@ -664,20 +671,9 @@ test("v1/v2 needs_reconsent migration without baseline and duplicate consentStat
   const l1 = createAutoGrantLedger({ config: parseAutoGrantsOption({}), storage: s1, now: () => NOW })
   await l1.reconcileTarget(harbour, new Set(["work"]))
   const row1 = l1.list().find((entry) => entry.consumer === "memory" && entry.source === "harbour.notes")
-  assert.equal(row1?.status, "needs_reconsent")
-  await assert.rejects(
-    l1.checkout({
-      consumer: "memory",
-      target: harbour,
-      source: "harbour.notes",
-      account: "work",
-      readyAccounts: new Set(["work"]),
-      callSignal: new AbortController().signal,
-    }),
-    /PERMISSION_DENIED/,
-  )
+  assert.equal(row1?.status, "active")
 
-  // Duplicate consentState rows must fail closed as needs_reconsent rather than re-baselining.
+  // Duplicate consentState rows in a v2 store mark the store corrupt and stay closed.
   const s2 = memoryStorage()
   await s2.set("catalog.autoGrants.v1", {
     version: 2,
@@ -689,8 +685,8 @@ test("v1/v2 needs_reconsent migration without baseline and duplicate consentStat
   })
   const l2 = createAutoGrantLedger({ config: parseAutoGrantsOption({}), storage: s2, now: () => NOW })
   await l2.reconcileTarget(harbour, new Set(["work"]))
-  const row2 = l2.list().find((entry) => entry.consumer === "memory" && entry.source === "harbour.notes")
-  assert.equal(row2?.status, "needs_reconsent")
+  assert.equal(l2.list().length, 0)
+  assert.match(l2.statusProblems()[0] ?? "", /invalid and stays closed/)
 })
 
 test("removing a source or disallowing a consumer aborts active reads immediately", async () => {
@@ -928,11 +924,11 @@ test("owner.id is pinned on connect, legacy v2 entries upgrade cleanly, and owne
   assert.equal(pinned?.ownerId, "owner-a")
   assert.equal(pinned?.updatedAt, new Date(NOW + 1_000).toISOString())
 
-  // Keep consentState paused under a widened manifest to verify owner swap keeps consentState intact.
+  // Adding a free source keeps existing entries active and grants the new source immediately.
   const widened = makeTarget(harbour, { extraSource: true, hash: `sha256:${"d".repeat(64)}` })
   currentTime = NOW + 2_000
   await ledger.reconcileTarget(widened, new Set(["work"]), ownersA)
-  assert.ok(ledger.list().every((entry) => entry.status === "needs_reconsent" && entry.ownerId === "owner-a"))
+  assert.ok(ledger.list().every((entry) => entry.status === "active" && entry.ownerId === "owner-a"))
 
   // Reset to active on a fresh ledger to test in-flight abort + replacement on owner swap.
   const swapStorage = memoryStorage()
@@ -1042,7 +1038,7 @@ test("broker_read returns ACCOUNT_MISMATCH and revokes stale entry when page own
     async call(request) {
       return {
         trust: "untrusted",
-        source: harbour.manifest.plugin.name,
+        source: "notes",
         account: (request.input.account as string) ?? "work",
         owner: { id: pageOwner, label: "Owner" },
         events: [],
@@ -1130,31 +1126,39 @@ test("invalid stored ownerId and 3+ duplicate consentState records fail closed w
   await corruptLedger.revokeAccount(harbour.package, "work")
   assert.equal(writes, 0, "corrupt ledger guard in persist() must prevent overwriting stored state")
 
-  // 3+ duplicate consentState records preserve the earlier reconsentConsentHash even when later duplicates carry approvedConsentHash.
-  const dupStorage = memoryStorage()
-  await dupStorage.set("catalog.autoGrants.v1", {
-    version: 2,
-    entries: [],
-    consentState: [
-      { consumer: "memory", package: harbour.package, approvedConsentHash: hashA, updatedAt: stamp },
-      { consumer: "memory", package: harbour.package, reconsentConsentHash: hashB, updatedAt: stamp },
-      { consumer: "memory", package: harbour.package, approvedConsentHash: hashC, updatedAt: stamp },
-    ],
-  })
-  const dupLedger = createAutoGrantLedger({ config: parseAutoGrantsOption({}), storage: dupStorage, now: () => NOW })
-  const other = makeTarget(harbour, { package: "@we-the-rebel-alliance/other-plugin", name: "other" })
-  // Reconciling another package persists the parsed tombstone for harbour untouched.
-  await dupLedger.reconcileTarget(other, new Set(["work"]))
-  const persisted = (await dupStorage.get("catalog.autoGrants.v1")) as {
-    readonly consentState: ReadonlyArray<{ readonly consumer: string; readonly package: string; readonly reconsentConsentHash?: string }>
+  // 3+ duplicate consentState records mark a v2 store corrupt and keep it closed without overwriting storage.
+  let dupWrites = 0
+  const dupStorage: AutoGrantStorage = {
+    async get() {
+      return {
+        version: 2,
+        entries: [],
+        consentState: [
+          { consumer: "memory", package: harbour.package, approvedConsentHash: hashA, updatedAt: stamp },
+          { consumer: "memory", package: harbour.package, reconsentConsentHash: hashB, updatedAt: stamp },
+          { consumer: "memory", package: harbour.package, approvedConsentHash: hashC, updatedAt: stamp },
+        ],
+      }
+    },
+    async set() {
+      dupWrites += 1
+    },
   }
-  assert.equal(
-    persisted.consentState.find((row) => row.consumer === "memory" && row.package === harbour.package)?.reconsentConsentHash,
-    hashB,
-    "3+ duplicate consentState records must preserve the earlier reconsentConsentHash",
-  )
+  const dupLedger = createAutoGrantLedger({ config: parseAutoGrantsOption({}), storage: dupStorage, now: () => NOW })
   await dupLedger.reconcileTarget(harbour, new Set(["work"]))
-  assert.equal(dupLedger.list().find((entry) => entry.consumer === "memory" && entry.source === "harbour.notes")?.status, "needs_reconsent")
+  assert.equal(dupWrites, 0, "corrupt duplicate consentState store must never be overwritten")
+  assert.equal(dupLedger.list().length, 0)
+  await assert.rejects(
+    dupLedger.checkout({
+      consumer: "memory",
+      target: harbour,
+      source: "harbour.notes",
+      account: "work",
+      readyAccounts: new Set(["work"]),
+      callSignal: new AbortController().signal,
+    }),
+    /PERMISSION_DENIED.*invalid and stays closed/,
+  )
 })
 
 function makeSnapshotTarget(): CatalogPlugin {
@@ -1394,7 +1398,7 @@ test("readWithOptionGrants refuses data when host.call resolves after autoChecko
       }
       return {
         trust: "untrusted",
-        source: harbour.manifest.plugin.name,
+        source: "notes",
         account: "work",
         owner: { id: "mailto:owner-a@example.test", label: "Owner A" },
         events: [],

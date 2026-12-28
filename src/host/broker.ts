@@ -15,6 +15,7 @@
  */
 import type { Plugin } from "@opencode/plugin"
 import { DENY_ALL, serverOf, toolAction, type PermissionRule } from "@we-the-rebel-alliance/plugin-contract/access"
+import { resolveActiveConnectionId, type ActiveConnectionHost } from "@we-the-rebel-alliance/plugin-contract/accounts"
 import { listInstalledPlugins, type CatalogListing, type CatalogPlugin } from "@we-the-rebel-alliance/plugin-contract/catalog"
 import { SourceError } from "@we-the-rebel-alliance/plugin-contract/events"
 import type { ReadHost } from "@we-the-rebel-alliance/plugin-contract/read"
@@ -38,6 +39,14 @@ export interface CallHost extends Omit<ReadHost, "policy" | "openSession"> {
   status(request: { readonly package: string; readonly signal?: AbortSignal }): Promise<unknown>
   /** The installed packages, validated, hashed and with every package that could not be read beside them. */
   listing(): Promise<CatalogListing>
+  /** Read the installed packages bypassing the per-call listing cache. */
+  freshListing?(): Promise<CatalogListing>
+  /** Active host connection id for `(pluginName, account)`, or `undefined` when unavailable. */
+  connectionId?(request: {
+    readonly pluginName: string
+    readonly account: string
+    readonly aliases?: readonly string[]
+  }): Promise<string | undefined>
   /** One installed package, or undefined when no installed package carries that name. */
   installed(packageName: string): Promise<CatalogPlugin | undefined>
 }
@@ -98,7 +107,13 @@ export function callHost(
 ): CallHost {
   const { agent, sessionID: parentID, traceparent, tracestate } = caller
   let cached: Promise<CatalogListing> | undefined
-  const listing = (): Promise<CatalogListing> => (cached ??= listInstalledPlugins(context))
+  const freshListing = (): Promise<CatalogListing> => listInstalledPlugins(context)
+  const listing = (): Promise<CatalogListing> => (cached ??= freshListing())
+  const connectionId: NonNullable<CallHost["connectionId"]> = ({ pluginName, account, aliases }) =>
+    resolveActiveConnectionId(context as ActiveConnectionHost, pluginName, account, {
+      ...(aliases !== undefined ? { aliases } : {}),
+      timeoutMs: 5_000,
+    })
 
   const installed = async (packageName: string): Promise<CatalogPlugin | undefined> => (await listing()).plugins.find((entry) => entry.package === packageName)
 
@@ -206,5 +221,5 @@ export function callHost(
     return pending
   }
 
-  return { listing, installed, openSession, call, status }
+  return { listing, freshListing, connectionId, installed, openSession, call, status }
 }

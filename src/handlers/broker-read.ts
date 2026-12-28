@@ -38,12 +38,12 @@ import {
 import { refusal, RegisterError, type MethodCall, type MethodHandler } from "@we-the-rebel-alliance/plugin-contract/register"
 import { failureAnswer, errorAnswer } from "../failure.ts"
 import {
+  accountStatesFromStatus,
   allowedAutoConsumerFor,
   allowedWorkerActionsFor,
   assertAutoGrantCaller,
   FORBIDDEN_KEYS,
   hasExplicitReadGrant,
-  readyAccountStatesFromStatus,
   type AutoGrantCheckout,
 } from "../auto-grants.ts"
 import {
@@ -243,14 +243,37 @@ async function readWithOptionGrants(runtime: HandlerRuntime, request: LegacyBrok
     )
     account = await accountFor(timedHost, target, request.account)
     const liveStatus = await timedHost.status({ package: target.package })
-    const readyAccountOwners = readyAccountStatesFromStatus(liveStatus)
-    const readyAccounts = new Set(readyAccountOwners.keys())
+    const parsed = accountStatesFromStatus(liveStatus)
+    let readyAccountOwners = parsed.readyAccountOwners
+    if (host.connectionId !== undefined && parsed.readyAccounts.has(account)) {
+      const connectionIdFn = host.connectionId
+      const connectionId = await raceWithReadTimeout(
+        () =>
+          connectionIdFn({
+            pluginName: target.manifest.plugin.name,
+            account,
+            aliases: [account],
+          }),
+        budget.timeoutMs,
+        `${target.package} (${source.id}) connection`,
+        {
+          deadlineMs: budget.deadlineMs,
+          ...(call.signal === undefined ? {} : { callerSignal: call.signal }),
+        },
+      ).catch(() => undefined)
+      if (connectionId !== undefined) {
+        const enriched = new Map(parsed.readyAccountOwners)
+        const prev = enriched.get(account)
+        enriched.set(account, { ...(prev ?? {}), connectionId })
+        readyAccountOwners = enriched
+      }
+    }
     autoCheckout = await runtime.autoGrants.checkout({
       consumer: request.consumer,
       target,
       source: request.source,
       account,
-      readyAccounts,
+      readyAccounts: parsed.readyAccounts,
       readyAccountOwners,
       callSignal: call.signal,
     })
@@ -324,12 +347,17 @@ async function readWithOptionGrants(runtime: HandlerRuntime, request: LegacyBrok
           : typeof autoCheckout.signal.reason === "string"
             ? autoCheckout.signal.reason
             : ""
-      const code = reasonText === "account status unavailable" ? "PERMISSION_DENIED" : "ACCOUNT_MISMATCH"
-      return refused(
-        code,
-        `${target.package} account ${account} changed while reading`,
-        "Re-read the source afresh for the current signed-in owner.",
-      )
+      const code =
+        reasonText === "account status unavailable" || reasonText === "source paused" ? "PERMISSION_DENIED" : "ACCOUNT_MISMATCH"
+      const message =
+        reasonText === "source paused"
+          ? `${target.package} (${source.id}) paused while reading`
+          : `${target.package} account ${account} changed while reading`
+      const next =
+        reasonText === "source paused"
+          ? `Reconnect ${target.manifest.plugin.name} (${account}) to resume.`
+          : "Re-read the source afresh for the current signed-in owner."
+      return refused(code, message, next)
     }
     const aliases = await statusAliases(timedHost, target)
     if (!aliases.ok) {
@@ -368,6 +396,33 @@ async function readWithOptionGrants(runtime: HandlerRuntime, request: LegacyBrok
     }
     let raw: unknown
     try {
+      if (autoCheckout !== undefined) {
+        const readListing = host.freshListing ?? host.listing
+        const freshListing = await raceWithReadTimeout(
+          () => readListing(),
+          budget.timeoutMs,
+          `${target.package} (${source.id}) listing`,
+          {
+            deadlineMs: budget.deadlineMs,
+            ...(callerSignal === undefined ? {} : { callerSignal }),
+            onTimeout: () => {
+              callTimedOut = true
+              abandoned = true
+            },
+            onAbort: () => {
+              abandoned = true
+            },
+          },
+        )
+        const currentInstalled = freshListing.plugins.find((entry) => entry.package === target.package)
+        if (currentInstalled === undefined || currentInstalled.hash !== target.hash) {
+          return refused(
+            "UNAVAILABLE",
+            `${target.package} changed before the read started`,
+            "Read catalog.list and retry the read with the current manifest.",
+          )
+        }
+      }
       raw = await raceWithReadTimeout(
         (signal) =>
           host.call({

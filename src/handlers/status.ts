@@ -19,11 +19,21 @@ export function statusHandler(runtime: HandlerRuntime): MethodHandler {
     input: EMPTY,
     output: STATUS_SCHEMA,
     async run(_input, call) {
+      let problems: string[] = []
+      if (runtime.autoGrants?.config.enabled) {
+        try {
+          await runtime.autoGrants.load()
+          problems = [...runtime.autoGrants.statusProblems()]
+        } catch {
+          problems = ["Stored automatic grant state could not be read and stays closed. Check storage or add options.grants."]
+        }
+      }
       return statusAnswer({
         manifest: runtime.manifest,
         version: runtime.version,
         hostVersion: runtime.hostVersion,
         accounts: NO_ACCOUNTS,
+        ...(problems.length === 0 ? {} : { problems }),
         unguardedAgents: await call.unguardedAgents(),
       })
     },
