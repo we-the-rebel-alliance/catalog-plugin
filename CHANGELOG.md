@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.0.0-beta.6 (2026-12-28)
+
+- **Contract:** moves to `plugin-contract` v0.0.0-beta.8, commit `e8a2dbce6b531a683e8015b1d7c0f1b91029b831`, accepting `failed[].kept: true` and `refused[].reason: "unreadable"` on `events` pages and `dailyLimit` (`{ limit, unit }` and `{ required: true, unit, fields }`) on source manifests in `catalog.list` and `catalog.broker_read`.
+- **Broker read session marker:** passes `metadata: { ephemeral: true }` when opening fenced `broker_read` sessions on both the `options.grants` / auto-grant path and the trusted host authority path, keeping the marker on `status` probe sessions while leaving `broker_act` and `broker_act_commit` sessions without forced `metadata`.
+- **Bundle and notices:** rebuilds `dist/index.js` and updates `NOTICE` for `@we-the-rebel-alliance/plugin-contract` 0.0.0-beta.8.
+- **Release metadata:** updates the version, install pins, conformance fixture and tests to `0.0.0-beta.6`.
+
 ## 0.0.0-beta.5 (2026-12-28)
 
 - **Status session rules:** allows exact `<pluginID>_<operation>` tool actions declared under a plugin's `methods.status.operations` inside the fenced status session, keeping `DENY_ALL` as rule 0 and `<pluginID>.status` as rule 1. Scopes bare operations strictly to the exact `default` server `<pluginID>` (non-default aliases are not guessed from `mcp.list()`), validates bare names against `/^[A-Za-z][A-Za-z0-9_-]{0,199}$/`, skips duplicates, and never emits wildcard rules for dotted operations.
