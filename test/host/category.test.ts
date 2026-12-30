@@ -13,6 +13,7 @@ import { test } from "node:test"
 import { fileURLToPath } from "node:url"
 import { listInstalledPlugins } from "@we-the-rebel-alliance/plugin-contract/catalog"
 import { checkManifest, readInstalledManifest } from "@we-the-rebel-alliance/plugin-contract/manifest"
+import { checkManifest as checkManifestWithOlderReader } from "plugin-contract-older-reader/manifest"
 
 const fixtures = fileURLToPath(new URL("../fixtures", import.meta.url))
 const vendorManifests = join(fixtures, "vendor-manifests")
@@ -93,6 +94,29 @@ test("the v2 examples validate, and catalog.list keeps every declared category",
     for (const source of plugin.manifest.sources) if (source.category !== undefined) categories.push([source.id, source.category])
     assert.ok(Object.keys(categoriesOf({ sources: plugin.manifest.sources })).length > 0, `${plugin.package} lists declared categories`)
     assert.deepEqual(Object.fromEntries(categories), categoriesOf({ sources: plugin.manifest.sources }))
+  }
+})
+
+test("a dynamic account declaration is read by the current reader and refused by the older strict reader", () => {
+  const fixture = fixtureOf("gws-plugin-0.1.3.json")
+  assert.equal(fixture.name, "@we-the-rebel-alliance/gws-plugin")
+  assert.equal(fixture.version, "0.1.3")
+  assert.equal(fixture.capabilities.version, 2)
+  const dynamicProfile = (fixture.capabilities as { readonly accounts?: { readonly dynamicProfile?: unknown } }).accounts?.dynamicProfile
+  assert.ok(dynamicProfile !== undefined, "the packed declaration carries a dynamic account profile schema")
+  const current = checkManifest(fixture.capabilities)
+  assert.equal(current.ok, true, current.ok ? "" : current.problems.join("; "))
+  if (current.ok) {
+    assert.deepEqual(current.value.accounts?.dynamicProfile, dynamicProfile)
+    assert.ok(current.value.actions.some((action) => action.id === "gws.mail.send"), "the packed action ids survive validation")
+  }
+  const older = checkManifestWithOlderReader(fixture.capabilities)
+  assert.equal(older.ok, false, "the older strict reader refuses the dynamic account declaration")
+  if (!older.ok) {
+    assert.ok(
+      older.problems.some((problem) => /capabilities\.accounts\.dynamicProfile: is not a key the manifest defines/.test(problem)),
+      older.problems.join("; "),
+    )
   }
 })
 

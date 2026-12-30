@@ -1,9 +1,10 @@
 /**
  * The real OpenCode 2.6.7 host for the catalog's host tests.
  *
- * The harness lays four real plugins into a temporary OpenCode cache: the contract's Harbour, Glyph and Trellis
- * examples, and the Brass test target. It starts the embedded `@opencode/sdk` host with them in its config and loads the
- * built catalog (`dist/index.js`) as an SDK plugin. Trellis is the contract's own package whose events source declares
+ * The harness lays five real plugins into a temporary OpenCode cache: the contract's Harbour, Glyph and Trellis
+ * examples, the Brass test target and the synthetic Slate dynamic-account target. It starts the embedded
+ * `@opencode/sdk` host with them in its config and loads the catalogue bundle (the checkout `dist/index.js` by default,
+ * or an extracted packed bundle when a test asks) as an SDK plugin. Trellis is the contract's own package whose events source declares
  * `category: chat`, so the listing has one real source category to carry through. The harness then drives the catalog
  * over the real RPC door, answers a permission ask where an app would, and records the events the catalog emits.
  *
@@ -28,6 +29,7 @@ export const PACKAGES = {
   glyph: "@we-the-rebel-alliance/glyph-plugin",
   brass: "@we-the-rebel-alliance/brass-plugin",
   trellis: "@we-the-rebel-alliance/trellis-plugin",
+  slate: "@we-the-rebel-alliance/slate-plugin",
 } as const
 
 /** The verified host caller the catalog sees when a host test does not name one. */
@@ -54,10 +56,12 @@ export interface Harness {
   readonly directory: string
   /** The temporary OpenCode cache the packages are installed in. */
   readonly cache: string
+  /** The actual OpenCode plugin context the wrapped catalogue was set up with, for real-reader compatibility checks. */
+  readonly context: unknown
   /** A fresh session; the default names the `build` agent, and `{}` names none. */
   session(options?: { readonly agent?: string }): Promise<string>
   /** Call one catalog RPC method; `answerAsk` answers the confirmation ask an app would answer. */
-  call(method: string, input: unknown, options?: { readonly sessionID?: string; readonly answerAsk?: boolean }): Promise<RpcResult>
+  call(method: string, input: unknown, options?: { readonly sessionID?: string; readonly answerAsk?: boolean | "once" | "always" | "reject" }): Promise<RpcResult>
   /** Call one installed target's own RPC method through the host, to inspect its state after a denial. */
   callPlugin(rpcID: string, method: string, input: unknown): Promise<RpcResult>
   /** Add one SDK plugin to the running host, as an install would change the inventory. */
@@ -138,6 +142,7 @@ function prepareCache(): string {
   install(cache, PACKAGES.harbour, join(examples, "integration"))
   install(cache, PACKAGES.glyph, join(examples, "tools"))
   install(cache, PACKAGES.brass, join(here, "test", "fixtures", "brass-plugin"))
+  install(cache, PACKAGES.slate, join(here, "test", "fixtures", "slate-plugin"))
   install(cache, PACKAGES.trellis, join(examples, "mcp"))
   process.once("exit", () => rmSync(cache, { recursive: true, force: true }))
   sharedCache = cache
@@ -161,9 +166,10 @@ function withOptions(context: unknown, options: Readonly<Record<string, unknown>
 export interface InstalledTargets {
   readonly harbour: InstalledManifest
   readonly brass: InstalledManifest
+  readonly slate: InstalledManifest
 }
 
-/** Start the real host with the three installed packages and the catalog's built bundle. */
+/** Start the real host with the installed packages and the catalogue bundle. */
 export async function startHost(options: {
   readonly grant: GrantKey
   readonly catalogOptions?: Readonly<Record<string, unknown>>
@@ -175,6 +181,8 @@ export async function startHost(options: {
   readonly spend?: HostSpendAuthority | ((invocation: HostInvocation) => HostSpendAuthority | undefined)
   /** Install the private trusted host authority provider before setup; false proves production fail-closed. */
   readonly installAuthority?: boolean
+  /** The catalogue bundle to load; defaults to the checkout `dist/index.js`, tests may pass an extracted packed bundle. */
+  readonly catalogBundle?: string
 }): Promise<Harness> {
   const cache = prepareCache()
   const directory = mkdtempSync(join(tmpdir(), "catalog-project-"))
@@ -187,7 +195,7 @@ export async function startHost(options: {
     }
     const catalogOptions = { ...(options.catalogOptions ?? {}) }
     const principal = options.principal === undefined ? HOST_PRINCIPAL : options.principal
-    const grants = options.grants === undefined ? [] : options.grants({ harbour: installed(PACKAGES.harbour), brass: installed(PACKAGES.brass) })
+    const grants = options.grants === undefined ? [] : options.grants({ harbour: installed(PACKAGES.harbour), brass: installed(PACKAGES.brass), slate: installed(PACKAGES.slate) })
     const cursors = memoryCursorStore()
     const authorityProvider: HostAuthorityProvider = {
       authorize(invocation) {
@@ -211,13 +219,15 @@ export async function startHost(options: {
         { package: PACKAGES.harbour, options: { accounts: { work: { workspace: "research" }, personal: { workspace: "home" } } } },
         { package: PACKAGES.glyph, options: {} },
         { package: PACKAGES.brass, options: { grant: { kid: options.grant.kid, publicKey: options.grant.publicKey, ...(options.grant.revoked === undefined ? {} : { revoked: options.grant.revoked }) } } },
+        { package: PACKAGES.slate, options: { accounts: { work: { mode: "interactive" }, personal: { mode: "broker", access: "write" } }, grant: { kid: options.grant.kid, publicKey: options.grant.publicKey, ...(options.grant.revoked === undefined ? {} : { revoked: options.grant.revoked }) } } },
         { package: PACKAGES.trellis, options: {} },
       ],
     }
 
     // After this point @opencode/util may be imported, so the temporary cache above is the one it reads.
     const sdk = (await import("@opencode/sdk")) as { readonly OpenCode: { create(options: Record<string, unknown>): Promise<SdkHost> } }
-    const catalogModule = (await import(pathToFileURL(join(here, "dist", "index.js")).href)) as {
+    const catalogBundle = options.catalogBundle ?? join(here, "dist", "index.js")
+    const catalogModule = (await import(pathToFileURL(catalogBundle).href)) as {
       readonly default: Definition
       readonly createHostAuthorityRegistration?: (provider: HostAuthorityProvider) => { install(context: object): void }
     }
@@ -225,10 +235,12 @@ export async function startHost(options: {
 
     let active = false
     let failure: string | undefined
+    let hostContext: unknown
     const wrapper: Definition = {
       id: definition.id,
       async setup(context) {
         try {
+          hostContext = context
           const pluginContext = withOptions(context, catalogOptions)
           if (options.installAuthority !== false) {
             if (typeof catalogModule.createHostAuthorityRegistration !== "function") {
@@ -282,7 +294,7 @@ export async function startHost(options: {
       return created.id
     }
 
-    const call = async (method: string, input: unknown, callOptions: { readonly sessionID?: string; readonly answerAsk?: boolean } = {}): Promise<RpcResult> => {
+    const call = async (method: string, input: unknown, callOptions: { readonly sessionID?: string; readonly answerAsk?: boolean | "once" | "always" | "reject" } = {}): Promise<RpcResult> => {
       const sessionID = callOptions.sessionID ?? (await session())
       const pending = host.rpc
         .call({ rpcID: definition.id, method, input: { sessionID, input }, location: { directory } })
@@ -291,12 +303,13 @@ export async function startHost(options: {
           const data = record.data ?? {}
           return { ok: false, code: typeof data.code === "string" ? data.code : "UNAVAILABLE", message: typeof record.message === "string" ? record.message : String(error) }
         })
-      if (callOptions.answerAsk !== true) return await pending
+      if (callOptions.answerAsk === undefined || callOptions.answerAsk === false) return await pending
       const ask = await Promise.race([
         waitFor(async () => (await host.permission.list({ sessionID })).find((request) => request.action === `${definition.id}.${method}`), 5_000),
         pending.then(() => undefined, () => undefined),
       ])
-      if (ask !== undefined) await host.permission.reply({ sessionID, requestID: ask.id, decision: "once" })
+      const decision = callOptions.answerAsk === "reject" ? "reject" : callOptions.answerAsk === "always" ? "always" : "once"
+      if (ask !== undefined) await host.permission.reply({ sessionID, requestID: ask.id, decision })
       return await pending
     }
 
@@ -319,6 +332,7 @@ export async function startHost(options: {
     return {
       directory,
       cache,
+      context: hostContext,
       session,
       call,
       callPlugin,

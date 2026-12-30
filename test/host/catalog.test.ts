@@ -33,7 +33,11 @@ let listing: {
     readonly package: string
     readonly version: string
     readonly hash: string
-    readonly manifest: { readonly sources: readonly { readonly id: string; readonly category?: string }[] }
+    readonly manifest: {
+      readonly accounts?: { readonly dynamicProfile?: unknown }
+      readonly actions: readonly { readonly id: string }[]
+      readonly sources: readonly { readonly id: string; readonly category?: string }[]
+    }
     readonly status: { readonly ok: boolean; readonly status?: { readonly name?: string; readonly state?: string } }
   }[]
   readonly problems: readonly { readonly target: string; readonly problems: readonly string[] }[]
@@ -139,7 +143,7 @@ test("catalog.list sees the examples installed in a temp cache, with each plugin
   listing = answer.output as typeof listing
   assert.equal(listing.trust, "untrusted")
   const packages = listing.plugins.map((plugin) => plugin.package).sort()
-  assert.deepEqual(packages, [PACKAGES.brass, PACKAGES.glyph, PACKAGES.harbour, PACKAGES.trellis].sort())
+  assert.deepEqual(packages, [PACKAGES.brass, PACKAGES.glyph, PACKAGES.harbour, PACKAGES.slate, PACKAGES.trellis].sort())
   for (const plugin of listing.plugins) {
     assert.equal(plugin.status.ok, true, `${plugin.package}'s status is readable`)
     assert.equal(plugin.status.status?.name, plugin.package.split("/")[1]?.replace("-plugin", ""))
@@ -147,11 +151,25 @@ test("catalog.list sees the examples installed in a temp cache, with each plugin
   const harbour = listed(PACKAGES.harbour)
   assert.equal(harbour.status.status?.state, "ready")
   assert.equal(listed(PACKAGES.brass).status.status?.state, "ready")
+  const slate = listed(PACKAGES.slate)
+  assert.equal(slate.version, "1.2.3")
+  assert.equal(slate.status.status?.state, "ready")
+  assert.ok(slate.manifest.accounts?.dynamicProfile !== undefined, "the dynamic account profile declaration is read")
+  assert.ok(slate.manifest.actions.some((action) => action.id === "slate.note"), "the declared action id is listed")
   // Trellis is the contract's MCP example: it configures no account here, so its own status names the sign-in it needs.
   // The listing still carries it, and its manifest is what this file reads.
   assert.ok(["ready", "needs_sign_in", "error"].includes(listed(PACKAGES.trellis).status.status?.state ?? ""), "Trellis reports its own state")
-  assert.equal(listing.plugins.length, 4)
-  assert.deepEqual(listing.plugins.map((plugin) => plugin.version), listing.plugins.map(() => "0.0.0"))
+  assert.equal(listing.plugins.length, 5)
+  assert.deepEqual(
+    Object.fromEntries(listing.plugins.map((plugin) => [plugin.package, plugin.version])),
+    {
+      [PACKAGES.brass]: "0.0.0",
+      [PACKAGES.glyph]: "0.0.0",
+      [PACKAGES.harbour]: "0.0.0",
+      [PACKAGES.slate]: "1.2.3",
+      [PACKAGES.trellis]: "0.0.0",
+    },
+  )
   assert.equal(listing.plugins.some((plugin) => "directory" in plugin), false, "the listing exposes no local filesystem path")
 })
 
@@ -203,6 +221,9 @@ test("broker.read reads a plugin's source for a consumer, and refuses a request 
 
   const otherManifest = refused(await harness.call("broker_read", { request: { ...request, manifestHash: `sha256:${"0".repeat(64)}` } }))
   assert.deepEqual([otherManifest.offered, otherManifest.ok, otherManifest.code], [true, false, "PERMISSION_DENIED"])
+
+  const otherVersion = refused(await harness.call("broker_read", { request: { ...request, version: "9.9.9" } }))
+  assert.deepEqual([otherVersion.offered, otherVersion.ok, otherVersion.code], [true, false, "PERMISSION_DENIED"])
 
   const staleGrant = refused(await harness.call("broker_read", { request: { ...request, grantId: "grn_stale" } }))
   assert.deepEqual([staleGrant.offered, staleGrant.ok, staleGrant.code], [true, false, "PERMISSION_DENIED"])

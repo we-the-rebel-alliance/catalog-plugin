@@ -1,0 +1,233 @@
+{
+  "name": "@we-the-rebel-alliance/slate-plugin",
+  "version": "1.2.3",
+  "private": true,
+  "type": "module",
+  "description": "Synthetic target for catalog-plugin's host tests: dynamic account profiles, one optional-account action and a counted write log.",
+  "exports": {
+    "./server": "./index.js"
+  },
+  "capabilities": {
+    "version": 2,
+    "plugin": {
+      "name": "slate",
+      "title": "Slate",
+      "summary": "A test target: one note, planned and committed under a host-signed action grant, with a counted write log.",
+      "vendor": {
+        "id": "slate",
+        "name": "Slate",
+        "domain": "slate.example"
+      },
+      "icons": [
+        {
+          "src": "assets/icon.svg",
+          "type": "image/svg+xml"
+        }
+      ],
+      "host": {
+        "opencode": "2.6.7",
+        "tested": []
+      }
+    },
+    "accounts": {
+      "via": "integration",
+      "profile": {
+        "$ref": "#/options/properties/accounts/additionalProperties"
+      },
+      "dynamicProfile": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "interactive",
+              "broker"
+            ],
+            "default": "interactive",
+            "description": "interactive signs in through OpenCode and holds the OAuth grant; broker fetches short-lived tokens from the host connector-token broker."
+          },
+          "access": {
+            "type": "string",
+            "enum": [
+              "read",
+              "write"
+            ],
+            "default": "read",
+            "description": "Access level for the added account, bounded by the first configured account."
+          },
+          "scopes": {
+            "type": "array",
+            "maxItems": 64,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            },
+            "description": "Optional subset of scopes allowed on the first configured account."
+          }
+        }
+      },
+      "owner": "mailto"
+    },
+    "options": {
+      "type": "object",
+      "properties": {
+        "access": {
+          "type": "string",
+          "enum": [
+            "all",
+            "ask-changes",
+            "read-only"
+          ],
+          "default": "all",
+          "description": "How much the plugin's methods may do."
+        },
+        "allowUntestedHost": {
+          "type": "boolean",
+          "default": false,
+          "description": "Reserved. The beta requires OpenCode 2.6.7."
+        },
+        "accounts": {
+          "type": "object",
+          "description": "One profile per account alias.",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "interactive",
+                  "broker"
+                ],
+                "default": "interactive"
+              },
+              "access": {
+                "type": "string",
+                "enum": [
+                  "read",
+                  "write"
+                ],
+                "default": "read"
+              },
+              "scopes": {
+                "type": "array",
+                "maxItems": 64,
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256
+                }
+              }
+            }
+          }
+        },
+        "grant": {
+          "type": "object",
+          "description": "The host public key this test target verifies action grants with.",
+          "properties": {
+            "kid": {
+              "type": "string"
+            },
+            "publicKey": {
+              "type": "string"
+            },
+            "revoked": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "kid",
+            "publicKey"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "grant"
+      ],
+      "additionalProperties": false
+    },
+    "methods": {
+      "status": {
+        "class": "read",
+        "accounts": "none"
+      },
+      "probe": {
+        "class": "read",
+        "accounts": "optional",
+        "operations": [
+          "slate.account.get"
+        ]
+      },
+      "read_count": {
+        "class": "read",
+        "accounts": "none"
+      },
+      "plan_note": {
+        "class": "read",
+        "plans": true,
+        "accounts": "optional",
+        "operations": [
+          "slate.notes.write"
+        ]
+      },
+      "save_note": {
+        "class": "write",
+        "commits": "plan_note",
+        "accounts": "none",
+        "operations": [
+          "slate.notes.write"
+        ]
+      }
+    },
+    "sources": [],
+    "actions": [
+      {
+        "id": "slate.note",
+        "title": "Save note",
+        "description": "Replace the Slate note with the reviewed text.",
+        "reversible": false,
+        "effects": [
+          "notify"
+        ],
+        "preview": "plan_note",
+        "commit": "save_note",
+        "input": {
+          "type": "object",
+          "properties": {
+            "text": {
+              "type": "string",
+              "title": "Note text"
+            }
+          },
+          "required": [
+            "text"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "text": {
+              "type": "string"
+            },
+            "account": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "text",
+            "account"
+          ],
+          "additionalProperties": false
+        }
+      }
+    ],
+    "events": {}
+  }
+}
