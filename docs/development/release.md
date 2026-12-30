@@ -1,12 +1,12 @@
 # Release
 
-A release is a tag, not an npm package. A consumer pins the beta tag
-`github:we-the-rebel-alliance/catalog-plugin#v0.0.0-beta.8`, and the tag's committed `dist/index.js` is what it installs,
-with no build and no runtime dependency. `v0.0.0-beta.8` is a beta release for OpenCode 2.6.7.
+A release is a tag, not an npm package. A consumer pins the tag
+`github:we-the-rebel-alliance/catalog-plugin#v0.0.9`, and the tag's committed `dist/index.js` is what it installs,
+with no build and no runtime dependency. `v0.0.9` is a release for OpenCode 2.6.7.
 
 ## Prepare it
 
-A release is prepared in one pull request, `chore(release): prepare vX.Y.Z` (for a beta, `0.0.N-beta`):
+A release is prepared in one pull request, `chore(release): prepare vX.Y.Z`:
 
 1. Set the version in `package.json` and `package-lock.json`.
 2. Add the section to `CHANGELOG.md`.
@@ -18,8 +18,8 @@ A release is prepared in one pull request, `chore(release): prepare vX.Y.Z` (for
 An annotated tag `v<version>` on a green commit of `master` starts `release.yml`:
 
 ```sh
-git tag -a v0.0.0-beta.8 -m "v0.0.0-beta.8"
-git push origin v0.0.0-beta.8
+git tag -a v0.0.9 -m "v0.0.9"
+git push origin v0.0.9
 ```
 
 ## What the workflow does
@@ -39,7 +39,7 @@ The release is the tag and its GitHub Release. Nothing is published to npm; a co
 ## Install a release
 
 ```sh
-opencode plugin add github:we-the-rebel-alliance/catalog-plugin#v0.0.0-beta.8
+opencode plugin add github:we-the-rebel-alliance/catalog-plugin#v0.0.9
 ```
 
 Pin the tag: a Git install does not update by itself. The spec the release names is the one the README and the

@@ -2,8 +2,9 @@
  * The catalog's own access ceiling, on the real OpenCode 2.6.7 host.
  *
  * T1 proves the rules the catalog generates for each level. These tests prove the ceiling itself, on a running catalog:
- * at `read-only` the commit is refused before any target call even with a valid grant, and at `ask-changes` the same
- * commit runs only after the person's ask is answered. The read methods run at both levels.
+ * at `all` the commit runs under allow-by-default permissions without an ask, at `ask-changes` it runs only after the
+ * person's ask is answered, and at `read-only` it is refused before any target call even with a valid grant. The read
+ * methods run at every level.
  */
 import assert from "node:assert/strict"
 import { generateKeyPairSync, randomUUID } from "node:crypto"
@@ -61,6 +62,34 @@ async function previewAndGrant(harness: Harness): Promise<{ readonly request: Re
   })
   return { request: { ...base, planId: body.preview.planId, grant }, grant }
 }
+
+test("all runs the commit under allow-by-default permissions without an ask", async () => {
+  const harness = await startHost({
+    grant: { kid: KID, publicKey },
+    grants: ({ brass }) => [
+      {
+        consumer: CONSUMER,
+        principal: HOST_PRINCIPAL_ID,
+        tenant: HOST_TENANT_ID,
+        action: "brass.note",
+        account: "default",
+        manifestHash: brass.hash,
+      },
+    ],
+  })
+  open = harness
+  try {
+    const { request } = await previewAndGrant(harness)
+    const commit = await harness.call("broker_act_commit", { request })
+    assert.equal(commit.ok, true, commit.ok ? "" : commit.message)
+    const body = commit.ok ? (commit.output as { readonly phase: string; readonly result: { readonly output: { readonly text: string } } }) : undefined
+    assert.equal(body?.phase, "commit")
+    assert.equal(body?.result.output.text, "Access level")
+  } finally {
+    await harness.close()
+    open = undefined
+  }
+})
 
 test("read-only runs the reads and refuses the commit even with a valid grant", async () => {
   const harness = await startHost({

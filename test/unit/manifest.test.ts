@@ -21,7 +21,7 @@ const runtime: HandlerRuntime = {
 
 test("one name everywhere: package, plugin, RPC id, capability ids", () => {
   assert.equal(packageName, "@we-the-rebel-alliance/catalog-plugin")
-  assert.equal(version, "0.0.0-beta.8")
+  assert.equal(version, "0.0.9")
   assert.equal(manifest.version, 2)
   assert.equal(manifest.plugin.name, "catalog")
   assert.equal(manifest.plugin.host.opencode, "2.6.7")
@@ -46,7 +46,7 @@ test("every method takes no account, and only the commit is a change", () => {
     assert.equal(item.accounts, "none", `${method} takes no account`)
     if (method === "broker_act_commit") {
       assert.equal(item.class, "write")
-      assert.equal(item.effect, "ask")
+      assert.equal(item.effect, undefined, "allow-by-default permissions need no effect narrowing")
     } else {
       assert.equal(item.class, "read", `${method} is a read`)
     }
@@ -54,9 +54,11 @@ test("every method takes no account, and only the commit is a change", () => {
 })
 
 test("the catalogue declares no source and no action, and one bus event", () => {
-  // `broker_act` forwards the target's own preview and `broker_act_commit` forwards its plan id and grant inside
-  // `input.request`. A section 8 action needs `plans: true`, `commits: "broker_act"` and a `{ planId }` commit input,
-  // which would replace that protocol. The issue records this as waiting on an owner and contract ruling.
+  // The audit against plugin-contract v0.8.3 keeps both empty. `catalog.installed` would need a registry or extension
+  // snapshot output, but `catalog.list` is the contract's CatalogListing (not a snapshot `{ data, asOf }` answer) and
+  // the catalogue has no provider, account or source to grant. `broker_act` and `broker_act_commit` forward the
+  // target's own preview and plan inside `input.request`; a section 8 action needs a source, static effects and a
+  // `{ planId }` commit input, which would replace that protocol rather than describe it.
   assert.deepEqual(manifest.sources, [])
   assert.deepEqual(manifest.actions, [])
   assert.deepEqual(Object.keys(manifest.events), ["changed"])

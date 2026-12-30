@@ -361,8 +361,9 @@ test("broker_act and broker_act_commit refuse unauthorized options.grants calls 
   }
 })
 
-test("manifest keeps options.grants and broker_act_commit effect ask", () => {
+test("manifest keeps options.grants and broker_act_commit is a write with no effect narrowing", () => {
   const properties = manifest.options.properties as Record<string, unknown> | undefined
   assert.ok(properties !== undefined && "grants" in properties)
-  assert.equal(manifest.methods.broker_act_commit?.effect, "ask")
+  assert.equal(manifest.methods.broker_act_commit?.class, "write")
+  assert.equal(manifest.methods.broker_act_commit?.effect, undefined)
 })

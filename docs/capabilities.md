@@ -130,8 +130,9 @@ with its own authority, the signed grant for exactly `{ planId }`, and passes th
 
 The catalogue does not verify the grant, does not read its claims and keeps no copy. The target plugin's `register`
 verifies the audience, consumer, capability, action, account, manifest hash, input digest, lifetime, confirmation, key
-revocation state and single use, and spends the plan. On stock OpenCode there is no signed grant: the catalogue asks
-the person, and then the target plugin asks too. With a host authority, a commit without a verified caller or a signed
+revocation state and single use, and spends the plan. On stock OpenCode there is no signed grant: the catalogue
+forwards the commit under the person's access level and OpenCode rules, and the target plugin's own access and rules
+apply too. With a host authority, a commit without a verified caller or a signed
 grant is refused. A stale manifest, a foreign action or a missing, expired or disabled grant is always refused before any
 target method call. A forged, revoked, replayed or
 wrong-plan grant is `GRANT_INVALID` from the target and writes nothing. A plan that already committed answers its first
@@ -147,11 +148,12 @@ post-dispatch refusals say not to retry automatically and to reconcile with the 
 uncertain. The target plugin and executing host own the plan, confirmation, provider call, replay protection and
 authoritative measurement; the catalogue keeps no plan, approves no bound of its own and never invents usage.
 
-The method is class `write` with `effect: ask`: it changes the target, and it always asks the person before forwarding.
-Under `access: read-only` it is off even with a valid grant. The call needs a session whose agent exists: the
-contract's register refuses a session that names no agent, before this handler runs. Any OpenCode client can answer the
-ask in that session; there is no catalogue-level grant verifier, and the target's grant is the confirmation of the actual
-write.
+The method is class `write`: it changes the target. Permissions are allowed by default under `access: all`;
+`ask-changes` asks the person before forwarding the commit, and `read-only` turns it off even with a valid grant. A
+method with `effect: deny` is off at every level, and a user OpenCode `ask` or `deny` rule always applies. The call
+needs a session whose agent exists: the contract's register refuses a session that names no agent, before this handler
+runs. Any OpenCode client can answer an ask in that session; there is no catalogue-level grant verifier, and the
+target's grant is the confirmation of the actual write.
 
 The catalogue declares `changed` for the installed set: the watcher emits it with `capability` `catalog.list`,
 `account` `default` and `reason` `installed` when the listing changes. A completed `broker_act_commit` does not emit a

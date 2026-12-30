@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.0.9 (2026-12-30)
+
+- Upgrade `plugin-contract` to v0.8.3 at commit `cccf84a31421717b335bde9f7d06bf86e5a863ec`, rebuild `dist/index.js` and update `NOTICE` for `plugin-contract` 0.8.3.
+- Move to allow-by-default permissions: under `options.access: "all"` every method runs, `ask-changes` asks for mutating methods, and `read-only` denies mutating methods. Remove the stale `effect: ask` narrowing from `broker_act_commit`; user OpenCode rules and `effect: deny` always apply.
+- Audit `sources` and `actions` against the contract: keep both empty because `catalog.list` is the contract's local `CatalogListing` rather than a provider snapshot source, and the broker preview and commit forward the target's own plan protocol rather than declaring a catalogue action.
+- Update the docs, skill, conformance fixture and tests for plain `v0.0.9` release tags and the access changes.
+
 ## 0.0.0-beta.8 (2026-12-28)
 
 - Upgrade `plugin-contract` to v0.8.2. The catalogue accepts manifests that declare `accounts.dynamicProfile`.
