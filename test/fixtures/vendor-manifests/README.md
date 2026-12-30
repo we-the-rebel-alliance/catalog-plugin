@@ -16,8 +16,9 @@ repository and ref it was copied from, so the test reads the shape a host really
 
 `gws-plugin-0.1.3.json` is a v2 declaration carrying `accounts.dynamicProfile`. The current contract reader accepts it;
 the older strict reader pinned as `plugin-contract-older-reader` (contract `0.0.0-beta.10`, commit
-`6c48f63f9b427b3c12ce24d6d0b32621a3e65b31`) refuses the unknown key. The test runs both readers over the same local
-package to make the mixed-version boundary visible.
+`6c48f63f9b427b3c12ce24d6d0b32621a3e65b31`) refuses the unknown key. The category test runs both readers' manifest
+validation over the fixture, and the packed host test runs both `listInstalledPlugins` readers over the actual host
+context with the dynamic-account package installed, making the mixed-version boundary visible.
 
 - Each file holds `name`, `version`, `source` (the repository and ref it came from) and the package's own
   `capabilities`, byte for byte.

@@ -6,14 +6,14 @@
  * categories and keep them through `catalog.list`; an unknown category is still refused.
  */
 import assert from "node:assert/strict"
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
 import { fileURLToPath } from "node:url"
 import { listInstalledPlugins } from "@we-the-rebel-alliance/plugin-contract/catalog"
 import { checkManifest, readInstalledManifest } from "@we-the-rebel-alliance/plugin-contract/manifest"
-import { listInstalledPlugins as listInstalledPluginsWithOlderReader } from "plugin-contract-older-reader/catalog"
+import { checkManifest as checkManifestWithOlderReader } from "plugin-contract-older-reader/manifest"
 
 const fixtures = fileURLToPath(new URL("../fixtures", import.meta.url))
 const vendorManifests = join(fixtures, "vendor-manifests")
@@ -97,42 +97,26 @@ test("the v2 examples validate, and catalog.list keeps every declared category",
   }
 })
 
-test("a dynamic account declaration is read by the current reader and refused by the older strict reader", async () => {
+test("a dynamic account declaration is read by the current reader and refused by the older strict reader", () => {
   const fixture = fixtureOf("gws-plugin-0.1.3.json")
   assert.equal(fixture.name, "@we-the-rebel-alliance/gws-plugin")
   assert.equal(fixture.version, "0.1.3")
   assert.equal(fixture.capabilities.version, 2)
   const dynamicProfile = (fixture.capabilities as { readonly accounts?: { readonly dynamicProfile?: unknown } }).accounts?.dynamicProfile
   assert.ok(dynamicProfile !== undefined, "the packed declaration carries a dynamic account profile schema")
-  const directory = mkdtempSync(join(tmpdir(), "catalog-dynamic-accounts-"))
-  try {
-    writeFileSync(
-      join(directory, "package.json"),
-      JSON.stringify({ name: fixture.name, version: fixture.version, capabilities: fixture.capabilities }),
+  const current = checkManifest(fixture.capabilities)
+  assert.equal(current.ok, true, current.ok ? "" : current.problems.join("; "))
+  if (current.ok) {
+    assert.deepEqual(current.value.accounts?.dynamicProfile, dynamicProfile)
+    assert.ok(current.value.actions.some((action) => action.id === "gws.mail.send"), "the packed action ids survive validation")
+  }
+  const older = checkManifestWithOlderReader(fixture.capabilities)
+  assert.equal(older.ok, false, "the older strict reader refuses the dynamic account declaration")
+  if (!older.ok) {
+    assert.ok(
+      older.problems.some((problem) => /capabilities\.accounts\.dynamicProfile: is not a key the manifest defines/.test(problem)),
+      older.problems.join("; "),
     )
-    const host = {
-      plugin: {
-        list: async () => ({
-          data: [{ id: "gws", state: { status: "active" as const }, source: { type: "local" as const, path: directory } }],
-        }),
-      },
-    }
-    const current = await listInstalledPlugins(host)
-    assert.deepEqual(current.problems, [])
-    assert.equal(current.plugins.length, 1)
-    const installed = current.plugins[0] ?? fail("the current reader discovers the dynamic-account package")
-    assert.equal(installed.package, fixture.name)
-    assert.equal(installed.version, fixture.version)
-    assert.deepEqual(installed.manifest.accounts?.dynamicProfile, dynamicProfile)
-    assert.ok(installed.manifest.actions.some((action) => action.id === "gws.mail.send"), "the packed action ids survive validation")
-
-    const older = await listInstalledPluginsWithOlderReader(host)
-    assert.equal(older.plugins.length, 0, "the older strict reader lists no plugin it cannot validate")
-    assert.equal(older.problems.length, 1)
-    assert.equal(older.problems[0]?.target, directory)
-    assert.match(older.problems[0]?.problems[0] ?? "", /accounts\.dynamicProfile: is not a key the manifest defines/)
-  } finally {
-    rmSync(directory, { recursive: true, force: true })
   }
 })
 
