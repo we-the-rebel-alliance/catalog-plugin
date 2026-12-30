@@ -119,8 +119,10 @@ Preview the action first. It writes nothing:
 The answer carries `phase: "preview"`, the target's `output`, the fields the person confirms, and the `planId` and
 `method` the commit takes. Nothing has changed yet.
 
-Commit with that `planId`. On stock OpenCode leave out `grant`: the catalogue and then the target plugin ask the
-person. A host with its own authority adds its signed grant for exactly that plan:
+Commit with that `planId`. On stock OpenCode leave out `grant`: the catalogue forwards the commit under the
+person's access level and OpenCode rules, and the target plugin's own access and rules apply too. Switch the catalogue
+to `access: ask-changes` or add an OpenCode rule to ask the person. A host with its own authority adds its signed grant
+for exactly that plan:
 
 ```json
 {
@@ -140,8 +142,9 @@ person. A host with its own authority adds its signed grant for exactly that pla
 }
 ```
 
-The commit is class `write` with `effect: ask`, so the catalogue asks the person before it forwards. The target plugin's
-`register` verifies the grant, spends the plan and the grant's `jti`, and runs the write. The answer carries
+The commit is class `write`. Permissions are allowed by default under `access: all`, `ask-changes` asks the person
+before forwarding, and `read-only` refuses the commit; user OpenCode rules and `effect: deny` always apply. The target
+plugin's `register` verifies the grant, spends the plan and the grant's `jti`, and runs the write. The answer carries
 `phase: "commit"` and the target's `result`.
 
 ## Next

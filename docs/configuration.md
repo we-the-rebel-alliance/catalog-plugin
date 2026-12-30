@@ -6,7 +6,7 @@ The catalogue has five options. It declares no account.
 | Option | Type | Default | Description |
 |---|---|---|---|
 | `access` | `all` \| `ask-changes` \| `read-only` | `"all"` | How much the plugin's methods may do. |
-| `allowUntestedHost` | boolean | `false` | No effect in the beta, which supports OpenCode 2.6.7 and starts on other releases as untested. |
+| `allowUntestedHost` | boolean | `false` | No effect: the plugin supports OpenCode 2.6.7 and starts on other releases as untested. |
 | `brokerReadTimeoutMs` | integer | `300000` | Maximum duration in milliseconds for one broker_read call, including target status checks. |
 | `autoGrants` | object | `{"enabled":true,"consumers":["memory","decisions","artifacts"]}` | Automatic read-only grants for connected accounts, usable only by allowed consumer background workers over RPC. |
 | `grants` | array | `[]` | The consumer grants this person consented to: one consumer, one source or action, one account, one scope, the installed manifest hash and an optional expiry. |
@@ -34,12 +34,13 @@ Set them under the plugin's entry in `opencode.json`.
 
 | Level | `tools.catalog.list`, `tools.catalog.broker_read`, `tools.catalog.broker_act` | `tools.catalog.broker_act_commit` |
 |---|---|---|
-| `all` | runs | asks first |
+| `all` | runs | runs |
 | `ask-changes` | runs | asks first |
 | `read-only` | runs | off |
 
-The commit asks under `all` too, because the catalogue cannot know how risky the target's action is. A commit under
-`read-only` is refused with `PERMISSION_DENIED` before any target call.
+Permissions are allowed by default under `all`. `ask-changes` asks for every mutating method, so the commit asks the
+person first, and `read-only` denies mutating methods, so the commit is refused with `PERMISSION_DENIED` before any
+target call. A method with `effect: deny` is off at every level, and a user OpenCode `ask` or `deny` rule always applies.
 
 The target plugin's own `access` setting is final on top of this one: a target set to `read-only` refuses its own writes
 even when the catalogue would forward one.
@@ -51,7 +52,7 @@ The defaults, in `opencode.json`:
 ```json
 {
   "plugins": [
-    { "package": "github:we-the-rebel-alliance/catalog-plugin#v0.0.0-beta.8", "options": { "access": "all" } }
+    { "package": "github:we-the-rebel-alliance/catalog-plugin#v0.0.9", "options": { "access": "all" } }
   ]
 }
 ```
@@ -61,12 +62,12 @@ A person who wants every brokered write to ask, and no other change:
 ```json
 {
   "plugins": [
-    { "package": "github:we-the-rebel-alliance/catalog-plugin#v0.0.0-beta.8", "options": { "access": "ask-changes" } }
+    { "package": "github:we-the-rebel-alliance/catalog-plugin#v0.0.9", "options": { "access": "ask-changes" } }
   ]
 }
 ```
 
-`allowUntestedHost` changes nothing in the beta. The plugin starts on any release that has the APIs it needs; status reports a release other than 2.6.7 as untested.
+`allowUntestedHost` changes nothing. The plugin starts on any release that has the APIs it needs; status reports a release other than 2.6.7 as untested.
 
 A read-only catalogue: `tools.catalog.list`, `tools.catalog.broker_read` and `tools.catalog.broker_act` still run, and `tools.catalog.broker_act_commit` is refused with
 `PERMISSION_DENIED` before any target call.

@@ -35,8 +35,8 @@ call them; the catalogue exists for the remote door, not as a replacement for a 
   within that ceiling; otherwise it refuses as `BUDGET_EXCEEDED` and must not be committed. Free actions need no
   spending authority.
 - `tools.catalog.broker_act_commit`: the commit of that `planId`. On stock OpenCode leave out `grant`: the catalogue
-  asks the person, and then the target plugin asks too. A host with its own authority passes its signed grant for
-  exactly `{ planId }`. A denial writes nothing. With a host authority, a paid commit also needs the host-approved
+  forwards the commit under the person's access level and OpenCode rules, and the target plugin's own access and rules
+  apply too. A host with its own authority passes its signed grant for exactly `{ planId }`. A denial writes nothing. With a host authority, a paid commit also needs the host-approved
   `bound` for the plan within the current `ceiling` before dispatch
   and structured measured USD usage in `result.cost` within both; missing or over-limit accounting refuses as
   `SCHEMA_VIOLATION` or `BUDGET_EXCEEDED` and says not to retry automatically. Reconcile with the target and provider
@@ -53,8 +53,9 @@ broker request. A target with several aliases and no `account` is `ACCOUNT_REQUI
 ## Access levels
 
 `tools.catalog.list`, `tools.catalog.broker_read` and `tools.catalog.broker_act` are reads and run at every level.
-`tools.catalog.broker_act_commit` is a write with `effect: ask`: it asks at `all` and `ask-changes`, and is off at
-`read-only`. The target plugin's own access setting is final on top.
+`tools.catalog.broker_act_commit` is a write. Permissions are allowed by default under `all`; `ask-changes` asks first
+and `read-only` is off. A method with `effect: deny` is off at every level, and user OpenCode rules always apply. The
+target plugin's own access setting is final on top.
 
 ## Errors
 

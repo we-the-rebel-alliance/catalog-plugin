@@ -1,5 +1,5 @@
 /**
- * `plugin-contract` v0.0.0-beta.8 compatibility and ephemeral `broker_read` session marker tests:
+ * `plugin-contract` v0.8.3 compatibility and ephemeral `broker_read` session marker tests:
  * - `failed[].kept: true` and `refused[].reason: "unreadable"` pass through `acceptAnswer` and `broker_read`;
  * - source manifests declaring `dailyLimit` (`{ limit, unit }` and `{ required: true, unit, fields }`) pass
  *   through `catalog.list` and `catalog.broker_read`;

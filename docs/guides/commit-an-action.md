@@ -71,8 +71,9 @@ without `spend`, and all reads, keep their ordinary path and need no spending au
 
 ## 2. Commit
 
-Send the preview's `planId`. On stock OpenCode leave out `grant`: the catalogue asks the person, and then the target
-plugin asks too. A host with its own authority adds its signed grant for exactly that plan:
+Send the preview's `planId`. On stock OpenCode leave out `grant`: the catalogue forwards the commit under the
+person's access level and OpenCode rules, and the target plugin's own access and rules apply too. A host with its own
+authority adds its signed grant for exactly that plan:
 
 ```json
 {
@@ -103,23 +104,21 @@ forged, revoked, replayed or wrong-plan grant is `GRANT_INVALID` from the target
 plan that already finished is replay-safe: the target answers the first result without re-executing, so retrying a
 commit whose answer was lost cannot write twice.
 
-## The ask
+## Access and asks
 
-The commit is class `write` with `effect: ask`, so the catalogue always asks the person before it forwards. The app
-answers that ask in the session, and it signs the target's grant for the same confirmation. An `allow` rule in the
-caller's session is not a confirmation: a non-read call without an answered ask is `PERMISSION_DENIED`.
-
-`access` narrows what may run:
+The commit is class `write`. Permissions are allowed by default under `access: all`. `ask-changes` asks the person
+before every mutating method, so the app answers that ask in the session and signs the target's grant for the same
+confirmation. `read-only` refuses the commit with `PERMISSION_DENIED` before any target call. A method with
+`effect: deny` is off at every level, and a user OpenCode `ask` or `deny` rule always applies.
 
 | Level | `tools.catalog.list`, `tools.catalog.broker_read`, `tools.catalog.broker_act` | `tools.catalog.broker_act_commit` |
 |---|---|---|
-| `all` | runs | asks first |
+| `all` | runs | runs |
 | `ask-changes` | runs | asks first |
 | `read-only` | runs | off |
 
-The commit asks under `all` too, because the catalogue cannot know how risky the target's action is. The target plugin's
-own `access` setting is final on top of the catalogue's: a target set to `read-only` refuses its own writes even when the
-catalogue would forward one.
+The target plugin's own `access` setting is final on top of the catalogue's: a target set to `read-only` refuses its own
+writes even when the catalogue would forward one.
 
 ## No catalogue event
 

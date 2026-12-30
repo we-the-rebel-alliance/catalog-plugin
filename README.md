@@ -36,7 +36,7 @@
 
 <!-- header:end -->
 
-Catalogue is one trusted door for apps that cannot read the disk. It is an OpenCode plugin targeting the supported beta
+Catalogue is one trusted door for apps that cannot read the disk. It is an OpenCode plugin targeting the supported
 host 2.6.7 on manifest wire version 2 of [plugin-contract](https://github.com/we-the-rebel-alliance/plugin-contract) that lists the plugins installed
 beside OpenCode with their validated manifests and status, reads one plugin's source for a named consumer, and previews
 and commits one plugin's action after the person has confirmed it. An app trusts one pinned RPC id instead of every plugin's
@@ -51,7 +51,7 @@ never falls through to an embedded read.
 - List every plugin installed beside OpenCode, with its validated manifest, its `sha256` hash and its own status.
 - Read one plugin's source for a named consumer, through the contract's `read` module.
 - Preview one plugin's action and see what it would do, without writing anything.
-- Commit the previewed action with the target's plan id, once the person has confirmed. A host with its own authority also passes a signed grant.
+- Commit the previewed action with the target's plan id. A host with its own authority passes a signed grant, and `access: ask-changes` or a user OpenCode rule asks the person first.
 - Follow `rpc.catalog.changed` when the installed set changes, then re-read the listing.
 
 ## Contract
@@ -61,12 +61,12 @@ never falls through to an embedded read.
 - **Not for:** a plugin runtime, a provider connector or a grant verifier. OpenCode hosts and loads the plugins,
   [plugin-contract](https://github.com/we-the-rebel-alliance/plugin-contract) holds the protocol, the conformance suite
   and the fence, and each provider's plugin holds its own integration with its vendor's API or MCP server.
-- **Publishes:** the beta tag `v0.0.0-beta.8` and its GitHub Release, carrying the packed npm tarball of
+- **Publishes:** the tag `v0.0.9` and its GitHub Release, carrying the packed npm tarball of
   `@we-the-rebel-alliance/catalog-plugin`, the plugin-kit conformance report `conformance.json` and `SHA256SUMS`. The
   tag installs the committed `dist/index.js`, whose manifest is at `capabilities.version` 2 and pins presentation v1.
   Nothing is published to npm.
-- **Consumes:** the contract kit `@we-the-rebel-alliance/plugin-contract` v0.8.2, at commit `93da62e3542d38674257fe7ce23a1ff10a3ec85c` (`package-lock.json` resolves the same commit), and OpenCode's plugin API and SDK 2.6.7, pinned by version and `sha512`
-  integrity. OpenCode 2.6.7 is the supported beta target with `tested` empty pending release qualification; other
+- **Consumes:** the contract kit `@we-the-rebel-alliance/plugin-contract` v0.8.3, at commit `cccf84a31421717b335bde9f7d06bf86e5a863ec` (`package-lock.json` resolves the same commit), and OpenCode's plugin API and SDK 2.6.7, pinned by version and `sha512`
+  integrity. OpenCode 2.6.7 is the supported target with `tested` empty pending release qualification; other
   versions start and report themselves as untested, refusing only when a required API is missing. It reaches no
   vendor API and no MCP server.
 - **Run by:** the OpenCode hosts that install it, a person's OpenCode and the host an app builds; not `deploy`.
@@ -75,7 +75,7 @@ never falls through to an embedded read.
 
 Hosts can load `./package.json` and `./presentation.v1.json` from the installed package without starting the plugin.
 Use `./icon.svg`, `./icon-128.png` or `./icon-256.png` for the plugin. Supply your own product name, logo and theme through
-[the presentation API](https://github.com/we-the-rebel-alliance/plugin-contract/blob/v0.8.2/docs/reference/presentation.md).
+[the presentation API](https://github.com/we-the-rebel-alliance/plugin-contract/blob/v0.8.3/docs/reference/presentation.md).
 This plugin declares no account flow, no provider sign-in and no connection setup; an account-free installation shows
 it as ready without credentials.
 
@@ -86,10 +86,11 @@ it as ready without credentials.
 - **The person's grant is the fence.** On stock OpenCode the grants are the person's own `options.grants`. A host that
   installs its own authority supplies the principal, grants, destination and cursor store instead, and `options.grants`
   is then not used. Nothing comes from permission rules, metadata or caller JSON. A request can never supply or widen a grant, drop a restriction,
-  supply a principal, reuse a stale cursor or bypass the typed `$me` check. `broker_act_commit` asks the person every time.
+  supply a principal, reuse a stale cursor or bypass the typed `$me` check. `broker_act_commit` is the one write: it runs
+  at `access: all`, asks first at `ask-changes`, and is off at `read-only`; a user OpenCode rule and `effect: deny` always apply.
 - **The target's rules stay final.** The target plugin's own `access` setting and its method rules apply on top of the
   catalogue's. A grant cannot turn on a disabled method or a source listed in that account's `disabledSources`.
-- **Preview, then commit.** A preview writes nothing, and the commit asks the person first. With a
+- **Preview, then commit.** A preview writes nothing. Permissions are allowed by default under `access: all`; `ask-changes` asks first and `read-only` refuses the commit, while user OpenCode rules and `effect: deny` always apply. With a
   host authority installed, a target action whose declared effects include `spend` also needs a finite host spending ceiling, a structured USD
   preview bound within it and structured measured commit usage within the approved bound; absent or over-limit evidence
   refuses before paid dispatch, or is reported as uncertain without advice to retry.
@@ -100,10 +101,10 @@ it as ready without credentials.
 
 ## 30-second start
 
-`v0.0.0-beta.8` is a beta release for OpenCode 2.6.7.
+`v0.0.9` is a release for OpenCode 2.6.7.
 
 ```sh
-opencode plugin add github:we-the-rebel-alliance/catalog-plugin#v0.0.0-beta.8
+opencode plugin add github:we-the-rebel-alliance/catalog-plugin#v0.0.9
 opencode
 ```
 

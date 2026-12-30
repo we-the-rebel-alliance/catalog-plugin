@@ -54,8 +54,9 @@ host provider for the current grant on each actual invocation/checkpoint, and th
 - the source's method and its declared operations are allowed for the granted account, and everything else is denied;
   the fence is built by the contract's `access` module from the grant;
 - the account alias must be one the target's own status lists;
-- `broker_act_commit` is class `write` with `effect: ask`, so it always asks the person before it forwards, and under
-  `access: read-only` it is off even with a valid grant;
+- `broker_act_commit` is class `write`: permissions are allowed by default under `access: all`, `ask-changes` asks the
+  person before it forwards, and `access: read-only` turns it off even with a valid grant; a user OpenCode rule and
+  `effect: deny` always apply;
 - the target action's combined `effects` come from its installed, validated manifest. An action with `spend` requires the
   trusted host authority provider to return a finite spending `ceiling` before any target status, session or plan, and a
   preview `cost` structured as `{ "usd_micros": n }` or exact `{ "usd": n }`, positive and within the ceiling. A commit
@@ -71,10 +72,10 @@ host provider for the current grant on each actual invocation/checkpoint, and th
   transport error, so a consumer's `sourceReader` cannot treat policy refusal as "no broker" and read embedded; a cached
   answer must echo the matching `cacheKey` and pass fresh authority checks.
 
-An `allow` rule in the caller's session is not a confirmation: a non-read RPC call without an answered ask is refused
-with `PERMISSION_DENIED` by the contract's `register`. The catalogue's commit asks in the calling session; an app answers
-that ask as an OpenCode client. The session must name an agent the location has, because the contract's register refuses
-a session that names none.
+Permissions are allowed by default under `access: all`. Under `ask-changes`, a non-read RPC call without an answered
+ask is refused with `PERMISSION_DENIED` by the contract's `register`; the catalogue's commit asks in the calling session
+and an app answers that ask as an OpenCode client. A user OpenCode `ask` or `deny` rule and `effect: deny` always apply.
+The session must name an agent the location has, because the contract's register refuses a session that names none.
 
 ## Untrusted data
 

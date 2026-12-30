@@ -6,9 +6,9 @@
  * verifies a grant, never widens the grant's account or scope, and never holds either beyond this call. The grant travels
  * in the target's RPC envelope as `{ sessionID, input: { planId }, grant, consumer }`.
  *
- * The method itself is class `write` with `effect: ask`, so the catalog's own door asks the person before it forwards;
- * an app answers that ask and signs the target grant for the same confirmation. Under `access: read-only` the commit is
- * off, whatever grant it carries.
+ * The method itself is class `write`: under allow-by-default permissions it runs at `access: all`, asks first at
+ * `ask-changes`, and is off at `access: read-only` whatever grant it carries. User OpenCode rules and `effect: deny`
+ * always apply. A host with its own authority signs the target grant for the person's confirmation.
  *
  * No catalog `changed` follows the write. The bus names a capability as `<name>.<segment>` with lowercase letters,
  * digits and hyphens, while this method's id is `broker_act_commit`; `catalog.list` is the only declared, bus-legal
@@ -36,7 +36,7 @@ import type { HandlerRuntime } from "./index.ts"
 /** `broker_act_commit`: the target's commit, under the person's consumer grant and the target's plan grant. */
 export function brokerActCommitHandler(runtime: HandlerRuntime): MethodHandler {
   return {
-    description: "Commit one previewed action of an installed plugin for a consumer. Input: { request } with consumer, package, version, manifestHash, action, planId, and optional account and host-signed grant; never input. Asks first and writes through the target; not for preview or Decisions.",
+    description: "Use to commit one previewed action of an installed plugin for a consumer under its grant. Input: { request } with consumer, package, version, manifestHash, action, planId, and optional account and host-signed grant; never input. Writes through the target; not for preview or Decisions.",
     input: REQUEST,
     output: OBJECT,
     async run(input, call) {

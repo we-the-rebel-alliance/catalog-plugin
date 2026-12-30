@@ -3,7 +3,7 @@
 Every job runs on the organisation's own runners. This repository is public, so its jobs use `boxd-public`. The CI,
 docs and release workflows are thin callers of the organisation's reusable workflows in
 [`we-the-rebel-alliance/.github`](https://github.com/we-the-rebel-alliance/.github); the CI and docs workflows follow
-its reviewed `master`, and the release workflow is pinned to the commit this repository reviewed. The beta caller
+its reviewed `master`, and the release workflow is pinned to the commit this repository reviewed. The plugin caller
 passes OpenCode 2.6.7. They run the same steps locally: `npm ci --ignore-scripts && npm run check`.
 
 ## `ci.yml`

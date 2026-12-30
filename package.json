@@ -1,6 +1,6 @@
 {
   "name": "@we-the-rebel-alliance/catalog-plugin",
-  "version": "0.0.0-beta.8",
+  "version": "0.0.9",
   "private": true,
   "description": "One trusted door for apps to the installed OpenCode plugins: their status, a fenced read and a previewed action",
   "license": "MIT",
@@ -75,7 +75,7 @@
         "allowUntestedHost": {
           "type": "boolean",
           "default": false,
-          "description": "No effect in the beta, which supports OpenCode 2.6.7 and starts on other releases as untested."
+          "description": "No effect: the plugin supports OpenCode 2.6.7 and starts on other releases as untested."
         },
         "brokerReadTimeoutMs": {
           "type": "integer",
@@ -236,8 +236,7 @@
       },
       "broker_act_commit": {
         "class": "write",
-        "effect": "ask",
-        "description": "Commit one previewed action of an installed plugin for a consumer. Input: { request } with consumer, package, version, manifestHash, action, planId, and optional account and host-signed grant; never input. Asks first and writes through the target; not for preview or Decisions.",
+        "description": "Use to commit one previewed action of an installed plugin for a consumer under its grant. Input: { request } with consumer, package, version, manifestHash, action, planId, and optional account and host-signed grant; never input. Writes through the target; not for preview or Decisions.",
         "input": {
           "type": "object",
           "properties": {
@@ -277,7 +276,7 @@
     "@opencode/plugin": "2.6.7",
     "@opencode/sdk": "2.6.7",
     "@types/node": "24.19.2",
-    "@we-the-rebel-alliance/plugin-contract": "git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.8.2",
+    "@we-the-rebel-alliance/plugin-contract": "git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.8.3",
     "esbuild": "0.28.2",
     "typescript": "5.9.3",
     "yaml": "2.9.1"

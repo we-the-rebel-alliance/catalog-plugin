@@ -183,6 +183,15 @@ test("the target's own access setting is stated as final, with no open contract 
   }
 })
 
+test("the docs state allow-by-default permissions for the access levels", () => {
+  for (const page of ["docs/configuration.md", "docs/guides/commit-an-action.md", "skills/catalog/SKILL.md"]) {
+    assert.match(read(page), /allowed by default|allow-by-default/i, `${page} states the default`)
+  }
+  for (const page of ["README.md", "docs/capabilities.md", "docs/configuration.md", "docs/guides/commit-an-action.md", "docs/getting-started/quickstart.md", "skills/catalog/SKILL.md"]) {
+    assert.doesNotMatch(read(page), /effect: ask|always asks the person|asks the person every time/i, `${page} keeps no stale effect ask claim`)
+  }
+})
+
 test("ci calls the organisation's reusable workflows, and the required ci aggregates them", () => {
   const workflow = parse(read(".github/workflows/ci.yml")) as Workflow
   const trigger = workflow.on as
