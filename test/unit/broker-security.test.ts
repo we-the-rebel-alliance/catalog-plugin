@@ -1146,6 +1146,45 @@ test("action preview and commit refusals leave zero target effects; a valid comm
   assert.equal(allowed.counts.closed, 2)
 })
 
+test("an installed version change between preview and commit refuses the commit before any target status, session or call", async () => {
+  const initial: CatalogPlugin = { ...brass, version: "1.0.0" }
+  let installed: CatalogPlugin | undefined = initial
+  const f = fakeHost(initial)
+  f.host.installed = async (name) => (name === initial.package ? installed : undefined)
+  const grantSpec: GrantSpec = {
+    consumer: "viewer-a",
+    principal: CALLER_PRINCIPAL,
+    tenant: CALLER_TENANT,
+    action: "brass.note",
+    account: "default",
+    manifestHash: initial.hash,
+    selection: { kind: "whole" },
+  }
+  const handlers = handlersFor(runtimeFor(f.host, [grantSpec]))
+  const request = {
+    package: initial.package,
+    version: "1.0.0",
+    manifestHash: initial.hash,
+    consumer: "viewer-a",
+    action: "brass.note",
+  }
+  const preview = (await handlers.broker_act?.run({ request: { ...request, input: { text: "approved" } } }, makeCall())) as {
+    readonly preview: { readonly planId: string }
+  }
+  assert.equal(preview.preview.planId, "plan-from-target")
+  const afterPreview = { ...f.counts, calls: [...f.counts.calls] }
+  assert.equal(f.counts.calls.length, 1)
+
+  installed = { ...initial, version: "2.0.0" }
+  const stale = await handlers.broker_act_commit
+    ?.run({ request: { ...request, planId: preview.preview.planId, grant: "synthetic-grant-fixture" } }, makeCall())
+    .catch((error: unknown) => error)
+  assert.ok(stale instanceof Error)
+  assert.match(stale.message, /^PERMISSION_DENIED:/)
+  assert.match(stale.message, /is installed at 2\.0\.0, not 1\.0\.0/)
+  assert.deepEqual(f.counts, afterPreview, "the stale commit adds no target status, session or call")
+})
+
 test("expired, foreign-caller and unverified action grants are refused before any target call", async () => {
   const actionBase = {
     package: brass.package,

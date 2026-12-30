@@ -278,6 +278,7 @@
     "@types/node": "24.19.2",
     "@we-the-rebel-alliance/plugin-contract": "git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.8.3",
     "esbuild": "0.28.2",
+    "plugin-contract-older-reader": "https://codeload.github.com/we-the-rebel-alliance/plugin-contract/tar.gz/6c48f63f9b427b3c12ce24d6d0b32621a3e65b31",
     "typescript": "5.9.3",
     "yaml": "2.9.1"
   },
