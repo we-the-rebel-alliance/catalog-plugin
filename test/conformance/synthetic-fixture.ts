@@ -1,0 +1,534 @@
+/**
+ * The programmatic Catalogue synthetic fixture for plugin-contract conformance.
+ *
+ * Catalogue owns no provider, no account and no network call: its provider is OpenCode's own host, and its broker
+ * methods dispatch to an installed target plugin. This fixture therefore declares no plugin accounts and supplies a
+ * fail-closed network adapter that refuses every request without touching state or recording an effect. It models the
+ * complete state of one disposable synthetic target plugin (`synth`) with two synthetic account profiles, `work` and
+ * `personal`, a note action and an events source, and gives exact positive inputs for each of the Catalogue's five
+ * methods and the one target-bearing expected effect of `broker_act_commit`.
+ *
+ * The fixture is built through the public `syntheticProviderFixture` factory. `createFixture` captures an immutable
+ * reference before invoking the supplied factory and compares the returned fixture with it, including the `catalog`
+ * plugin identity, so a caller and a separate runConformance can share one trusted fixture identity. Newer-kit
+ * `options` and `mcpStatus` controls are opt-in: they are passed to the factory only when supplied and the pinned
+ * v0.8.3 factory ignores those two fields. No authority option, permission rule, grant or activation shortcut is added
+ * by this module, and no synthetic result is labelled as a real provider result.
+ *
+ * Pinned contract v0.8.3 has no target-plugin installation hook for generic conformance and ignores the newer optional
+ * fields, so the generic worker cannot itself install the disposable target or sign a plan grant. The direct packed
+ * host proofs beside this fixture drive all five real methods through the registered SDK doors and a generated
+ * disposable target; they do not represent a generic `runConformance` run or a release qualification.
+ */
+import {
+  type SyntheticAsk,
+  type SyntheticAskDecision,
+  type SyntheticFetchRequest,
+  type SyntheticFetchResponse,
+  type SyntheticProviderContext,
+  type SyntheticProviderFixture,
+  type SyntheticProviderFixtureSpec,
+  syntheticProviderFixture,
+} from "@we-the-rebel-alliance/plugin-contract/conformance"
+import type { CatalogPlugin } from "@we-the-rebel-alliance/plugin-contract/catalog"
+import type { HostPrincipal } from "@we-the-rebel-alliance/plugin-contract/credentials"
+import { checkManifest, manifestHash } from "@we-the-rebel-alliance/plugin-contract/manifest"
+import { manifest } from "../../src/manifest.ts"
+import { parseGrants } from "../../src/grants.ts"
+import { cacheKeyFor } from "../support/cache-key.ts"
+
+const plain = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value)
+const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T
+
+const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype", "toJSON"])
+const RESERVED_OPTIONS = new Set(["access", "accounts", "allowUntestedHost", "execution"])
+const ASK_PROBES = new Set(["normal", "refusal", "approval", "repeat", "uncertain"])
+
+/** The disposable synthetic target plugin's fixed identity used by the fixture and its host proofs. */
+export const CATALOG_FIXTURE_TARGET = Object.freeze({
+  package: "@we-the-rebel-alliance/synthetic-target-plugin",
+  name: "synth",
+  title: "Synthetic target",
+  version: "1.0.0",
+  accounts: Object.freeze(["work", "personal"] as const),
+  source: "synth.notes",
+  sourceId: "notes",
+  action: "synth.note",
+  preview: "plan_note",
+  commit: "save_note",
+  outputType: "synth.note.write",
+})
+
+const TARGET_CAPABILITIES_RAW = {
+  version: 2,
+  plugin: {
+    name: CATALOG_FIXTURE_TARGET.name,
+    title: CATALOG_FIXTURE_TARGET.title,
+    summary: "A disposable synthetic target for Catalogue fixture proofs: two synthetic profiles, one event source and one note action.",
+    vendor: { id: "synthetic", name: "Synthetic", domain: "synthetic.example" },
+    icons: [{ src: "assets/icon.svg", type: "image/svg+xml" }],
+    host: { opencode: "2.6.7", tested: [] },
+  },
+  accounts: {
+    via: "integration",
+    profile: { $ref: "#/options/properties/accounts/additionalProperties" },
+    owner: "mailto",
+  },
+  options: {
+    type: "object",
+    properties: {
+      access: {
+        type: "string",
+        enum: ["all", "ask-changes", "read-only"],
+        default: "all",
+        description: "How much the synthetic target's methods may do.",
+      },
+      allowUntestedHost: { type: "boolean", default: false, description: "Reserved." },
+      accounts: {
+        type: "object",
+        description: "One synthetic profile per account alias.",
+        additionalProperties: {
+          type: "object",
+          properties: {
+            mode: { type: "string", enum: ["synthetic"], default: "synthetic" },
+            label: { type: "string" },
+          },
+          additionalProperties: false,
+        },
+      },
+      grant: {
+        type: "object",
+        description: "The synthetic host public key this target verifies action grants with.",
+        properties: {
+          kid: { type: "string" },
+          publicKey: { type: "string" },
+          revoked: { type: "array", items: { type: "string" } },
+        },
+        required: ["kid", "publicKey"],
+        additionalProperties: false,
+      },
+      stateFile: { type: "string", minLength: 1, description: "Disposable JSON file holding the synthetic provider state." },
+      traceFile: { type: "string", minLength: 1, description: "Disposable JSONL file recording RPC boundary attempts." },
+      spentFile: { type: "string", minLength: 1, description: "Disposable JSON file holding spent grant identifiers." },
+    },
+    required: ["grant", "stateFile", "traceFile", "spentFile"],
+    additionalProperties: false,
+  },
+  methods: {
+    status: { class: "read", accounts: "none" },
+    probe: { class: "read", accounts: "optional", operations: ["synth.account.get"] },
+    events_list: { class: "read", accounts: "optional", operations: ["synth.notes.list"] },
+    plan_note: { class: "read", plans: true, accounts: "optional", operations: ["synth.notes.write"] },
+    save_note: { class: "write", commits: "plan_note", accounts: "none", operations: ["synth.notes.write"] },
+  },
+  sources: [
+    {
+      id: "synth.notes",
+      kind: "events",
+      category: "document",
+      reads: "doc",
+      method: "events_list",
+      input: { source: "notes" },
+      operations: ["synth.notes.list"],
+      scope: { keys: ["spaces"], describe: "The synthetic spaces to read." },
+      private: true,
+      cost: { class: "free" },
+      maxBytes: 262144,
+      urlHosts: ["notes.synth.example"],
+    },
+  ],
+  actions: [
+    {
+      id: "synth.note",
+      title: "Write synthetic note",
+      description: "Write one synthetic note into the selected account.",
+      reversible: false,
+      effects: ["notify"],
+      preview: "plan_note",
+      commit: "save_note",
+      input: {
+        type: "object",
+        properties: { text: { type: "string", title: "Note text" } },
+        required: ["text"],
+        additionalProperties: false,
+      },
+      output: {
+        type: "object",
+        properties: { text: { type: "string" }, account: { type: "string" } },
+        required: ["text", "account"],
+        additionalProperties: false,
+      },
+    },
+  ],
+  events: {},
+}
+
+const checkedTarget = checkManifest(TARGET_CAPABILITIES_RAW)
+if (!checkedTarget.ok) {
+  throw new Error(`SYNTHETIC_FIXTURE_INVALID: the synthetic target manifest does not validate: ${checkedTarget.problems.join("; ")}`)
+}
+
+/** The validated capabilities of the disposable synthetic target plugin. */
+export const CATALOG_FIXTURE_TARGET_CAPABILITIES = Object.freeze(clone(checkedTarget.value) as unknown as Record<string, unknown>)
+/** The exact installed manifest hash the fixture payloads name. */
+export const CATALOG_FIXTURE_TARGET_HASH = manifestHash(checkedTarget.value)
+/** The consumer name every fixture payload uses. */
+export const CATALOG_FIXTURE_CONSUMER = "fixture-consumer"
+/** The verified synthetic host principal the fixture cache key was derived under. */
+export const CATALOG_FIXTURE_PRINCIPAL_ID = "mailto:fixture-consumer@example.test"
+export const CATALOG_FIXTURE_TENANT_ID = "acc_fixture_consumer"
+export const CATALOG_FIXTURE_PRINCIPAL: HostPrincipal = Object.freeze({
+  actor: Object.freeze({ kind: "person", id: CATALOG_FIXTURE_PRINCIPAL_ID }),
+  owner: Object.freeze({ kind: "account", id: CATALOG_FIXTURE_TENANT_ID }),
+})
+export const CATALOG_FIXTURE_NOW = Date.parse("2026-12-22T12:00:00.000Z")
+export const CATALOG_FIXTURE_AS_OF = "2026-11-25T09:00:00.000Z"
+export const CATALOG_FIXTURE_NOTE_TEXT = "Fixture note."
+
+export interface CatalogFixtureEvent {
+  readonly id: string
+  readonly occurred_at: string
+  readonly title: string
+  readonly text: string
+}
+
+export interface CatalogFixtureState {
+  readonly notes: Record<"work" | "personal", readonly string[]>
+  readonly events: Record<"work" | "personal", readonly CatalogFixtureEvent[]>
+}
+
+const INITIAL_EVENTS: CatalogFixtureState["events"] = {
+  work: [
+    {
+      id: "work-note-1",
+      occurred_at: "2026-11-18T10:00:00.000Z",
+      title: "Work note one",
+      text: "First synthetic work note.",
+    },
+    {
+      id: "work-note-2",
+      occurred_at: "2026-11-18T11:00:00.000Z",
+      title: "Work note two",
+      text: "Second synthetic work note.",
+    },
+    {
+      id: "work-note-3",
+      occurred_at: "2026-11-19T10:00:00.000Z",
+      title: "Work note three",
+      text: "Third synthetic work note.",
+    },
+  ],
+  personal: [
+    {
+      id: "personal-note-1",
+      occurred_at: "2026-11-18T10:15:00.000Z",
+      title: "Personal note one",
+      text: "First synthetic personal note.",
+    },
+    {
+      id: "personal-note-2",
+      occurred_at: "2026-11-18T11:15:00.000Z",
+      title: "Personal note two",
+      text: "Second synthetic personal note.",
+    },
+  ],
+}
+
+/** A fresh independent copy of the disposable synthetic target's complete provider state. */
+export function createFixtureState(): CatalogFixtureState {
+  return clone({ notes: { work: [], personal: [] }, events: INITIAL_EVENTS })
+}
+
+/** The synthetic target as an installed catalogue target, for cache-key derivation and fixture payloads. */
+export const CATALOG_FIXTURE_TARGET_INSTALLED: CatalogPlugin = {
+  target: CATALOG_FIXTURE_TARGET.package,
+  package: CATALOG_FIXTURE_TARGET.package,
+  version: CATALOG_FIXTURE_TARGET.version,
+  directory: "/synthetic/catalog-fixture-target",
+  manifest: checkedTarget.value,
+  hash: CATALOG_FIXTURE_TARGET_HASH,
+}
+
+const READ_GRANT = {
+  consumer: CATALOG_FIXTURE_CONSUMER,
+  principal: CATALOG_FIXTURE_PRINCIPAL_ID,
+  tenant: CATALOG_FIXTURE_TENANT_ID,
+  source: CATALOG_FIXTURE_TARGET.source,
+  account: "work",
+  selection: { kind: "whole" },
+  manifestHash: CATALOG_FIXTURE_TARGET_HASH,
+  grantId: "grn_synth_work",
+}
+
+const READ_REQUEST_BASE = {
+  package: CATALOG_FIXTURE_TARGET.package,
+  version: CATALOG_FIXTURE_TARGET.version,
+  manifestHash: CATALOG_FIXTURE_TARGET_HASH,
+  consumer: CATALOG_FIXTURE_CONSUMER,
+  source: CATALOG_FIXTURE_TARGET.source,
+  account: "work",
+  grantId: "grn_synth_work",
+  selection: { kind: "whole" },
+  since: "2026-11-18T10:30:00.000Z",
+  limit: 1,
+  cacheKey: `sha256:${"0".repeat(64)}`,
+}
+
+const fixtureReadCacheKey = await cacheKeyFor({
+  target: CATALOG_FIXTURE_TARGET_INSTALLED,
+  grants: parseGrants([READ_GRANT]),
+  request: READ_REQUEST_BASE as never,
+  principal: CATALOG_FIXTURE_PRINCIPAL,
+  now: CATALOG_FIXTURE_NOW,
+})
+
+/** The exact positive broker request payloads every fixture input names. */
+export const CATALOG_FIXTURE_REQUEST_PAYLOADS = Object.freeze({
+  read: Object.freeze({ ...clone(READ_REQUEST_BASE), cacheKey: fixtureReadCacheKey }),
+  preview: Object.freeze({
+    package: CATALOG_FIXTURE_TARGET.package,
+    version: CATALOG_FIXTURE_TARGET.version,
+    manifestHash: CATALOG_FIXTURE_TARGET_HASH,
+    consumer: CATALOG_FIXTURE_CONSUMER,
+    action: CATALOG_FIXTURE_TARGET.action,
+    account: "work",
+    input: { text: CATALOG_FIXTURE_NOTE_TEXT },
+  }),
+  commit: Object.freeze({
+    package: CATALOG_FIXTURE_TARGET.package,
+    version: CATALOG_FIXTURE_TARGET.version,
+    manifestHash: CATALOG_FIXTURE_TARGET_HASH,
+    consumer: CATALOG_FIXTURE_CONSUMER,
+    action: CATALOG_FIXTURE_TARGET.action,
+    account: "work",
+    planId: "plan_fixture_note",
+    grant: "synthetic-grant-fixture",
+  }),
+})
+
+/** Exact positive inputs for every Catalogue method. */
+export const CATALOG_FIXTURE_INPUTS: Readonly<Record<string, Readonly<Record<string, unknown>>>> = Object.freeze({
+  status: Object.freeze({}),
+  list: Object.freeze({}),
+  broker_read: Object.freeze({ request: clone(CATALOG_FIXTURE_REQUEST_PAYLOADS.read) }),
+  broker_act: Object.freeze({ request: clone(CATALOG_FIXTURE_REQUEST_PAYLOADS.preview) }),
+  broker_act_commit: Object.freeze({ request: clone(CATALOG_FIXTURE_REQUEST_PAYLOADS.commit) }),
+})
+
+/** The independent expected effect of one real synthetic target mutation through `broker_act_commit`. */
+export const CATALOG_FIXTURE_EXPECTED_EFFECTS = Object.freeze({
+  broker_act_commit: Object.freeze({
+    operation: CATALOG_FIXTURE_TARGET.outputType,
+    account: "default",
+    target: "work",
+    state: Object.freeze({
+      path: Object.freeze(["notes", "work"]),
+      before: Object.freeze([] as string[]),
+      after: Object.freeze([CATALOG_FIXTURE_NOTE_TEXT]),
+    }),
+  }),
+})
+
+const INITIAL_STATE = createFixtureState()
+
+type FrozenJson = Readonly<Record<string, unknown>>
+const deepFreeze = <T>(value: T): T => {
+  if (typeof value !== "object" || value === null) return value
+  for (const child of Object.values(value)) deepFreeze(child)
+  return Object.freeze(value)
+}
+
+/** The immutable fixture reference: identity, complete state, positive inputs and expected effects. */
+export const FIXTURE_REFERENCE = deepFreeze({
+  plugin: manifest.plugin.name,
+  accounts: [] as readonly unknown[],
+  state: clone(INITIAL_STATE) as unknown as FrozenJson,
+  inputs: clone(CATALOG_FIXTURE_INPUTS) as Readonly<Record<string, FrozenJson>>,
+  expectedEffects: clone(CATALOG_FIXTURE_EXPECTED_EFFECTS) as unknown as FrozenJson,
+})
+/** Alias with a provider-specific name used by the fixture tests. */
+export const CATALOG_FIXTURE_REFERENCE = FIXTURE_REFERENCE
+
+/** One OpenCode 2.6.7 MCP status shape, compatible with newer-kit `mcpStatus` controls. Catalogue declares no MCP. */
+export type CatalogFixtureMcpStatus =
+  | { readonly status: "connected" }
+  | { readonly status: "pending" }
+  | { readonly status: "disabled" }
+  | { readonly status: "failed"; readonly error: string }
+  | { readonly status: "needs_auth"; readonly error: string }
+
+/** Newer-kit controls kept compatible with the pinned factory; passed through only when supplied. */
+export interface CatalogFixtureControls {
+  /** Plugin-specific non-secret options; authority and execution fields stay refused. */
+  readonly options?: Readonly<Record<string, unknown>> | undefined
+  /** Controlled MCP server status per configured server name; present for newer-kit compatibility only. */
+  readonly mcpStatus?: Readonly<Record<string, CatalogFixtureMcpStatus>> | undefined
+}
+
+export type CatalogFixtureFactory = (spec: SyntheticProviderFixtureSpec) => SyntheticProviderFixture
+
+interface ExtendedCatalogFixtureSpec extends SyntheticProviderFixtureSpec {
+  readonly options?: Readonly<Record<string, unknown>> | undefined
+  readonly mcpStatus?: Readonly<Record<string, CatalogFixtureMcpStatus>> | undefined
+}
+
+function canonical(value: unknown): string {
+  if (value === null || typeof value !== "object") return JSON.stringify(value)
+  if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`
+  const entries = Object.entries(value as Record<string, unknown>)
+    .filter(([, entry]) => entry !== undefined)
+    .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
+  return `{${entries.map(([key, entry]) => `${JSON.stringify(key)}:${canonical(entry)}`).join(",")}}`
+}
+
+function invalid(what: string): never {
+  throw new Error(`SYNTHETIC_FIXTURE_INVALID: ${what}. Next step: fix the createFixture factory or its spec.`)
+}
+
+function checkOptions(value: unknown, where: string): void {
+  if (!plain(value)) invalid(`${where} must be an object`)
+  for (const [key, item] of Object.entries(value)) {
+    if (RESERVED_OPTIONS.has(key)) invalid(`${where}.${key} is reserved and cannot be supplied by the fixture`)
+    if (FORBIDDEN_KEYS.has(key)) invalid(`${where}.${key} is a forbidden key`)
+    if (plain(item)) checkOptions(item, `${where}.${key}`)
+    if (Array.isArray(item)) for (const entry of item) if (plain(entry)) checkOptions(entry, `${where}.${key}`)
+  }
+}
+
+function checkControls(controls: unknown): CatalogFixtureControls {
+  if (!plain(controls)) invalid("the fixture controls must be an object")
+  for (const key of Object.keys(controls)) {
+    if (key !== "options" && key !== "mcpStatus") invalid(`controls has unknown field ${key}`)
+  }
+  if (controls["options"] !== undefined) checkOptions(controls["options"], "options")
+  const mcpStatus = controls["mcpStatus"]
+  if (mcpStatus !== undefined) {
+    if (!plain(mcpStatus)) invalid("mcpStatus must be a map")
+    for (const [name, status] of Object.entries(mcpStatus)) {
+      if (FORBIDDEN_KEYS.has(name)) invalid(`mcpStatus.${name} is a forbidden key`)
+      if (!plain(status)) invalid(`mcpStatus.${name} must be an object`)
+      for (const key of Object.keys(status)) {
+        if (FORBIDDEN_KEYS.has(key)) invalid(`mcpStatus.${name}.${key} is a forbidden key`)
+        if (key !== "status" && key !== "error") invalid(`mcpStatus.${name} carries an unexpected field`)
+      }
+      const kind = status["status"]
+      if (kind !== "connected" && kind !== "pending" && kind !== "disabled" && kind !== "failed" && kind !== "needs_auth") {
+        invalid(`mcpStatus.${name}.status is invalid`)
+      }
+      if (kind === "failed" || kind === "needs_auth") {
+        if (typeof status["error"] !== "string" || status["error"].trim() === "") invalid(`mcpStatus.${name}.error is required`)
+      } else if (Object.keys(status).length !== 1) {
+        invalid(`mcpStatus.${name} must carry only status`)
+      }
+    }
+  }
+  return controls as CatalogFixtureControls
+}
+
+/**
+ * The deterministic fake person's answer to a Catalogue permission ask: a refusal probe denies and every other valid
+ * probe approves. Foreign actions, malformed resources and malformed probes are refused rather than silently approved.
+ */
+export function catalogAnswerAsk(ask: SyntheticAsk): SyntheticAskDecision {
+  if (!plain(ask)) throw new Error("INPUT_INVALID: a permission ask must be an object. Next step: pass a catalog.broker_act_commit ask.")
+  for (const key of Object.keys(ask)) {
+    if (key !== "action" && key !== "resources" && key !== "probe") {
+      throw new Error(`INPUT_INVALID: a catalogue ask does not accept field ${key}. Next step: pass only action, resources and probe.`)
+    }
+  }
+  if (ask["action"] !== "catalog.broker_act_commit") {
+    throw new Error(`INPUT_INVALID: the catalogue fixture answers only catalog.broker_act_commit asks, not ${String(ask["action"])}. Next step: ask catalog.broker_act_commit.`)
+  }
+  const resources = ask["resources"]
+  if (!Array.isArray(resources) || resources.length === 0 || resources.some((resource) => typeof resource !== "string" || resource.trim() === "")) {
+    throw new Error("INPUT_INVALID: a catalogue ask must list non-empty string resources. Next step: fix the permission ask.")
+  }
+  const probe = ask["probe"]
+  if (typeof probe !== "string" || !ASK_PROBES.has(probe)) {
+    throw new Error(`INPUT_INVALID: the catalogue fixture has no ask probe ${JSON.stringify(probe)}. Next step: use a declared ask probe.`)
+  }
+  return probe === "refusal" ? "deny" : "approve"
+}
+
+/**
+ * Fail-closed synthetic network adapter: the Catalogue's capability methods never call a provider or the network, so
+ * any fetch is an unexpected attempt. It throws before touching state or recording an effect.
+ */
+export function catalogFixtureFetch(request: SyntheticFetchRequest, context: SyntheticProviderContext): SyntheticFetchResponse {
+  if (!plain(request) || typeof request["method"] !== "string" || request["method"].trim() === "" || typeof request["url"] !== "string" || request["url"].trim() === "") {
+    throw new Error("SYNTHETIC_FIXTURE_INVALID: the catalogue fetch adapter needs a request with method and url. Next step: pass a fetch request.")
+  }
+  if (!plain(context) || typeof context["recordEffect"] !== "function" || !plain(context["state"])) {
+    throw new Error("SYNTHETIC_FIXTURE_INVALID: the catalogue fetch adapter needs a fixture context. Next step: pass the conformance context.")
+  }
+  throw new Error(
+    `UNAVAILABLE: the catalogue capability fixture allows no network request (${request["method"]} ${request["url"]}). Next step: use a disposable synthetic target plugin through the trusted host, never a real provider.`,
+  )
+}
+
+function assertReferenceMatch(fixture: SyntheticProviderFixture, reference: typeof FIXTURE_REFERENCE, controls: CatalogFixtureControls): void {
+  if (!plain(fixture) || fixture.kind !== "synthetic-provider-fixture") invalid("the factory did not return a synthetic provider fixture")
+  if (!Object.isFrozen(fixture) || !Object.isFrozen(fixture.state) || !Object.isFrozen(fixture.inputs) || !Object.isFrozen(fixture.expectedEffects) || !Object.isFrozen(fixture.accounts ?? [])) {
+    invalid("the factory did not return a frozen synthetic provider fixture")
+  }
+  if (fixture.plugin !== reference.plugin) {
+    invalid(`the factory returned plugin ${JSON.stringify(fixture.plugin)} instead of ${JSON.stringify(reference.plugin)}`)
+  }
+  if (canonical(fixture.accounts ?? []) !== canonical(reference.accounts)) invalid("the factory widened the fixture accounts")
+  if (canonical(fixture.state) !== canonical(reference.state)) invalid("the factory changed the fixture state")
+  if (canonical(fixture.inputs) !== canonical(reference.inputs)) invalid("the factory changed the fixture inputs")
+  if (canonical(fixture.expectedEffects) !== canonical(reference.expectedEffects)) invalid("the factory changed the fixture expected effects")
+  const extended = fixture as SyntheticProviderFixture & { readonly options?: unknown; readonly mcpStatus?: unknown }
+  if (controls.options !== undefined && extended.options !== undefined && canonical(extended.options) !== canonical(controls.options)) {
+    invalid("the supplied factory changed the opt-in options")
+  }
+  if (controls.options === undefined && extended.options !== undefined && canonical(extended.options) !== "{}") {
+    invalid("the supplied factory added unexpected options")
+  }
+  if (controls.mcpStatus !== undefined && extended.mcpStatus !== undefined && canonical(extended.mcpStatus) !== canonical(controls.mcpStatus)) {
+    invalid("the supplied factory changed the opt-in mcpStatus")
+  }
+  if (controls.mcpStatus === undefined && extended.mcpStatus !== undefined && canonical(extended.mcpStatus) !== "{}") {
+    invalid("the supplied factory added unexpected mcpStatus")
+  }
+}
+
+/**
+ * Build the exact fixture with any public `syntheticProviderFixture` factory. The immutable reference is captured
+ * before the factory is invoked and the returned fixture is compared with it, including the `catalog` plugin identity.
+ * A separate or newer factory keeps its own trust identity; this module never fabricates a trust marker or wraps a
+ * foreign return value as trusted. Newer-kit `options` and `mcpStatus` controls are opt-in.
+ */
+export function createFixture(factory?: CatalogFixtureFactory, controls?: CatalogFixtureControls): SyntheticProviderFixture
+export function createFixture(controls: CatalogFixtureControls, factory?: CatalogFixtureFactory): SyntheticProviderFixture
+export function createFixture(
+  factoryOrControls: CatalogFixtureFactory | CatalogFixtureControls = syntheticProviderFixture,
+  maybeFactoryOrControls: CatalogFixtureFactory | CatalogFixtureControls = {},
+): SyntheticProviderFixture {
+  const factory =
+    typeof factoryOrControls === "function"
+      ? factoryOrControls
+      : typeof maybeFactoryOrControls === "function"
+        ? maybeFactoryOrControls
+        : syntheticProviderFixture
+  if (typeof factory !== "function") invalid("the fixture factory must be a function")
+  const checked = checkControls(typeof factoryOrControls === "function" ? maybeFactoryOrControls : factoryOrControls)
+  const reference = deepFreeze(clone(FIXTURE_REFERENCE))
+  const spec: ExtendedCatalogFixtureSpec = {
+    plugin: reference.plugin,
+    accounts: [],
+    state: clone(reference.state),
+    inputs: clone(reference.inputs) as Record<string, Record<string, unknown>>,
+    expectedEffects: clone(reference.expectedEffects) as SyntheticProviderFixtureSpec["expectedEffects"],
+    answerAsk: catalogAnswerAsk,
+    fetch: catalogFixtureFetch,
+    ...(checked.options === undefined ? {} : { options: deepFreeze(clone(checked.options)) }),
+    ...(checked.mcpStatus === undefined ? {} : { mcpStatus: deepFreeze(clone(checked.mcpStatus)) }),
+  }
+  const fixture = factory(spec as SyntheticProviderFixtureSpec)
+  assertReferenceMatch(fixture, reference, checked)
+  return fixture
+}
+
+/** The trusted programmatic fixture, consumable by the public conformance surface. */
+export const catalogSyntheticFixture: SyntheticProviderFixture = createFixture()
