@@ -46,7 +46,8 @@ export interface SyntheticHostOptions {
   readonly principal?: HostPrincipal | null
 }
 
-export type RpcResult = { readonly ok: true; readonly output: unknown } | { readonly ok: false; readonly code: string; readonly message: string }
+export type RawRpcError = Readonly<Record<string, unknown>>
+export type RpcResult = { readonly ok: true; readonly output: unknown } | { readonly ok: false; readonly error: RawRpcError }
 
 export interface AskedPermission {
   readonly id: string
@@ -154,6 +155,89 @@ function withOptions(context: unknown, options: Readonly<Record<string, unknown>
       return Reflect.get(target, property, receiver)
     },
   })
+}
+
+function rawErrorValue(value: unknown, where: string, active = new WeakSet<object>()): unknown {
+  if (value === null || value === undefined) return value
+  const kind = typeof value
+  if (kind === "string" || kind === "boolean" || kind === "number") return value
+  if (kind !== "object") throw new Error(`unclassified RPC error field ${where}: ${kind}`)
+  const target = value as object
+  if (active.has(target)) throw new Error(`unclassified RPC error cycle at ${where}`)
+  active.add(target)
+  try {
+    if (Array.isArray(value)) {
+      if (Object.getPrototypeOf(value) !== Array.prototype) throw new Error(`unclassified RPC error array prototype at ${where}`)
+      const copy: unknown[] = []
+      for (const key of Reflect.ownKeys(value)) {
+        if (key === "length") continue
+        if (typeof key === "symbol") {
+          const descriptor = Object.getOwnPropertyDescriptor(value, key)
+          if (descriptor?.enumerable === true) throw new Error(`unclassified RPC error symbol at ${where}`)
+          continue
+        }
+        const descriptor = Object.getOwnPropertyDescriptor(value, key)
+        if (descriptor === undefined || !("value" in descriptor)) {
+          throw new Error(`unclassified RPC error accessor at ${where}.${key}`)
+        }
+        Object.defineProperty(copy, key, {
+          value: rawErrorValue(descriptor.value, `${where}.${key}`, active),
+          enumerable: true,
+          writable: true,
+          configurable: true,
+        })
+      }
+      return copy
+    }
+    const prototype = Object.getPrototypeOf(value)
+    if (prototype !== Object.prototype && prototype !== null) throw new Error(`unclassified RPC error object prototype at ${where}`)
+    const copy: Record<string, unknown> = {}
+    for (const key of Reflect.ownKeys(value)) {
+      if (typeof key === "symbol") {
+        const descriptor = Object.getOwnPropertyDescriptor(value, key)
+        if (descriptor?.enumerable === true) throw new Error(`unclassified RPC error symbol at ${where}`)
+        continue
+      }
+      const descriptor = Object.getOwnPropertyDescriptor(value, key)
+      if (descriptor === undefined || !("value" in descriptor)) {
+        throw new Error(`unclassified RPC error accessor at ${where}.${key}`)
+      }
+      Object.defineProperty(copy, key, {
+        value: rawErrorValue(descriptor.value, `${where}.${key}`, active),
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      })
+    }
+    return copy
+  } finally {
+    active.delete(target)
+  }
+}
+
+function captureRawRpcError(error: unknown): RawRpcError {
+  if (typeof error !== "object" || error === null || Array.isArray(error)) {
+    throw new Error(`unclassified RPC failure response: ${typeof error}`)
+  }
+  const raw: Record<string, unknown> = {}
+  for (const key of Reflect.ownKeys(error)) {
+    if (typeof key === "symbol") {
+      const descriptor = Object.getOwnPropertyDescriptor(error, key)
+      if (descriptor?.enumerable === true) throw new Error("unclassified RPC error symbol property")
+      continue
+    }
+    if (key === "stack") continue
+    const descriptor = Object.getOwnPropertyDescriptor(error, key)
+    if (descriptor === undefined) continue
+    if (!("value" in descriptor)) throw new Error(`unclassified RPC error accessor ${key}`)
+    Object.defineProperty(raw, key, {
+      value: rawErrorValue(descriptor.value, `error.${key}`),
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    })
+  }
+  return raw
 }
 
 /** Start one isolated packed-catalogue host with the disposable synthetic target and a durable file state. */
@@ -297,15 +381,7 @@ export async function startSyntheticHost(options: SyntheticHostOptions): Promise
         .call({ rpcID: definition.id, method, input: { sessionID, input }, location: { directory } })
         .then(
           (answer): RpcResult => ({ ok: true, output: answer.output }),
-          (error: unknown): RpcResult => {
-            const record = typeof error === "object" && error !== null ? (error as { readonly message?: unknown; readonly data?: { readonly code?: unknown } }) : {}
-            const data = record.data ?? {}
-            return {
-              ok: false,
-              code: typeof data.code === "string" ? data.code : "UNAVAILABLE",
-              message: typeof record.message === "string" ? record.message : String(error),
-            }
-          },
+          (error: unknown): RpcResult => ({ ok: false, error: captureRawRpcError(error) }),
         )
         .finally(() => {
           settled = true
