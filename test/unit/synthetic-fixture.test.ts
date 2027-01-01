@@ -498,6 +498,204 @@ test("keeps newer-kit options and controlled status inputs opt-in and rejects re
   for (const item of invalidControls) assert.throws(() => item.make(), /SYNTHETIC_FIXTURE_INVALID/u, item.label)
 })
 
+test("reads controls through data descriptors without invoking getters and rejects authority swaps", async () => {
+  const clean = await loadSeparateContract("getter-clean", false)
+  let topGetterCalls = 0
+  const swappingControls: Record<string, unknown> = {}
+  Object.defineProperty(swappingControls, "options", {
+    enumerable: true,
+    configurable: true,
+    get() {
+      topGetterCalls += 1
+      return topGetterCalls === 1 ? { brokerReadTimeoutMs: 1 } : { grants: [] }
+    },
+  })
+  assert.throws(() => createFixture(swappingControls as never), /SYNTHETIC_FIXTURE_INVALID/u)
+  assert.equal(topGetterCalls, 0, "a controls accessor is refused without being called")
+
+  let nestedGetterCalls = 0
+  const nestedOptions: Record<string, unknown> = { harmless: { value: 1 } }
+  Object.defineProperty(nestedOptions, "nested", {
+    enumerable: true,
+    configurable: true,
+    get() {
+      nestedGetterCalls += 1
+      return nestedGetterCalls === 1 ? { brokerReadTimeoutMs: 1 } : { grants: [] }
+    },
+  })
+  assert.throws(() => createFixture({ options: nestedOptions } as never), /SYNTHETIC_FIXTURE_INVALID/u)
+  assert.equal(nestedGetterCalls, 0, "an options getter is refused without being called")
+
+  let deepGetterCalls = 0
+  const deepOptions: Record<string, unknown> = {}
+  Object.defineProperty(deepOptions, "swapped", {
+    enumerable: true,
+    configurable: true,
+    get() {
+      deepGetterCalls += 1
+      return deepGetterCalls === 1 ? { access: "read-only" } : { grants: [] }
+    },
+  })
+  assert.throws(() => createFixture({ options: { outer: { inner: deepOptions } } } as never), /SYNTHETIC_FIXTURE_INVALID/u)
+  assert.equal(deepGetterCalls, 0, "a nested options getter is refused without being called")
+
+  let arrayGetterCalls = 0
+  const getterArray: unknown[] = []
+  Object.defineProperty(getterArray, "0", {
+    enumerable: true,
+    configurable: true,
+    get() {
+      arrayGetterCalls += 1
+      return { autoGrants: {} }
+    },
+  })
+  getterArray.length = 1
+  assert.throws(() => createFixture({ options: { entries: getterArray } } as never), /SYNTHETIC_FIXTURE_INVALID/u)
+  assert.equal(arrayGetterCalls, 0, "an array index accessor is refused without being called")
+
+  const extraArray: unknown[] = [1]
+  Object.defineProperty(extraArray, "extra", { enumerable: true, configurable: true, value: { grants: [] } })
+  assert.throws(() => createFixture({ options: { entries: extraArray } } as never), /SYNTHETIC_FIXTURE_INVALID/u)
+
+  let statusGetterCalls = 0
+  const getterStatus: Record<string, unknown> = {}
+  Object.defineProperty(getterStatus, "status", {
+    enumerable: true,
+    configurable: true,
+    get() {
+      statusGetterCalls += 1
+      return statusGetterCalls === 1 ? "connected" : "failed"
+    },
+  })
+  assert.throws(() => createFixture({ mcpStatus: { "catalog-work": getterStatus } } as never), /SYNTHETIC_FIXTURE_INVALID/u)
+  assert.equal(statusGetterCalls, 0, "an mcpStatus accessor is refused without being called")
+
+  let mcpTopGetterCalls = 0
+  const mcpSwap: Record<string, unknown> = {}
+  Object.defineProperty(mcpSwap, "mcpStatus", {
+    enumerable: true,
+    configurable: true,
+    get() {
+      mcpTopGetterCalls += 1
+      return { "catalog-work": { status: "connected" } }
+    },
+  })
+  assert.throws(() => createFixture(mcpSwap as never), /SYNTHETIC_FIXTURE_INVALID/u)
+  assert.equal(mcpTopGetterCalls, 0, "a top-level mcpStatus accessor is refused without being called")
+
+  const hiddenControls: Record<string, unknown> = {}
+  Object.defineProperty(hiddenControls, "options", { value: { brokerReadTimeoutMs: 5 }, enumerable: false, configurable: true })
+  assert.throws(() => createFixture(hiddenControls as never), /SYNTHETIC_FIXTURE_INVALID/u)
+
+  let controlsDescriptorCalls = 0
+  const proxyTarget = { options: { brokerReadTimeoutMs: 1 } }
+  const proxyControls = new Proxy(proxyTarget, {
+    get() {
+      throw new Error("the fixture must not invoke a controls property getter")
+    },
+    getOwnPropertyDescriptor(target, key) {
+      if (key === "options") {
+        controlsDescriptorCalls += 1
+        return {
+          value: controlsDescriptorCalls === 1 ? { brokerReadTimeoutMs: 1 } : { grants: [] },
+          enumerable: true,
+          configurable: true,
+          writable: true,
+        }
+      }
+      return Reflect.getOwnPropertyDescriptor(target, key)
+    },
+  })
+  let proxiedSpec: Record<string, unknown> | undefined
+  createFixture(
+    (spec) => {
+      proxiedSpec = spec as unknown as Record<string, unknown>
+      return clean.syntheticProviderFixture(spec)
+    },
+    proxyControls as never,
+  )
+  assert.equal(controlsDescriptorCalls, 1, "each controls data property descriptor is read once")
+  assert.deepEqual(proxiedSpec?.["options"], { brokerReadTimeoutMs: 1 })
+  assert.deepEqual(proxiedSpec?.["mcpStatus"], undefined)
+  assert.equal(Object.hasOwn(proxiedSpec ?? {}, "mcpStatus"), false)
+
+  let nestedDescriptorCalls = 0
+  const nestedProxyTarget = { brokerReadTimeoutMs: 2 }
+  const nestedProxy = new Proxy(nestedProxyTarget, {
+    get() {
+      throw new Error("the fixture must not invoke an options property getter")
+    },
+    getOwnPropertyDescriptor(target, key) {
+      if (key === "brokerReadTimeoutMs") {
+        nestedDescriptorCalls += 1
+        return {
+          value: nestedDescriptorCalls === 1 ? 2 : { autoGrants: {} },
+          enumerable: true,
+          configurable: true,
+          writable: true,
+        }
+      }
+      return Reflect.getOwnPropertyDescriptor(target, key)
+    },
+  })
+  let nestedSpec: Record<string, unknown> | undefined
+  createFixture(
+    (spec) => {
+      nestedSpec = spec as unknown as Record<string, unknown>
+      return clean.syntheticProviderFixture(spec)
+    },
+    { options: nestedProxy as never },
+  )
+  assert.equal(nestedDescriptorCalls, 1, "each nested options descriptor is read once")
+  assert.deepEqual(nestedSpec?.["options"], { brokerReadTimeoutMs: 2 })
+
+  let mcpDescriptorCalls = 0
+  const mcpProxyTarget = { "catalog-work": { status: "connected" } }
+  const mcpProxy = new Proxy(mcpProxyTarget, {
+    get() {
+      throw new Error("the fixture must not invoke an mcpStatus property getter")
+    },
+    getOwnPropertyDescriptor(target, key) {
+      if (key === "catalog-work") {
+        mcpDescriptorCalls += 1
+        return {
+          value: mcpDescriptorCalls === 1 ? { status: "connected" } : { status: "failed", error: "swapped" },
+          enumerable: true,
+          configurable: true,
+          writable: true,
+        }
+      }
+      return Reflect.getOwnPropertyDescriptor(target, key)
+    },
+  })
+  let mcpSpec: Record<string, unknown> | undefined
+  createFixture(
+    (spec) => {
+      mcpSpec = spec as unknown as Record<string, unknown>
+      return clean.syntheticProviderFixture(spec)
+    },
+    { mcpStatus: mcpProxy as never },
+  )
+  assert.equal(mcpDescriptorCalls, 1, "each mcpStatus descriptor is read once")
+  assert.deepEqual(mcpSpec?.["mcpStatus"], { "catalog-work": { status: "connected" } })
+
+  let captured: Record<string, unknown> | undefined
+  const sourceOptions = { nested: { value: 1, list: [{ label: "safe" }] } }
+  const sourceMcpStatus = { "catalog-work": { status: "connected" as const } }
+  createFixture(
+    (spec) => {
+      captured = spec as unknown as Record<string, unknown>
+      return clean.syntheticProviderFixture(spec)
+    },
+    { options: sourceOptions, mcpStatus: sourceMcpStatus },
+  )
+  sourceOptions.nested.value = 2
+  sourceOptions.nested.list[0] = { label: "changed" }
+  assert.deepEqual(captured?.["options"], { nested: { value: 1, list: [{ label: "safe" }] } })
+  assert.equal(deepFrozen(captured?.["options"]), true)
+  assert.equal(deepFrozen(captured?.["mcpStatus"]), true)
+})
+
 test("answers only catalog.broker_act_commit asks with the exact default resource and rejects malformed asks", () => {
   assert.equal(catalogAnswerAsk({ action: "catalog.broker_act_commit", resources: ["default:*"], probe: "refusal" }), "deny")
   for (const probe of ["normal", "approval", "repeat", "uncertain"] as const) {

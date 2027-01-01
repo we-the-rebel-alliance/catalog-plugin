@@ -405,71 +405,142 @@ function invalid(what: string): never {
   throw new Error(`SYNTHETIC_FIXTURE_INVALID: ${what}. Next step: fix the createFixture factory or its spec.`)
 }
 
-function checkOptionValue(value: unknown, where: string, seen = new WeakSet<object>()): void {
-  if (value === null || typeof value === "string" || typeof value === "boolean") return
-  if (typeof value === "number") {
-    if (!Number.isFinite(value)) invalid(`${where} must be finite JSON data`)
-    return
+type JsonSnapshot = null | boolean | number | string | readonly JsonSnapshot[] | { readonly [key: string]: JsonSnapshot }
+
+function ownDataProperty(value: object, key: string, where: string): unknown {
+  const descriptor = Object.getOwnPropertyDescriptor(value, key)
+  if (
+    descriptor === undefined ||
+    !("value" in descriptor) ||
+    descriptor.get !== undefined ||
+    descriptor.set !== undefined ||
+    descriptor.enumerable !== true
+  ) {
+    invalid(`${where} must be an enumerable data property`)
   }
-  if (typeof value !== "object") invalid(`${where} must be JSON data`)
-  if (seen.has(value)) invalid(`${where} must not be a cycle`)
-  seen.add(value)
-  if (Array.isArray(value)) {
-    if (Object.getPrototypeOf(value) !== Array.prototype) invalid(`${where} must be an ordinary array`)
-    for (let index = 0; index < value.length; index += 1) {
-      if (!Object.hasOwn(value, index)) invalid(`${where} has a sparse hole`)
-      checkOptionValue(value[index], `${where}[${index}]`, seen)
-    }
-  } else {
-    if (!plain(value) || Object.getPrototypeOf(value) !== Object.prototype) invalid(`${where} must be an ordinary object`)
-    for (const key of Reflect.ownKeys(value)) {
-      if (typeof key === "symbol") invalid(`${where} must not carry a symbol key`)
-      const descriptor = Object.getOwnPropertyDescriptor(value, key)
-      if (descriptor === undefined || !("value" in descriptor) || descriptor.enumerable !== true) {
-        invalid(`${where}.${String(key)} must be an enumerable data property`)
-      }
-      if (RESERVED_OPTIONS.has(key)) invalid(`${where}.${key} is reserved and cannot be supplied by the fixture`)
-      if (FORBIDDEN_KEYS.has(key)) invalid(`${where}.${key} is a forbidden key`)
-      checkOptionValue(descriptor.value, `${where}.${key}`, seen)
-    }
-  }
-  seen.delete(value)
+  return descriptor.value
 }
 
-function checkOptions(value: unknown, where: string): void {
-  if (!plain(value)) invalid(`${where} must be an object`)
-  if (Object.getPrototypeOf(value) !== Object.prototype) invalid(`${where} must be an ordinary object`)
-  checkOptionValue(value, where)
+function snapshotOptionValue(value: unknown, where: string, active = new WeakSet<object>()): JsonSnapshot {
+  if (value === null) return null
+  if (typeof value === "string" || typeof value === "boolean") return value
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) invalid(`${where} must be finite JSON data`)
+    return value
+  }
+  if (typeof value !== "object") invalid(`${where} must be JSON data`)
+  if (active.has(value)) invalid(`${where} must not be a cycle`)
+  active.add(value)
+  try {
+    if (Array.isArray(value)) {
+      if (Object.getPrototypeOf(value) !== Array.prototype) invalid(`${where} must be an ordinary array`)
+      const length = Object.getOwnPropertyDescriptor(value, "length")
+      if (length === undefined || !("value" in length) || typeof length.value !== "number" || !Number.isInteger(length.value) || length.value < 0) {
+        invalid(`${where} must have a valid length`)
+      }
+      const count = length.value
+      const snapshot: JsonSnapshot[] = []
+      const seen = new Set<number>()
+      for (const key of Reflect.ownKeys(value)) {
+        if (typeof key !== "string") invalid(`${where} must not carry a symbol key`)
+        if (key === "length") continue
+        if (!/^(?:0|[1-9]\d*)$/u.test(key)) invalid(`${where} must not carry an extra property ${JSON.stringify(key)}`)
+        const index = Number(key)
+        if (!Number.isSafeInteger(index) || index < 0 || index >= count) invalid(`${where} carries an invalid array index ${key}`)
+        const item = ownDataProperty(value, key, `${where}[${index}]`)
+        seen.add(index)
+        snapshot[index] = snapshotOptionValue(item, `${where}[${index}]`, active)
+      }
+      if (seen.size !== count) invalid(`${where} must not be sparse`)
+      return Object.freeze(snapshot)
+    }
+    if (!plain(value) || Object.getPrototypeOf(value) !== Object.prototype) invalid(`${where} must be an ordinary object`)
+    const snapshot: Record<string, JsonSnapshot> = {}
+    for (const key of Reflect.ownKeys(value)) {
+      if (typeof key !== "string") invalid(`${where} must not carry a symbol key`)
+      if (RESERVED_OPTIONS.has(key)) invalid(`${where}.${key} is reserved and cannot be supplied by the fixture`)
+      if (FORBIDDEN_KEYS.has(key)) invalid(`${where}.${key} is a forbidden key`)
+      const item = ownDataProperty(value, key, `${where}.${key}`)
+      Object.defineProperty(snapshot, key, {
+        value: snapshotOptionValue(item, `${where}.${key}`, active),
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      })
+    }
+    return Object.freeze(snapshot)
+  } finally {
+    active.delete(value)
+  }
+}
+
+function snapshotOptions(value: unknown): Readonly<Record<string, unknown>> {
+  if (!plain(value) || Object.getPrototypeOf(value) !== Object.prototype) invalid("options must be an ordinary object")
+  const snapshot = snapshotOptionValue(value, "options")
+  if (snapshot === null || typeof snapshot !== "object" || Array.isArray(snapshot)) invalid("options must be an object")
+  return snapshot as Readonly<Record<string, unknown>>
+}
+
+function snapshotMcpStatus(value: unknown): Readonly<Record<string, CatalogFixtureMcpStatus>> {
+  if (!plain(value) || Object.getPrototypeOf(value) !== Object.prototype) invalid("mcpStatus must be a map")
+  const snapshot: Record<string, CatalogFixtureMcpStatus> = {}
+  for (const name of Reflect.ownKeys(value)) {
+    if (typeof name !== "string") invalid("mcpStatus must not carry a symbol key")
+    if (FORBIDDEN_KEYS.has(name)) invalid(`mcpStatus.${name} is a forbidden key`)
+    const raw = ownDataProperty(value, name, `mcpStatus.${name}`)
+    if (!plain(raw) || Object.getPrototypeOf(raw) !== Object.prototype) invalid(`mcpStatus.${name} must be an object`)
+    const fields = new Map<string, unknown>()
+    for (const key of Reflect.ownKeys(raw)) {
+      if (typeof key !== "string") invalid(`mcpStatus.${name} must not carry a symbol key`)
+      if (FORBIDDEN_KEYS.has(key)) invalid(`mcpStatus.${name}.${key} is a forbidden key`)
+      if (key !== "status" && key !== "error") invalid(`mcpStatus.${name} carries an unexpected field`)
+      if (fields.has(key)) invalid(`mcpStatus.${name} repeats ${key}`)
+      fields.set(key, ownDataProperty(raw, key, `mcpStatus.${name}.${key}`))
+    }
+    const kind = fields.get("status")
+    if (kind !== "connected" && kind !== "pending" && kind !== "disabled" && kind !== "failed" && kind !== "needs_auth") {
+      invalid(`mcpStatus.${name}.status is invalid`)
+    }
+    if (kind === "failed" || kind === "needs_auth") {
+      const error = fields.get("error")
+      if (fields.size !== 2 || typeof error !== "string" || error.trim() === "") invalid(`mcpStatus.${name}.error is required`)
+      Object.defineProperty(snapshot, name, {
+        value: Object.freeze({ status: kind, error }),
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      })
+    } else {
+      if (fields.size !== 1) invalid(`mcpStatus.${name} must carry only status`)
+      Object.defineProperty(snapshot, name, {
+        value: Object.freeze({ status: kind }),
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      })
+    }
+  }
+  return Object.freeze(snapshot)
 }
 
 function checkControls(controls: unknown): CatalogFixtureControls {
-  if (!plain(controls)) invalid("the fixture controls must be an object")
-  for (const key of Object.keys(controls)) {
+  if (!plain(controls) || Object.getPrototypeOf(controls) !== Object.prototype) invalid("the fixture controls must be an object")
+  let options: Readonly<Record<string, unknown>> | undefined
+  let mcpStatus: Readonly<Record<string, CatalogFixtureMcpStatus>> | undefined
+  for (const key of Reflect.ownKeys(controls)) {
+    if (typeof key !== "string") invalid("controls must not carry a symbol key")
     if (key !== "options" && key !== "mcpStatus") invalid(`controls has unknown field ${key}`)
-  }
-  if (controls["options"] !== undefined) checkOptions(controls["options"], "options")
-  const mcpStatus = controls["mcpStatus"]
-  if (mcpStatus !== undefined) {
-    if (!plain(mcpStatus)) invalid("mcpStatus must be a map")
-    for (const [name, status] of Object.entries(mcpStatus)) {
-      if (FORBIDDEN_KEYS.has(name)) invalid(`mcpStatus.${name} is a forbidden key`)
-      if (!plain(status)) invalid(`mcpStatus.${name} must be an object`)
-      for (const key of Object.keys(status)) {
-        if (FORBIDDEN_KEYS.has(key)) invalid(`mcpStatus.${name}.${key} is a forbidden key`)
-        if (key !== "status" && key !== "error") invalid(`mcpStatus.${name} carries an unexpected field`)
-      }
-      const kind = status["status"]
-      if (kind !== "connected" && kind !== "pending" && kind !== "disabled" && kind !== "failed" && kind !== "needs_auth") {
-        invalid(`mcpStatus.${name}.status is invalid`)
-      }
-      if (kind === "failed" || kind === "needs_auth") {
-        if (typeof status["error"] !== "string" || status["error"].trim() === "") invalid(`mcpStatus.${name}.error is required`)
-      } else if (Object.keys(status).length !== 1) {
-        invalid(`mcpStatus.${name} must carry only status`)
-      }
+    const value = ownDataProperty(controls, key, `controls.${key}`)
+    if (key === "options") {
+      if (value !== undefined) options = snapshotOptions(value)
+    } else if (value !== undefined) {
+      mcpStatus = snapshotMcpStatus(value)
     }
   }
-  return controls as CatalogFixtureControls
+  return Object.freeze({
+    ...(options === undefined ? {} : { options }),
+    ...(mcpStatus === undefined ? {} : { mcpStatus }),
+  })
 }
 
 /**
@@ -678,8 +749,7 @@ export function createFixture(
   const rawControls = typeof factoryOrControls === "function" ? maybeControlsOrFactory : factoryOrControls
   const checked = checkControls(rawControls)
   if (maybeVerifier !== undefined && typeof maybeVerifier !== "function") invalid("the trust verifier must be a function")
-  const frozenOptions = checked.options === undefined ? undefined : deepFreeze(clone(checked.options))
-  const frozenMcpStatus = checked.mcpStatus === undefined ? undefined : deepFreeze(clone(checked.mcpStatus))
+  const { options: frozenOptions, mcpStatus: frozenMcpStatus } = checked
   const reference = deepFreeze(clone(FIXTURE_REFERENCE))
   const spec: ExtendedCatalogFixtureSpec = deepFreeze({
     plugin: reference.plugin,

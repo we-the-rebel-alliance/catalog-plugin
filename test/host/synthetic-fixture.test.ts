@@ -586,8 +586,12 @@ test("the packed catalogue fixture proves fresh permission asks, zero dispatch b
         },
       },
     )
-    assert.equal(denied.ok, false)
-    assert.equal(denied.code, "PERMISSION_DENIED")
+    assert.deepEqual(denied, {
+      ok: false,
+      code: "PERMISSION_DENIED",
+      message:
+        "PERMISSION_DENIED: catalog.broker_act_commit was refused: No reason was given. Next step: The person declined this change, or cannot be asked in this run. Do not ask again, do not try another tool for the same change, and do not look for another way. Tell the person it was not done.",
+    })
     assert.equal(host.readTrace().length, traceBeforeDenied)
     assert.deepEqual(host.readState(), initial)
     assert.equal(actionAsks().length, 1)
@@ -632,8 +636,11 @@ test("the packed catalogue fixture proves fresh permission asks, zero dispatch b
         },
       },
     )
-    assert.equal(wrongPlan.ok, false)
-    assert.equal(wrongPlan.code, "GRANT_INVALID")
+    assert.deepEqual(wrongPlan, {
+      ok: false,
+      code: "GRANT_INVALID",
+      message: "GRANT_INVALID: the input is not the input the grant was signed for. Next step: Ask the host to issue a fresh grant for this action and input.",
+    })
     assert.deepEqual(host.readState(), initial)
     assert.deepEqual(sliceTrace(host, traceBeforeWrongPlan), [
       { method: "status", envelope: STATUS_ENVELOPE },
@@ -698,8 +705,11 @@ test("the packed catalogue fixture proves fresh permission asks, zero dispatch b
         },
       },
     )
-    assert.equal(replaySpent.ok, false)
-    assert.equal(replaySpent.code, "GRANT_INVALID")
+    assert.deepEqual(replaySpent, {
+      ok: false,
+      code: "GRANT_INVALID",
+      message: "GRANT_INVALID: the grant has already been used. Next step: Ask the host to issue a fresh single-use grant.",
+    })
     assert.deepEqual(host.readState(), afterWorkWrite)
     const spentSlice = sliceTrace(host, traceBeforeReplaySpent)
     assert.deepEqual(spentSlice, [
@@ -743,8 +753,11 @@ test("the packed catalogue fixture proves fresh permission asks, zero dispatch b
     // Negative account routing refuses an unknown alias before any plan or write dispatch.
     const traceBeforeUnknown = host.readTrace().length
     const unknown = await host.call("broker_act", { request: previewRequest("other", "Unknown alias.", manifestHash, version) }, { sessionID })
-    assert.equal(unknown.ok, false)
-    assert.equal(unknown.code, "ACCOUNT_UNKNOWN")
+    assert.deepEqual(unknown, {
+      ok: false,
+      code: "ACCOUNT_UNKNOWN",
+      message: "ACCOUNT_UNKNOWN: @we-the-rebel-alliance/synthetic-target-plugin has no account other. Next step: Pass account as one of work, personal.",
+    })
     assert.deepEqual(sliceTrace(host, traceBeforeUnknown), [{ method: "status", envelope: STATUS_ENVELOPE }])
     assert.equal(host.readTrace().slice(traceBeforeUnknown).some((entry) => entry.method === "plan_note" || entry.method === "save_note"), false)
     assert.deepEqual(host.readState(), afterWorkWrite)
@@ -875,7 +888,11 @@ test("the packed catalogue fixture reports exact uncertainty after an applied wr
     const manifestHash = installed.hash
     const version = installed.version
     const initial = createFixtureState()
+    assert.deepEqual(host.readState(), initial)
+    assert.deepEqual(host.readTrace(), [], "setup and activation dispatch nothing to the target")
     const sessionID = await host.session()
+    const traceBeforePreview = host.readTrace().length
+    assert.equal(traceBeforePreview, 0)
     const preview = await host.call(
       "broker_act",
       { request: previewRequest("work", "Uncertain fixture note.", manifestHash, version) },
@@ -898,6 +915,10 @@ test("the packed catalogue fixture reports exact uncertainty after an applied wr
         },
       },
     })
+    assert.deepEqual(sliceTrace(host, 0), [
+      { method: "status", envelope: STATUS_ENVELOPE },
+      { method: "plan_note", envelope: planEnvelope("work", "Uncertain fixture note.") },
+    ])
     assert.deepEqual(host.readState(), initial)
 
     // The disposable target applies the write and then loses its response once.
@@ -905,6 +926,7 @@ test("the packed catalogue fixture reports exact uncertainty after an applied wr
     writeFileSync(faultFile, `${JSON.stringify({ method: "save_note", afterWrite: true })}\n`)
     const grant = signedGrant({ planId, account: "work", manifest: manifestHash })
     const traceBeforeFault = host.readTrace().length
+    assert.equal(traceBeforeFault, 2)
     const lost = await host.call(
       "broker_act_commit",
       { request: commitRequest("work", planId, grant, manifestHash, version) },
@@ -915,6 +937,10 @@ test("the packed catalogue fixture reports exact uncertainty after an applied wr
           assert.equal(ask.action, "catalog.broker_act_commit")
           assert.deepEqual(ask.resources, ["default:*"])
           assert.equal(host!.readTrace().length, traceBeforeFault, "no target dispatch before the approval reply")
+          assert.deepEqual(sliceTrace(host!, 0), [
+            { method: "status", envelope: STATUS_ENVELOPE },
+            { method: "plan_note", envelope: planEnvelope("work", "Uncertain fixture note.") },
+          ])
           assert.deepEqual(host!.readState(), initial)
         },
       },
@@ -928,6 +954,12 @@ test("the packed catalogue fixture reports exact uncertainty after an applied wr
     const afterLostWrite = clone(initial)
     ;(afterLostWrite.notes.work as string[]).push("Uncertain fixture note.")
     assert.deepEqual(host.readState(), afterLostWrite, "the write was applied before the response was lost")
+    assert.deepEqual(sliceTrace(host, 0), [
+      { method: "status", envelope: STATUS_ENVELOPE },
+      { method: "plan_note", envelope: planEnvelope("work", "Uncertain fixture note.") },
+      { method: "status", envelope: STATUS_ENVELOPE },
+      { method: "save_note", envelope: saveEnvelope(planId, grant) },
+    ])
     assert.deepEqual(sliceTrace(host, traceBeforeFault), [
       { method: "status", envelope: STATUS_ENVELOPE },
       { method: "save_note", envelope: saveEnvelope(planId, grant) },
@@ -937,6 +969,7 @@ test("the packed catalogue fixture reports exact uncertainty after an applied wr
     // A replay with a fresh grant is refused as already uncertain and neither retries nor applies a second write.
     const freshGrant = signedGrant({ planId, account: "work", manifest: manifestHash })
     const traceBeforeReplay = host.readTrace().length
+    assert.equal(traceBeforeReplay, 4)
     const replay = await host.call(
       "broker_act_commit",
       { request: commitRequest("work", planId, freshGrant, manifestHash, version) },
@@ -959,10 +992,28 @@ test("the packed catalogue fixture reports exact uncertainty after an applied wr
     })
     assert.deepEqual(host.readState(), afterLostWrite)
     assert.equal(host.readState().notes.work.length, 1)
+    const fullTrace = [
+      { method: "status", envelope: STATUS_ENVELOPE },
+      { method: "plan_note", envelope: planEnvelope("work", "Uncertain fixture note.") },
+      { method: "status", envelope: STATUS_ENVELOPE },
+      { method: "save_note", envelope: saveEnvelope(planId, grant) },
+      { method: "status", envelope: STATUS_ENVELOPE },
+      { method: "save_note", envelope: saveEnvelope(planId, freshGrant) },
+    ]
+    assert.deepEqual(sliceTrace(host, 0), fullTrace)
     assert.deepEqual(sliceTrace(host, traceBeforeReplay), [
       { method: "status", envelope: STATUS_ENVELOPE },
       { method: "save_note", envelope: saveEnvelope(planId, freshGrant) },
     ])
+
+    // Disposal performs no extra target attempt and leaves the complete target state unchanged.
+    const traceBeforeClose = host.readTrace().length
+    const closingHost = host
+    await closingHost.close()
+    assert.equal(closingHost.readTrace().length, traceBeforeClose)
+    assert.deepEqual(sliceTrace(closingHost, 0), fullTrace)
+    assert.deepEqual(closingHost.readState(), afterLostWrite)
+    host = undefined
   } finally {
     await host?.close()
     rmSync(scratch.root, { recursive: true, force: true })
