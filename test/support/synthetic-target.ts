@@ -11,7 +11,7 @@ import { join } from "node:path"
 import { CATALOG_FIXTURE_TARGET, CATALOG_FIXTURE_TARGET_CAPABILITIES } from "../conformance/synthetic-fixture.ts"
 
 const INDEX_SOURCE = `// Disposable synthetic target for the Catalogue conformance fixture proofs.
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { appendFileSync, existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs"
 import { dirname } from "node:path"
 import { STATUS_SCHEMA, statusAnswer } from "../../dist/accounts.js"
 import { decodeBoundCursor, encodeBoundCursor } from "../../dist/cursor.js"
@@ -51,6 +51,19 @@ function writeJson(path, value) {
 function appendTrace(path, entry) {
   mkdirSync(dirname(path), { recursive: true })
   appendFileSync(path, JSON.stringify(entry) + "\\n")
+}
+
+function consumeFault(stateFile, method) {
+  const path = stateFile + ".fault.json"
+  if (!existsSync(path)) return false
+  let fault
+  try {
+    fault = JSON.parse(readFileSync(path, "utf8"))
+  } catch {
+    fault = undefined
+  }
+  unlinkSync(path)
+  return fault !== null && typeof fault === "object" && fault.method === method && fault.afterWrite === true
 }
 
 function ownerOf(alias) {
@@ -202,6 +215,9 @@ function createHandlers({ version, options, stateFile, hostVersion }) {
         }
         notes.push(planned.text)
         writeJson(stateFile, state)
+        if (consumeFault(stateFile, "save_note")) {
+          throw new Error("the synthetic target lost its response after applying the write")
+        }
         return { trust: "untrusted", output: { text: planned.text, account: planned.account }, account: planned.account }
       },
     },
@@ -253,12 +269,7 @@ export default {
                       Object.entries(table).map(([name, handler]) => [
                         name,
                         (raw, call) => {
-                          appendTrace(traceFile, {
-                            method: name,
-                            input: raw !== null && typeof raw === "object" && "input" in raw ? raw.input : undefined,
-                            consumer: raw !== null && typeof raw === "object" && typeof raw.consumer === "string" ? raw.consumer : undefined,
-                            hasGrant: Boolean(raw !== null && typeof raw === "object" && typeof raw.grant === "string"),
-                          })
+                          appendTrace(traceFile, { method: name, envelope: raw })
                           return handler(raw, call)
                         },
                       ]),

@@ -1,16 +1,17 @@
 /**
  * Direct tests for the programmatic Catalogue conformance fixture.
  *
- * They prove the trusted fixture identity, the immutable reference captured before an injected public factory runs, a
- * separately loaded public factory module graph, opt-in newer-kit controls, exact positive inputs for all five
- * Catalogue methods, the deterministic permission-ask answer, the fail-closed network adapter and the one declared
- * target effect. No generic conformance worker, network, host, model or real provider is involved.
+ * They prove the trusted fixture identity, the immutable reference and complete frozen spec captured before an injected
+ * public factory runs, a separately loaded public factory module graph with observation of its own hidden callbacks,
+ * stricter factory compatibility checks, opt-in newer-kit controls with recursive authority refusal, exact positive
+ * inputs for all five Catalogue methods, deterministic strict permission-ask answers, the fail-closed network adapter
+ * and the one declared target effect. No generic conformance worker, network, host, model or real provider is involved.
  */
 import assert from "node:assert/strict"
-import { cpSync, copyFileSync, mkdtempSync, rmSync } from "node:fs"
+import { appendFileSync, cpSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
-import { test } from "node:test"
+import { after, test } from "node:test"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import {
   isTrustedSyntheticFixture,
@@ -39,6 +40,9 @@ import {
 } from "../conformance/synthetic-fixture.ts"
 
 const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T
+const scratch = mkdtempSync(join(tmpdir(), "catalog-fixture-contract-"))
+after(() => rmSync(scratch, { recursive: true, force: true }))
+
 const exposedReference = () => ({
   plugin: FIXTURE_REFERENCE.plugin,
   accounts: FIXTURE_REFERENCE.accounts,
@@ -70,10 +74,80 @@ const fetchOf = (overrides: Partial<SyntheticFetchRequest> = {}): SyntheticFetch
   ...overrides,
 })
 
+function deepFrozen(value: unknown, seen = new WeakSet<object>()): boolean {
+  if (value === null || (typeof value !== "object" && typeof value !== "function")) return true
+  if (typeof value === "function") return Object.isFrozen(value)
+  const target = value as object
+  if (!Object.isFrozen(target)) return false
+  if (seen.has(target)) return true
+  seen.add(target)
+  const ok = Reflect.ownKeys(target).every((key) => {
+    if (Array.isArray(value) && key === "length") return true
+    if (typeof key !== "string") return false
+    const descriptor = Object.getOwnPropertyDescriptor(target, key)
+    if (descriptor === undefined || !("value" in descriptor) || descriptor.enumerable !== true) return false
+    return deepFrozen(descriptor.value, seen)
+  })
+  seen.delete(target)
+  return ok
+}
+
+function freezeAll<T>(value: T, seen = new WeakSet<object>()): T {
+  if ((typeof value !== "object" && typeof value !== "function") || value === null) return value
+  const target = value as unknown as object
+  if (seen.has(target)) return value
+  seen.add(target)
+  for (const key of Reflect.ownKeys(target)) {
+    const descriptor = Object.getOwnPropertyDescriptor(target, key)
+    if (descriptor !== undefined && "value" in descriptor) freezeAll(descriptor.value, seen)
+  }
+  return Object.freeze(value)
+}
+
+interface SeparateContract {
+  readonly syntheticProviderFixture: (spec: SyntheticProviderFixtureSpec) => SyntheticProviderFixture
+  readonly isTrustedSyntheticFixture: (value: unknown) => boolean
+  readonly observeRealFixture?: (fixture: unknown) => {
+    readonly serialized: Record<string, unknown>
+    readonly adapters: {
+      readonly fetch?: unknown
+      readonly answerAsk?: unknown
+      readonly mcpCall?: unknown
+    }
+  }
+  readonly observeFixtureSpec?: (fixture: unknown) => SyntheticProviderFixtureSpec | undefined
+}
+
+/** Copy the exact public kit into an isolated directory; optionally add test-only observer exports to its own chunk. */
+async function loadSeparateContract(name: string, instrument: boolean): Promise<SeparateContract> {
+  const sourceDist = dirname(fileURLToPath(import.meta.resolve("@we-the-rebel-alliance/plugin-contract/conformance")))
+  const directory = join(scratch, name)
+  cpSync(sourceDist, directory, { recursive: true })
+  const chunks = join(directory, "chunks")
+  const files = readdirSync(chunks)
+    .filter((file) => file.endsWith(".js"))
+    .map((file) => join(chunks, file))
+  const entries = files.filter((file) => readFileSync(file, "utf8").includes("function serializeSyntheticFixture("))
+  assert.equal(entries.length, 1, "the pinned contract exposes one synthetic fixture chunk")
+  if (instrument) {
+    appendFileSync(entries[0]!, "\nexport { serializeSyntheticFixture as observeRealFixture, syntheticFixtureSpec as observeFixtureSpec };\n")
+  }
+  const mod = (await import(pathToFileURL(join(directory, "conformance.js")).href)) as SeparateContract
+  assert.notEqual(mod.syntheticProviderFixture, syntheticProviderFixture)
+  if (!instrument) return mod
+  const observer = (await import(pathToFileURL(entries[0]!).href)) as {
+    readonly observeRealFixture: NonNullable<SeparateContract["observeRealFixture"]>
+    readonly observeFixtureSpec: NonNullable<SeparateContract["observeFixtureSpec"]>
+  }
+  return { ...mod, observeRealFixture: observer.observeRealFixture, observeFixtureSpec: observer.observeFixtureSpec }
+}
+
 test("the programmatic Catalogue fixture is trusted, complete for all five methods and independently specified", () => {
   const fixture = catalogSyntheticFixture
   assert.equal(isTrustedSyntheticFixture(fixture), true)
   assert.equal(isTrustedSyntheticFixture({ ...fixture }), false)
+  assert.equal(Object.isFrozen(fixture), true)
+  assert.equal(deepFrozen(fixture), true)
   assert.equal(fixture.kind, "synthetic-provider-fixture")
   assert.equal(fixture.plugin, manifest.plugin.name)
   assert.equal(fixture.plugin, "catalog")
@@ -96,11 +170,12 @@ test("the programmatic Catalogue fixture is trusted, complete for all five metho
   })
   assert.deepEqual(Object.keys(fixture.inputs).sort(), Object.keys(manifest.methods).sort())
   assert.deepEqual(Object.keys(fixture.inputs).sort(), ["broker_act", "broker_act_commit", "broker_read", "list", "status"])
-  assert.deepEqual(fixture.inputs["status"], {})
-  assert.deepEqual(fixture.inputs["list"], {})
-  assert.deepEqual(fixture.inputs["broker_read"], { request: CATALOG_FIXTURE_REQUEST_PAYLOADS.read })
-  assert.deepEqual(fixture.inputs["broker_act"], { request: CATALOG_FIXTURE_REQUEST_PAYLOADS.preview })
-  assert.deepEqual(fixture.inputs["broker_act_commit"], { request: CATALOG_FIXTURE_REQUEST_PAYLOADS.commit })
+  assert.deepEqual(fixture.inputs, CATALOG_FIXTURE_INPUTS)
+  assert.deepEqual(fixture.inputs.status, {})
+  assert.deepEqual(fixture.inputs.list, {})
+  assert.deepEqual(fixture.inputs.broker_read, { request: CATALOG_FIXTURE_REQUEST_PAYLOADS.read })
+  assert.deepEqual(fixture.inputs.broker_act, { request: CATALOG_FIXTURE_REQUEST_PAYLOADS.preview })
+  assert.deepEqual(fixture.inputs.broker_act_commit, { request: CATALOG_FIXTURE_REQUEST_PAYLOADS.commit })
   const read = CATALOG_FIXTURE_REQUEST_PAYLOADS.read
   assert.equal(read["package"], CATALOG_FIXTURE_TARGET.package)
   assert.equal(read["manifestHash"], CATALOG_FIXTURE_TARGET_HASH)
@@ -116,120 +191,273 @@ test("the programmatic Catalogue fixture is trusted, complete for all five metho
   assert.equal(expected.target, "work")
   assert.deepEqual(expected.state, { path: ["notes", "work"], before: [], after: [CATALOG_FIXTURE_NOTE_TEXT] })
   assert.deepEqual(fixture.expectedEffects, CATALOG_FIXTURE_EXPECTED_EFFECTS)
-  assert.deepEqual(fixture.inputs, CATALOG_FIXTURE_INPUTS)
-  for (const value of [fixture, fixture.state, fixture.inputs, fixture.expectedEffects, fixture.accounts]) assert.equal(Object.isFrozen(value), true)
+  assert.equal(Object.hasOwn(fixture, "uncertain"), false)
+  assert.equal(Object.hasOwn(fixture, "options"), false)
+  assert.equal(Object.hasOwn(fixture, "mcpStatus"), false)
+  for (const key of ["kind", "plugin", "accounts", "state", "inputs", "expectedEffects"] as const) {
+    const descriptor = Object.getOwnPropertyDescriptor(fixture, key)
+    assert.ok(descriptor !== undefined && "value" in descriptor)
+    assert.equal(descriptor.enumerable, true)
+    assert.equal(descriptor.writable, false)
+    assert.equal(descriptor.configurable, false)
+  }
 })
 
-test("captures the immutable reference before invoking the factory and compares the trusted result", () => {
+test("freezes the complete pre-factory reference and spec, including callbacks and controls, and compares the factory result", async () => {
+  const clean = await loadSeparateContract("capture-clean", false)
   const before = clone(exposedReference())
   assert.equal(Object.isFrozen(FIXTURE_REFERENCE), true)
-  assert.equal(Object.isFrozen(FIXTURE_REFERENCE.state), true)
-  assert.equal(Object.isFrozen(FIXTURE_REFERENCE.inputs), true)
-  assert.equal(Object.isFrozen(FIXTURE_REFERENCE.expectedEffects), true)
+  assert.equal(deepFrozen(FIXTURE_REFERENCE), true)
   let calls = 0
-  let seen: Record<string, unknown> | undefined
-  const fixture = createFixture((spec) => {
-    calls += 1
-    assert.deepEqual(FIXTURE_REFERENCE, before)
-    const { answerAsk, fetch, ...rest } = spec as SyntheticProviderFixtureSpec & Record<string, unknown>
-    seen = clone({ ...rest, answerAsk: typeof answerAsk, fetch: typeof fetch })
-    return syntheticProviderFixture(spec)
-  })
-  assert.equal(calls, 1)
+  let seen: (SyntheticProviderFixtureSpec & Record<string, unknown>) | undefined
+  const fixture = createFixture(clean.syntheticProviderFixture)
+  assert.equal(clean.isTrustedSyntheticFixture(fixture), true)
+  assert.equal(isTrustedSyntheticFixture(fixture), false)
   assert.deepEqual(FIXTURE_REFERENCE, before)
-  assert.deepEqual(seen, {
-    plugin: "catalog",
-    accounts: [],
-    state: before.state,
-    inputs: before.inputs,
-    expectedEffects: before.expectedEffects,
-    answerAsk: "function",
-    fetch: "function",
-  })
-  assert.equal(isTrustedSyntheticFixture(fixture), true)
   assert.deepEqual(fieldsOf(fixture), before)
   assert.notEqual(fixture, catalogSyntheticFixture)
-  assert.deepEqual(fieldsOf(createFixture()), before)
+  const captured = createFixture(
+    (spec) => {
+      calls += 1
+      seen = spec as SyntheticProviderFixtureSpec & Record<string, unknown>
+      assert.equal(deepFrozen(spec), true)
+      assert.equal(Object.isFrozen(spec.answerAsk), true)
+      assert.equal(Object.isFrozen(spec.fetch), true)
+      const extendedSpec = spec as unknown as Record<string, unknown>
+      assert.equal(Object.isFrozen(extendedSpec["options"]), true)
+      assert.equal(Object.isFrozen(extendedSpec["mcpStatus"]), true)
+      return clean.syntheticProviderFixture(spec)
+    },
+    { options: { brokerReadTimeoutMs: 1234 }, mcpStatus: { "catalog-fixture": { status: "connected" } } },
+  )
+  assert.equal(calls, 1)
+  assert.equal(clean.isTrustedSyntheticFixture(captured), true)
+  assert.equal(isTrustedSyntheticFixture(captured), false)
+  assert.deepEqual(FIXTURE_REFERENCE, before)
+  assert.equal(seen?.plugin, "catalog")
+  assert.deepEqual(seen?.accounts, [])
+  assert.deepEqual(seen?.state, before.state)
+  assert.deepEqual(seen?.inputs, before.inputs)
+  assert.deepEqual(seen?.expectedEffects, before.expectedEffects)
+  assert.equal(seen?.answerAsk, catalogAnswerAsk)
+  assert.equal(seen?.fetch, catalogFixtureFetch)
+  assert.deepEqual(seen?.options, { brokerReadTimeoutMs: 1234 })
+  assert.deepEqual(seen?.mcpStatus, { "catalog-fixture": { status: "connected" } })
+  assert.equal(Object.hasOwn(seen ?? {}, "uncertain"), false)
+  assert.equal(Object.hasOwn(seen ?? {}, "mcp"), false)
+  const defaultLocal = createFixture()
+  assert.equal(isTrustedSyntheticFixture(defaultLocal), true)
+  const directLocal = createFixture(syntheticProviderFixture)
+  assert.equal(isTrustedSyntheticFixture(directLocal), true)
+  assert.deepEqual(fieldsOf(directLocal), before)
+  const overloaded = createFixture({ options: { brokerReadTimeoutMs: 55 } })
+  assert.equal(isTrustedSyntheticFixture(overloaded), true)
+  assert.deepEqual(fieldsOf(overloaded), before)
 })
 
-test("a separately loaded public factory keeps its own trust identity and wrong factory results are refused", async () => {
-  const directory = mkdtempSync(join(tmpdir(), "catalog-236-factory-"))
-  try {
-    const source = fileURLToPath(import.meta.resolve("@we-the-rebel-alliance/plugin-contract/conformance"))
-    copyFileSync(source, join(directory, "conformance.js"))
-    cpSync(join(dirname(source), "chunks"), join(directory, "chunks"), { recursive: true })
-    const separate = (await import(pathToFileURL(join(directory, "conformance.js")).href)) as {
-      readonly syntheticProviderFixture: (spec: SyntheticProviderFixtureSpec) => SyntheticProviderFixture
-      readonly isTrustedSyntheticFixture: (value: unknown) => boolean
-    }
-    assert.notEqual(separate.syntheticProviderFixture, syntheticProviderFixture)
-    const fixture = createFixture(separate.syntheticProviderFixture)
-    assert.equal(fixture.plugin, "catalog")
-    assert.deepEqual(fieldsOf(fixture), exposedReference())
-    assert.equal(separate.isTrustedSyntheticFixture(fixture), true)
-    assert.equal(isTrustedSyntheticFixture(fixture), false)
-    const own = createFixture()
-    assert.equal(isTrustedSyntheticFixture(own), true)
-    assert.equal(separate.isTrustedSyntheticFixture(own), false)
-  } finally {
-    rmSync(directory, { recursive: true, force: true })
+test("uses a separately loaded public factory graph and observes its actual returned callbacks in the matching module", async () => {
+  const before = clone(exposedReference())
+  const clean = await loadSeparateContract("observe-clean", false)
+  const observed = await loadSeparateContract("observe-observed", true)
+  for (const [name, contract] of [["clean", clean], ["observed", observed]] as const) {
+    const fixture = createFixture(contract.syntheticProviderFixture)
+    assert.equal(contract.isTrustedSyntheticFixture(fixture), true, `${name} trusts its own result`)
+    assert.equal(isTrustedSyntheticFixture(fixture), false, `${name} is a separate module instance`)
+    assert.equal(deepFrozen(fixture), true, `${name} fixture is recursively frozen`)
+    assert.equal(fixture.kind, "synthetic-provider-fixture")
+    assert.deepEqual(fieldsOf(fixture), before)
   }
+  const observedFixture = createFixture(observed.syntheticProviderFixture)
+  const observedSpec = observed.observeFixtureSpec?.(observedFixture)
+  assert.ok(observedSpec !== undefined)
+  assert.equal(observedSpec.answerAsk, catalogAnswerAsk)
+  assert.equal(observedSpec.fetch, catalogFixtureFetch)
+  assert.equal(observedSpec.plugin, "catalog")
+  assert.equal(Object.hasOwn(observedSpec, "mcp"), false)
+  assert.equal(Object.hasOwn(observedSpec, "uncertain"), false)
+  const observedSerialized = observed.observeRealFixture?.(observedFixture)
+  assert.ok(observedSerialized !== undefined)
+  assert.equal(observedSerialized.adapters.answerAsk, catalogAnswerAsk)
+  assert.equal(observedSerialized.adapters.fetch, catalogFixtureFetch)
+  assert.equal(observedSerialized.adapters.mcpCall, undefined)
+  assert.deepEqual(observedSerialized.serialized["mcpTools"], [])
+  assert.equal(observedSerialized.serialized["hasFetch"], true)
+  assert.equal(observedSerialized.serialized["hasAnswerAsk"], true)
+  assert.equal(observedSerialized.serialized["hasMcp"], false)
+  assert.equal(observedSerialized.serialized["hasMcpCall"], false)
+  assert.equal(Object.hasOwn(observedSerialized.serialized, "uncertain"), false)
+  assert.deepEqual(observedSerialized.serialized["plugin"], "catalog")
+  assert.deepEqual(observedSerialized.serialized["accounts"], [])
+  assert.deepEqual(observedSerialized.serialized["state"], before.state)
+  assert.deepEqual(observedSerialized.serialized["inputs"], before.inputs)
+  assert.deepEqual(observedSerialized.serialized["expectedEffects"], before.expectedEffects)
+  const answerAsk = observedSerialized.adapters.answerAsk as typeof catalogAnswerAsk
+  assert.equal(answerAsk({ action: "catalog.broker_act_commit", resources: ["default:*"], probe: "refusal" }), "deny")
+  assert.equal(answerAsk({ action: "catalog.broker_act_commit", resources: ["default:*"], probe: "approval" }), "approve")
+  assert.throws(() => answerAsk({ action: "catalog.broker_act_commit", resources: ["other:*"], probe: "approval" }), /INPUT_INVALID/u)
+  const fetch = observedSerialized.adapters.fetch as typeof catalogFixtureFetch
+  assert.throws(() => fetch(fetchOf(), contextFor({}, [])), /UNAVAILABLE/u)
+  assert.deepEqual(FIXTURE_REFERENCE, before)
+})
 
-  const baseline = exposedReference()
-  const wrong: readonly { readonly label: string; readonly factory: (spec: SyntheticProviderFixtureSpec) => SyntheticProviderFixture }[] = [
-    { label: "plain object", factory: () => ({ kind: "synthetic-provider-fixture", ...baseline }) as unknown as SyntheticProviderFixture },
-    { label: "wrong plugin", factory: (spec) => syntheticProviderFixture({ ...spec, plugin: "other" }) },
-    { label: "widened accounts", factory: (spec) => syntheticProviderFixture({ ...spec, accounts: [{ alias: "extra" }] }) },
-    { label: "changed state", factory: (spec) => syntheticProviderFixture({ ...spec, state: { notes: {}, events: {} } }) },
+test("rejects substituted local wrapper fixtures, frozen clones, hidden fields and wrong uncertainty at the trust boundary", async () => {
+  const clean = await loadSeparateContract("fault-clean", false)
+  const trials: readonly { readonly label: string; readonly mutate: (spec: SyntheticProviderFixtureSpec) => SyntheticProviderFixtureSpec }[] = [
+    { label: "identity", mutate: (spec) => ({ ...spec, plugin: "wrong-fixture-name" }) },
+    { label: "state", mutate: (spec) => ({ ...spec, state: { ...spec.state, unexpected: true } }) },
+    { label: "inputs", mutate: (spec) => ({ ...spec, inputs: { ...spec.inputs, extra_method: {} } }) },
+    { label: "uncertain", mutate: (spec) => ({ ...spec, uncertain: { method: "unexpected_method" } } as SyntheticProviderFixtureSpec) },
+    { label: "accounts", mutate: (spec) => ({ ...spec, accounts: [{ alias: "unrelated" }] }) },
+    { label: "answerAsk", mutate: (spec) => ({ ...spec, answerAsk: () => "approve" as const }) },
+    { label: "fetch", mutate: (spec) => ({ ...spec, fetch: () => ({ status: 200, body: {} }) }) },
+    { label: "mcp", mutate: (spec) => ({ ...spec, mcp: { tools: [], call: () => null } }) },
+  ]
+  for (const trial of trials) {
+    let called = 0
+    let returned = false
+    assert.throws(
+      () => {
+        const fixture = createFixture((spec) => {
+          called += 1
+          return syntheticProviderFixture(trial.mutate(spec))
+        })
+        returned = fixture !== undefined
+      },
+      /SYNTHETIC_FIXTURE_(?:INVALID|UNTRUSTED)/u,
+      trial.label,
+    )
+    assert.deepEqual({ label: trial.label, called, returned }, { label: trial.label, called: 1, returned: false })
+  }
+  // Even an unmutated local wrapper cannot prove hidden callbacks, while direct and separate public factories can.
+  assert.throws(() => createFixture((spec) => syntheticProviderFixture(spec)), /SYNTHETIC_FIXTURE_INVALID/u)
+  assert.equal(clean.isTrustedSyntheticFixture(createFixture(clean.syntheticProviderFixture)), true)
+
+  const plainFault = (make: (base: Record<string, unknown>) => Record<string, unknown>) =>
+    ((spec: SyntheticProviderFixtureSpec) => {
+      const base = { ...syntheticProviderFixture(spec) } as Record<string, unknown>
+      return Object.freeze(make(base)) as unknown as SyntheticProviderFixture
+    }) as never
+  const frozenOptions = (value: Record<string, unknown>): Record<string, unknown> => Object.freeze(value)
+  const plainCases: readonly { readonly label: string; readonly make: () => unknown; readonly pattern: RegExp }[] = [
+    { label: "null accounts", make: () => createFixture(plainFault((base) => ({ ...base, accounts: null }))), pattern: /SYNTHETIC_FIXTURE_INVALID/u },
+    { label: "null expectedEffects", make: () => createFixture(plainFault((base) => ({ ...base, expectedEffects: null }))), pattern: /SYNTHETIC_FIXTURE_INVALID/u },
     {
-      label: "changed inputs",
-      factory: (spec) => syntheticProviderFixture({ ...spec, inputs: { ...spec.inputs, status: { extra: true } } }),
+      label: "hidden uncertain",
+      make: () =>
+        createFixture(
+          ((spec: SyntheticProviderFixtureSpec) => {
+            const copy = { ...syntheticProviderFixture(spec) }
+            Object.defineProperty(copy, "uncertain", { value: Object.freeze({ method: "extra" }) })
+            return Object.freeze(copy) as SyntheticProviderFixture
+          }) as never,
+        ),
+      pattern: /SYNTHETIC_FIXTURE_INVALID/u,
+    },
+    { label: "extra field", make: () => createFixture(plainFault((base) => ({ ...base, extra: null }))), pattern: /SYNTHETIC_FIXTURE_INVALID/u },
+    {
+      label: "hidden symbol",
+      make: () =>
+        createFixture(
+          ((spec: SyntheticProviderFixtureSpec) => {
+            const copy = { ...syntheticProviderFixture(spec) }
+            Object.defineProperty(copy, Symbol("extra"), { value: true })
+            return Object.freeze(copy) as SyntheticProviderFixture
+          }) as never,
+        ),
+      pattern: /SYNTHETIC_FIXTURE_INVALID/u,
     },
     {
-      label: "changed expected effects",
-      factory: (spec) => {
-        const effect = spec.expectedEffects?.broker_act_commit ?? CATALOG_FIXTURE_EXPECTED_EFFECTS.broker_act_commit
-        return syntheticProviderFixture({
-          ...spec,
-          expectedEffects: { broker_act_commit: { ...effect, account: "work" } },
-        })
-      },
+      label: "unexpected options",
+      make: () => createFixture(plainFault((base) => ({ ...base, options: frozenOptions({ brokerReadTimeoutMs: 1 }) }))),
+      pattern: /SYNTHETIC_FIXTURE_INVALID/u,
+    },
+    {
+      label: "unexpected mcpStatus",
+      make: () => createFixture(plainFault((base) => ({ ...base, mcpStatus: frozenOptions({ "catalog-fixture": { status: "connected" } }) }))),
+      pattern: /SYNTHETIC_FIXTURE_INVALID/u,
+    },
+    {
+      label: "changed options",
+      make: () =>
+        createFixture(
+          ((spec: SyntheticProviderFixtureSpec) => {
+            const copy = { ...syntheticProviderFixture(spec), options: frozenOptions({ brokerReadTimeoutMs: 9 }) }
+            return Object.freeze(copy) as SyntheticProviderFixture
+          }) as never,
+          { options: { brokerReadTimeoutMs: 50 } },
+        ),
+      pattern: /SYNTHETIC_FIXTURE_INVALID/u,
+    },
+    {
+      label: "changed mcpStatus",
+      make: () =>
+        createFixture(
+          ((spec: SyntheticProviderFixtureSpec) => {
+            const copy = { ...syntheticProviderFixture(spec), mcpStatus: frozenOptions({ "catalog-fixture": { status: "connected" } }) }
+            return Object.freeze(copy) as SyntheticProviderFixture
+          }) as never,
+          { mcpStatus: { "catalog-fixture": { status: "disabled" } } },
+        ),
+      pattern: /SYNTHETIC_FIXTURE_INVALID/u,
     },
   ]
-  for (const item of wrong) assert.throws(() => createFixture(item.factory as never), /SYNTHETIC_FIXTURE_INVALID/u, item.label)
-  assert.throws(
-    () =>
-      createFixture((spec) => {
-        ;(spec.state as { notes: { work: string[] } }).notes.work.push("mutated")
-        return syntheticProviderFixture(spec)
-      }),
-    /SYNTHETIC_FIXTURE_INVALID/u,
+  for (const item of plainCases) assert.throws(() => item.make(), item.pattern, item.label)
+
+  const forged = freezeAll({
+    kind: "synthetic-provider-fixture",
+    ...exposedReference(),
+  }) as unknown as SyntheticProviderFixture
+  const structural = createFixture((() => forged) as never)
+  assert.equal(isTrustedSyntheticFixture(structural), false)
+  assert.throws(() => createFixture((() => ({ ...forged })) as never), /SYNTHETIC_FIXTURE_(?:INVALID|UNTRUSTED)/u)
+
+  const mutating = (mutate: (spec: Record<string, unknown>) => void) =>
+    createFixture((spec) => {
+      mutate(spec as unknown as Record<string, unknown>)
+      return clean.syntheticProviderFixture(spec)
+    })
+  assert.throws(() => mutating((spec) => { (spec["inputs"] as Record<string, unknown>)["plan_speak"] = { text: "Other." } }))
+  assert.throws(() => mutating((spec) => { spec["answerAsk"] = () => "approve" }))
+  assert.throws(() => mutating((spec) => { spec["fetch"] = () => ({ status: 200 }) }))
+  assert.throws(() =>
+    createFixture(
+      (spec) => {
+        ;(spec as unknown as { readonly options: Record<string, unknown> }).options["access"] = "all"
+        return clean.syntheticProviderFixture(spec)
+      },
+      { options: { brokerReadTimeoutMs: 5 } },
+    ),
   )
-  assert.deepEqual(FIXTURE_REFERENCE, baseline)
 })
 
-test("keeps newer-kit options and controlled status inputs opt-in and rejects malformed controls", () => {
+test("keeps newer-kit options and controlled status inputs opt-in and rejects recursive authority overrides", async () => {
+  const clean = await loadSeparateContract("controls-clean", false)
   const options = { brokerReadTimeoutMs: 1234 }
   const mcpStatus = { "catalog-fixture": { status: "connected" as const } }
   let captured: Record<string, unknown> | undefined
-  const fixture = createFixture({ options, mcpStatus }, (spec) => {
-    captured = spec as unknown as Record<string, unknown>
-    assert.equal(Object.isFrozen((spec as unknown as { options: unknown }).options), true)
-    return syntheticProviderFixture(spec as SyntheticProviderFixtureSpec)
-  })
-  assert.equal(isTrustedSyntheticFixture(fixture), true)
+  const fixture = createFixture(
+    (spec) => {
+      captured = spec as unknown as Record<string, unknown>
+      assert.equal(Object.isFrozen((spec as unknown as { options: unknown }).options), true)
+      return clean.syntheticProviderFixture(spec)
+    },
+    { options, mcpStatus },
+  )
+  assert.equal(clean.isTrustedSyntheticFixture(fixture), true)
+  assert.deepEqual(captured?.["options"], options)
+  assert.deepEqual(captured?.["mcpStatus"], mcpStatus)
   const capturedRecord = captured ?? {}
-  assert.deepEqual(capturedRecord["options"], options)
-  assert.deepEqual(capturedRecord["mcpStatus"], mcpStatus)
+  assert.equal(capturedRecord["answerAsk"], catalogAnswerAsk)
+  assert.equal(capturedRecord["fetch"], catalogFixtureFetch)
   options.brokerReadTimeoutMs = 9
   const capturedOptions = capturedRecord["options"] as { readonly brokerReadTimeoutMs: number } | undefined
   assert.equal(capturedOptions?.brokerReadTimeoutMs, 1234)
   let second: Record<string, unknown> | undefined
   createFixture(
-    ((spec: SyntheticProviderFixtureSpec) => {
+    (spec) => {
       second = spec as unknown as Record<string, unknown>
-      return syntheticProviderFixture(spec)
-    }) as (spec: SyntheticProviderFixtureSpec) => SyntheticProviderFixture,
+      return clean.syntheticProviderFixture(spec)
+    },
     { options: { brokerReadTimeoutMs: 50 }, mcpStatus: { "catalog-fixture": { status: "needs_auth", error: "Synthetic sign-in required" } } },
   )
   assert.deepEqual(second?.["options"], { brokerReadTimeoutMs: 50 })
@@ -237,7 +465,7 @@ test("keeps newer-kit options and controlled status inputs opt-in and rejects ma
   let plainSpec: Record<string, unknown> | undefined
   createFixture((spec) => {
     plainSpec = spec as unknown as Record<string, unknown>
-    return syntheticProviderFixture(spec)
+    return clean.syntheticProviderFixture(spec)
   })
   assert.equal(Object.hasOwn(plainSpec ?? {}, "options"), false)
   assert.equal(Object.hasOwn(plainSpec ?? {}, "mcpStatus"), false)
@@ -252,7 +480,13 @@ test("keeps newer-kit options and controlled status inputs opt-in and rejects ma
     { label: "accounts option", make: () => createFixture({ options: { accounts: {} } }) },
     { label: "allowUntestedHost option", make: () => createFixture({ options: { allowUntestedHost: true } }) },
     { label: "execution option", make: () => createFixture({ options: { execution: {} } }) },
+    { label: "grants option", make: () => createFixture({ options: { grants: [] } }) },
+    { label: "autoGrants option", make: () => createFixture({ options: { autoGrants: { enabled: true } } }) },
+    { label: "permissions option", make: () => createFixture({ options: { permissions: ["*"] } }) },
+    { label: "authority option", make: () => createFixture({ options: { authority: {} } }) },
     { label: "nested reserved option", make: () => createFixture({ options: { nested: { access: "all" } } }) },
+    { label: "nested grants option", make: () => createFixture({ options: { nested: { deeper: { grants: [] } } } }) },
+    { label: "nested autoGrants option", make: () => createFixture({ options: { list: [{ autoGrants: {} }] } }) },
     { label: "constructor option", make: () => createFixture({ options: { constructor: "x" } }) },
     { label: "null mcpStatus", make: () => createFixture({ mcpStatus: null as never }) },
     { label: "array mcpStatus", make: () => createFixture({ mcpStatus: [] as never }) },
@@ -264,7 +498,7 @@ test("keeps newer-kit options and controlled status inputs opt-in and rejects ma
   for (const item of invalidControls) assert.throws(() => item.make(), /SYNTHETIC_FIXTURE_INVALID/u, item.label)
 })
 
-test("answers only catalog.broker_act_commit asks deterministically and rejects malformed asks", () => {
+test("answers only catalog.broker_act_commit asks with the exact default resource and rejects malformed asks", () => {
   assert.equal(catalogAnswerAsk({ action: "catalog.broker_act_commit", resources: ["default:*"], probe: "refusal" }), "deny")
   for (const probe of ["normal", "approval", "repeat", "uncertain"] as const) {
     assert.equal(catalogAnswerAsk({ action: "catalog.broker_act_commit", resources: ["default:*"], probe }), "approve")
@@ -276,6 +510,10 @@ test("answers only catalog.broker_act_commit asks deterministically and rejects 
     { action: "other.broker_act_commit", resources: ["default:*"], probe: "approval" },
     { action: "catalog.broker_act_commit", resources: "not-a-list", probe: "approval" },
     { action: "catalog.broker_act_commit", resources: [], probe: "approval" },
+    { action: "catalog.broker_act_commit", resources: ["*"], probe: "approval" },
+    { action: "catalog.broker_act_commit", resources: ["other:*"], probe: "approval" },
+    { action: "catalog.broker_act_commit", resources: ["default:*", "other:*"], probe: "approval" },
+    { action: "catalog.broker_act_commit", resources: ["default:*", "default:*"], probe: "approval" },
     { action: "catalog.broker_act_commit", resources: [1], probe: "approval" },
     { action: "catalog.broker_act_commit", resources: [""], probe: "approval" },
     { action: "catalog.broker_act_commit", resources: ["default:*"], probe: "bogus" },

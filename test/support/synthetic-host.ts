@@ -59,9 +59,7 @@ export interface AskedPermission {
 
 export interface BoundaryAttempt {
   readonly method: string
-  readonly input: unknown
-  readonly consumer?: string
-  readonly hasGrant: boolean
+  readonly envelope: Record<string, unknown>
 }
 
 export interface SyntheticHost {

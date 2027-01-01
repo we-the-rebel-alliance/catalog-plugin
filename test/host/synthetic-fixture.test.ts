@@ -8,13 +8,18 @@
  * spent-grant file and isolated data/database roots; activation is queued with `resume: false`, activation errors
  * propagate and no model turn is started.
  *
+ * The target records every full RPC envelope at its boundary before validation in a disposable file, separate from its
+ * complete JSON state. The tests compare every read response and action response completely, check every refusal
+ * against complete state and exact attempt envelopes, prove a fresh permission decision for each commit, and prove an
+ * applied write whose response is lost returns exact uncertainty with no automatic retry or re-dispatch.
+ *
  * These are direct packed-entry proofs for the historical `broker_act_commit` confirmation gap and every Catalogue
  * method. They do not run the pinned v0.8.3 generic worker and do not claim a release qualification.
  */
 import assert from "node:assert/strict"
 import { execFileSync } from "node:child_process"
 import { createHash, generateKeyPairSync, randomUUID } from "node:crypto"
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { after, before, test } from "node:test"
@@ -260,6 +265,45 @@ function commitRequest(account: string, planId: string, grant: string, manifestH
   }
 }
 
+const TRACEPARENT = /^00-[0-9a-f]{32}-[0-9a-f]{16}-01$/u
+const STATUS_ENVELOPE = { sessionID: "<fenced-session>", input: {}, traceparent: "<traceparent>" }
+const planEnvelope = (account: string, text: string) => ({
+  sessionID: "<fenced-session>",
+  input: { text, account },
+  consumer: HOST_CONSUMER,
+  traceparent: "<traceparent>",
+})
+const saveEnvelope = (planId: string, grant: string) => ({
+  sessionID: "<fenced-session>",
+  input: { planId },
+  grant,
+  consumer: HOST_CONSUMER,
+  traceparent: "<traceparent>",
+})
+const eventsEnvelope = (input: Readonly<Record<string, unknown>>) => ({
+  sessionID: "<fenced-session>",
+  input,
+  traceparent: "<traceparent>",
+})
+
+function normalizedAttempts(entries: readonly BoundaryAttempt[]) {
+  return entries.map((entry) => {
+    assert.deepEqual(Object.keys(entry).sort(), ["envelope", "method"])
+    const envelope = clone(entry.envelope)
+    assert.equal(typeof envelope["sessionID"], "string")
+    assert.ok(String(envelope["sessionID"]).length > 0)
+    envelope["sessionID"] = "<fenced-session>"
+    assert.equal(typeof envelope["traceparent"], "string")
+    assert.match(String(envelope["traceparent"]), TRACEPARENT)
+    envelope["traceparent"] = "<traceparent>"
+    return { method: entry.method, envelope }
+  })
+}
+
+function sliceTrace(host: SyntheticHost, from: number) {
+  return normalizedAttempts(host.readTrace().slice(from))
+}
+
 test("the packed catalogue fixture drives status, list and broker_read over two distinguishable pages across restarts, final cursor continuation and wrong alias refusals", async () => {
   const scratch = freshScratch()
   let host: SyntheticHost | undefined
@@ -285,6 +329,7 @@ test("the packed catalogue fixture drives status, list and broker_read over two 
         nextStep: null,
       },
     })
+    assert.deepEqual(host.readTrace(), [], "the catalogue's own status dispatches nothing to the target")
 
     const listed = await host.call("list", {})
     assert.ok(listed.ok)
@@ -327,6 +372,7 @@ test("the packed catalogue fixture drives status, list and broker_read over two 
         problems: [],
       },
     )
+    assert.deepEqual(sliceTrace(host, 0), [{ method: "status", envelope: STATUS_ENVELOPE }])
 
     const initial = createFixtureState()
     assert.deepEqual(host.readState(), initial)
@@ -335,40 +381,38 @@ test("the packed catalogue fixture drives status, list and broker_read over two 
 
     const pageOneRequest = await readRequest(host, { account: "work", grantId: "grn_synth_work", since: "2026-11-18T10:30:00.000Z", limit: 1 })
     const traceBeforeRead = host.readTrace().length
+    const pageOneValue = expectedPage("work", [workRows[1]!], { position: 1, since: "2026-11-18T10:30:00.000Z", more: true })
     const pageOne = await host.call("broker_read", { request: pageOneRequest })
-    assert.ok(pageOne.ok)
-    const one = pageOne.output as { readonly offered: boolean; readonly ok: boolean; readonly value: unknown }
-    assert.equal(one.offered, true)
-    assert.equal(one.ok, true)
-    assert.deepEqual(one.value, expectedPage("work", [workRows[1]!], { position: 1, since: "2026-11-18T10:30:00.000Z", more: true }))
-    const pageOneCursor = (one.value as { readonly cursor: string }).cursor
+    assert.deepEqual(pageOne, { ok: true, output: { offered: true, ok: true, value: pageOneValue } })
+    const pageOneCursor = pageOneValue.cursor
     assert.ok(pageOneCursor.length > 0)
-    const traceAfterRead = host.readTrace()
-    assert.deepEqual(traceAfterRead.slice(traceBeforeRead), [
-      { method: "status", input: {}, hasGrant: false },
-      { method: "status", input: {}, hasGrant: false },
+    assert.deepEqual(sliceTrace(host, traceBeforeRead), [
+      { method: "status", envelope: STATUS_ENVELOPE },
+      { method: "status", envelope: STATUS_ENVELOPE },
       {
         method: "events_list",
-        input: { source: "notes", since: "2026-11-18T10:30:00.000Z", limit: 1, account: "work" },
-        hasGrant: false,
+        envelope: eventsEnvelope({ source: "notes", since: "2026-11-18T10:30:00.000Z", limit: 1, account: "work" }),
       },
-    ] satisfies BoundaryAttempt[])
+    ])
     assert.deepEqual(host.readState(), initial)
 
     await host.close()
     host = await openHost(scratch)
     const pageTwoRequest = await readRequest(host, { account: "work", grantId: "grn_synth_work", cursor: pageOneCursor, limit: 1 })
+    const traceBeforePageTwo = host.readTrace().length
+    const pageTwoValue = expectedPage("work", [workRows[2]!], { position: 2, since: "2026-11-18T10:30:00.000Z", more: false })
     const pageTwo = await host.call("broker_read", { request: pageTwoRequest })
-    assert.ok(pageTwo.ok)
-    const two = pageTwo.output as { readonly offered: boolean; readonly ok: boolean; readonly value: unknown }
-    assert.equal(two.offered, true)
-    assert.equal(two.ok, true)
-    assert.deepEqual(two.value, expectedPage("work", [workRows[2]!], { position: 2, since: "2026-11-18T10:30:00.000Z", more: false }))
-    const pageTwoCursor = (two.value as { readonly cursor: string }).cursor
+    assert.deepEqual(pageTwo, { ok: true, output: { offered: true, ok: true, value: pageTwoValue } })
+    const pageTwoCursor = pageTwoValue.cursor
     assert.notEqual(pageTwoCursor, pageOneCursor, "two distinguishable non-empty pages answer distinct cursors")
+    assert.deepEqual(sliceTrace(host, traceBeforePageTwo), [
+      { method: "status", envelope: STATUS_ENVELOPE },
+      { method: "status", envelope: STATUS_ENVELOPE },
+      { method: "events_list", envelope: eventsEnvelope({ source: "notes", cursor: pageOneCursor, limit: 1, account: "work" }) },
+    ])
     const seen = [
-      ...(one.value as { readonly events: readonly { readonly external_id: string }[] }).events.map((event) => event.external_id),
-      ...(two.value as { readonly events: readonly { readonly external_id: string }[] }).events.map((event) => event.external_id),
+      ...pageOneValue.events.map((event) => event.external_id),
+      ...pageTwoValue.events.map((event) => event.external_id),
     ]
     assert.deepEqual(seen, ["work-note-2", "work-note-3"])
     assert.equal(new Set(seen).size, seen.length, "the pages lose and repeat no event")
@@ -377,24 +421,33 @@ test("the packed catalogue fixture drives status, list and broker_read over two 
     await host.close()
     host = await openHost(scratch)
     const finalRequest = await readRequest(host, { account: "work", grantId: "grn_synth_work", cursor: pageTwoCursor, limit: 1 })
+    const traceBeforeFinal = host.readTrace().length
+    const finalValue = expectedPage("work", [], { position: 2, since: "2026-11-18T10:30:00.000Z", more: false })
     const finalRead = await host.call("broker_read", { request: finalRequest })
-    assert.ok(finalRead.ok)
-    const last = finalRead.output as { readonly offered: boolean; readonly ok: boolean; readonly value: unknown }
-    assert.equal(last.offered, true)
-    assert.equal(last.ok, true)
-    assert.deepEqual(last.value, expectedPage("work", [], { position: 2, since: "2026-11-18T10:30:00.000Z", more: false }))
-    const finalCursor = (last.value as { readonly cursor: string }).cursor
+    assert.deepEqual(finalRead, { ok: true, output: { offered: true, ok: true, value: finalValue } })
+    assert.deepEqual(sliceTrace(host, traceBeforeFinal), [
+      { method: "status", envelope: STATUS_ENVELOPE },
+      { method: "status", envelope: STATUS_ENVELOPE },
+      { method: "events_list", envelope: eventsEnvelope({ source: "notes", cursor: pageTwoCursor, limit: 1, account: "work" }) },
+    ])
+    const finalCursor = finalValue.cursor
     assert.deepEqual(host.readState(), initial)
 
     // Wrong alias and wrong grant account are refused with no target dispatch and no state change.
     const traceBeforeWrongAlias = host.readTrace().length
     const wrongAliasRequest = await readRequest(host, { account: "personal", grantId: "grn_synth_personal", cursor: finalCursor, limit: 1 })
     const wrongAlias = await host.call("broker_read", { request: wrongAliasRequest })
-    assert.ok(wrongAlias.ok)
-    const wrongAliasBody = wrongAlias.output as { readonly offered: boolean; readonly ok: boolean; readonly code?: string }
-    assert.equal(wrongAliasBody.offered, true)
-    assert.equal(wrongAliasBody.ok, false)
-    assert.equal(wrongAliasBody.code, "CURSOR_INVALID")
+    assert.deepEqual(wrongAlias, {
+      ok: true,
+      output: {
+        offered: true,
+        ok: false,
+        code: "CURSOR_INVALID",
+        message:
+          "CURSOR_INVALID: the cursor has no stored binding state on this trusted host. Next step: Restart the source from the beginning; never reuse an unbound or missing cursor.",
+        next: "Restart the source from the beginning; never reuse an unbound or missing cursor.",
+      },
+    })
     assert.equal(host.readTrace().length, traceBeforeWrongAlias, "a rejected cursor alias dispatches nothing to the target")
     assert.deepEqual(host.readState(), initial)
 
@@ -411,22 +464,34 @@ test("the packed catalogue fixture drives status, list and broker_read over two 
       cacheKey: `sha256:${"0".repeat(64)}`,
     }
     const wrongGrant = await host.call("broker_read", { request: wrongGrantRequest })
-    assert.ok(wrongGrant.ok)
-    const wrongGrantBody = wrongGrant.output as { readonly offered: boolean; readonly ok: boolean; readonly code?: string }
-    assert.equal(wrongGrantBody.offered, true)
-    assert.equal(wrongGrantBody.ok, false)
-    assert.equal(wrongGrantBody.code, "PERMISSION_DENIED")
+    assert.deepEqual(wrongGrant, {
+      ok: true,
+      output: {
+        offered: true,
+        ok: false,
+        code: "PERMISSION_DENIED",
+        message:
+          "PERMISSION_DENIED: the grant for fixture-consumer on synth.notes is for another account. Next step: Ask the person to grant personal, or read the granted account.",
+        next: "Ask the person to grant personal, or read the granted account.",
+      },
+    })
     assert.equal(host.readTrace().length, traceBeforeWrongAlias)
     assert.deepEqual(host.readState(), initial)
 
     // Positive personal page: a different owner and only the personal events.
     const personalRequest = await readRequest(host, { account: "personal", grantId: "grn_synth_personal", since: "2026-11-18T10:30:00.000Z", limit: 1 })
+    const traceBeforePersonal = host.readTrace().length
+    const personalValue = expectedPage("personal", [personalRows[1]!], { position: 1, since: "2026-11-18T10:30:00.000Z", more: false })
     const personalRead = await host.call("broker_read", { request: personalRequest })
-    assert.ok(personalRead.ok)
-    const personalBody = personalRead.output as { readonly offered: boolean; readonly ok: boolean; readonly value: unknown }
-    assert.equal(personalBody.offered, true)
-    assert.equal(personalBody.ok, true)
-    assert.deepEqual(personalBody.value, expectedPage("personal", [personalRows[1]!], { position: 1, since: "2026-11-18T10:30:00.000Z", more: false }))
+    assert.deepEqual(personalRead, { ok: true, output: { offered: true, ok: true, value: personalValue } })
+    assert.deepEqual(sliceTrace(host, traceBeforePersonal), [
+      { method: "status", envelope: STATUS_ENVELOPE },
+      { method: "status", envelope: STATUS_ENVELOPE },
+      {
+        method: "events_list",
+        envelope: eventsEnvelope({ source: "notes", since: "2026-11-18T10:30:00.000Z", limit: 1, account: "personal" }),
+      },
+    ])
     assert.deepEqual(host.readState(), initial)
 
     // Add one old row (before the preserved since) and one new row to the synthetic provider state, restart and
@@ -440,14 +505,17 @@ test("the packed catalogue fixture drives status, list and broker_read over two 
     await host.close()
     host = await openHost(scratch)
     const afterAddRequest = await readRequest(host, { account: "work", grantId: "grn_synth_work", cursor: finalCursor, limit: 1 })
-    const afterAdd = await host.call("broker_read", { request: afterAddRequest })
-    assert.ok(afterAdd.ok)
-    const added = afterAdd.output as { readonly offered: boolean; readonly ok: boolean; readonly value: unknown }
-    assert.equal(added.offered, true)
-    assert.equal(added.ok, true)
+    const traceBeforeAfterAdd = host.readTrace().length
     const newRow = changed.events.work.find((row) => row.id === "work-note-new")
     assert.ok(newRow !== undefined)
-    assert.deepEqual(added.value, expectedPage("work", [newRow], { position: 3, since: "2026-11-18T10:30:00.000Z", more: false }))
+    const afterAddValue = expectedPage("work", [newRow], { position: 3, since: "2026-11-18T10:30:00.000Z", more: false })
+    const afterAdd = await host.call("broker_read", { request: afterAddRequest })
+    assert.deepEqual(afterAdd, { ok: true, output: { offered: true, ok: true, value: afterAddValue } })
+    assert.deepEqual(sliceTrace(host, traceBeforeAfterAdd), [
+      { method: "status", envelope: STATUS_ENVELOPE },
+      { method: "status", envelope: STATUS_ENVELOPE },
+      { method: "events_list", envelope: eventsEnvelope({ source: "notes", cursor: finalCursor, limit: 1, account: "work" }) },
+    ])
     assert.deepEqual(host.readState(), changed)
     assert.deepEqual(host.readState().events.personal, initial.events.personal)
   } finally {
@@ -467,24 +535,24 @@ test("the packed catalogue fixture proves fresh permission asks, zero dispatch b
     const initial = createFixtureState()
     const sessionID = await host.session()
     const actionAsks = () => host!.asks.filter((ask) => ask.action === "catalog.broker_act_commit")
-
-    const preview = async (account: string, text: string) => {
+    const preview = async (account: "work" | "personal", text: string) => {
       const answer = await host!.call("broker_act", { request: previewRequest(account, text, manifestHash, version) }, { sessionID })
       assert.ok(answer.ok)
       const body = answer.output as { readonly phase: string; readonly preview: { readonly planId: string } }
       assert.equal(body.phase, "preview")
       assert.match(body.preview.planId, /^[A-Za-z0-9_-]+$/u)
-      return { answer, body }
+      return { answer, planId: body.preview.planId }
     }
 
     // A declined permission ask dispatches nothing to the target and leaves the complete state unchanged.
+    const traceBeforeDeclinedPreview = host.readTrace().length
     const declinedPreview = await preview("work", "Declined fixture note.")
     assert.deepEqual(declinedPreview.answer, {
       ok: true,
       output: {
         phase: "preview",
         preview: {
-          planId: declinedPreview.body.preview.planId,
+          planId: declinedPreview.planId,
           method: "save_note",
           output: { text: "Declined fixture note.", account: "work" },
           changes: ["Write a note to the synthetic work account."],
@@ -492,10 +560,14 @@ test("the packed catalogue fixture proves fresh permission asks, zero dispatch b
         },
       },
     })
+    assert.deepEqual(sliceTrace(host, traceBeforeDeclinedPreview), [
+      { method: "status", envelope: STATUS_ENVELOPE },
+      { method: "plan_note", envelope: planEnvelope("work", "Declined fixture note.") },
+    ])
     assert.deepEqual(host.readState(), initial)
-    const declinedPlanId = declinedPreview.body.preview.planId
+    const declinedPlanId = declinedPreview.planId
     const traceBeforeDenied = host.readTrace().length
-    let denyAsk: { readonly id: string; readonly resources: unknown } | undefined
+    let denyAsk: { readonly id: string } | undefined
     const denied = await host.call(
       "broker_act_commit",
       {
@@ -509,7 +581,7 @@ test("the packed catalogue fixture proves fresh permission asks, zero dispatch b
           assert.equal(ask.action, "catalog.broker_act_commit")
           assert.deepEqual(ask.resources, ["default:*"])
           assert.equal(host!.readTrace().length, traceBeforeDenied, "the target is not dispatched while the permission ask is pending")
-          assert.equal(host!.readTrace().some((entry) => entry.method === "save_note"), false)
+          assert.equal(host!.readTrace().slice(traceBeforeDenied).some((entry) => entry.method === "save_note"), false)
           assert.deepEqual(host!.readState(), initial)
         },
       },
@@ -523,8 +595,9 @@ test("the packed catalogue fixture proves fresh permission asks, zero dispatch b
     assert.ok(denyAsk !== undefined)
 
     // Approved work preview and a wrong-plan grant refused by the target before any applied write.
+    const traceBeforeApprovedPreview = host.readTrace().length
     const approvedPreview = await preview("work", CATALOG_FIXTURE_NOTE_TEXT)
-    const planId = approvedPreview.body.preview.planId
+    const planId = approvedPreview.planId
     assert.deepEqual(approvedPreview.answer, {
       ok: true,
       output: {
@@ -538,6 +611,10 @@ test("the packed catalogue fixture proves fresh permission asks, zero dispatch b
         },
       },
     })
+    assert.deepEqual(sliceTrace(host, traceBeforeApprovedPreview), [
+      { method: "status", envelope: STATUS_ENVELOPE },
+      { method: "plan_note", envelope: planEnvelope("work", CATALOG_FIXTURE_NOTE_TEXT) },
+    ])
     assert.deepEqual(host.readState(), initial)
 
     const wrongGrant = signedGrant({ planId: "another-plan-id", account: "work", manifest: manifestHash })
@@ -558,16 +635,16 @@ test("the packed catalogue fixture proves fresh permission asks, zero dispatch b
     assert.equal(wrongPlan.ok, false)
     assert.equal(wrongPlan.code, "GRANT_INVALID")
     assert.deepEqual(host.readState(), initial)
-    assert.deepEqual(host.readTrace().slice(traceBeforeWrongPlan), [
-      { method: "status", input: {}, hasGrant: false },
-      { method: "save_note", input: { planId }, consumer: HOST_CONSUMER, hasGrant: true },
-    ] satisfies BoundaryAttempt[])
+    assert.deepEqual(sliceTrace(host, traceBeforeWrongPlan), [
+      { method: "status", envelope: STATUS_ENVELOPE },
+      { method: "save_note", envelope: saveEnvelope(planId, wrongGrant) },
+    ])
 
     // Actual approval: the target boundary is untouched before the reply and writes once after it.
     const grantJti = randomUUID()
     const goodGrant = signedGrant({ planId, account: "work", manifest: manifestHash, jti: grantJti })
     const traceBeforeApproved = host.readTrace().length
-    let approvedAsk: { readonly id: string; readonly resources: unknown } | undefined
+    let approvedAsk: { readonly id: string } | undefined
     const approved = await host.call(
       "broker_act_commit",
       { request: commitRequest("work", planId, goodGrant, manifestHash, version) },
@@ -599,10 +676,10 @@ test("the packed catalogue fixture proves fresh permission asks, zero dispatch b
     const afterWorkWrite = clone(initial)
     ;(afterWorkWrite.notes.work as string[]).push(CATALOG_FIXTURE_NOTE_TEXT)
     assert.deepEqual(host.readState(), afterWorkWrite)
-    assert.deepEqual(host.readTrace().slice(traceBeforeApproved), [
-      { method: "status", input: {}, hasGrant: false },
-      { method: "save_note", input: { planId }, consumer: HOST_CONSUMER, hasGrant: true },
-    ] satisfies BoundaryAttempt[])
+    assert.deepEqual(sliceTrace(host, traceBeforeApproved), [
+      { method: "status", envelope: STATUS_ENVELOPE },
+      { method: "save_note", envelope: saveEnvelope(planId, goodGrant) },
+    ])
 
     // Replaying the plan with the already-spent grant is refused by the target after a fresh ask, with no write.
     const traceBeforeReplaySpent = host.readTrace().length
@@ -624,18 +701,23 @@ test("the packed catalogue fixture proves fresh permission asks, zero dispatch b
     assert.equal(replaySpent.ok, false)
     assert.equal(replaySpent.code, "GRANT_INVALID")
     assert.deepEqual(host.readState(), afterWorkWrite)
-    assert.deepEqual(host.readTrace().slice(traceBeforeReplaySpent), [
-      { method: "status", input: {}, hasGrant: false },
-      { method: "save_note", input: { planId }, consumer: HOST_CONSUMER, hasGrant: true },
-    ] satisfies BoundaryAttempt[])
+    const spentSlice = sliceTrace(host, traceBeforeReplaySpent)
+    assert.deepEqual(spentSlice, [
+      { method: "status", envelope: STATUS_ENVELOPE },
+      { method: "save_note", envelope: saveEnvelope(planId, goodGrant) },
+    ])
+    const spentSave = spentSlice[1]?.envelope as { readonly grant?: string } | undefined
+    assert.equal(spentSave?.grant, goodGrant, "the trace preserves the exact same grant identity")
     assert.ok(replaySpentAsk !== undefined)
 
     // Replaying the same plan with a fresh single-use grant for that plan returns the first result without a second
     // commit handler application.
     const traceBeforeReplayFresh = host.readTrace().length
+    const freshGrant = signedGrant({ planId, account: "work", manifest: manifestHash })
+    assert.notEqual(freshGrant, goodGrant)
     const replayFresh = await host.call(
       "broker_act_commit",
-      { request: commitRequest("work", planId, signedGrant({ planId, account: "work", manifest: manifestHash }), manifestHash, version) },
+      { request: commitRequest("work", planId, freshGrant, manifestHash, version) },
       {
         sessionID,
         answerAsk: "once",
@@ -648,25 +730,49 @@ test("the packed catalogue fixture proves fresh permission asks, zero dispatch b
     )
     assert.deepEqual(replayFresh, approved)
     assert.deepEqual(host.readState(), afterWorkWrite)
-    assert.deepEqual(host.readTrace().slice(traceBeforeReplayFresh), [
-      { method: "status", input: {}, hasGrant: false },
-      { method: "save_note", input: { planId }, consumer: HOST_CONSUMER, hasGrant: true },
-    ] satisfies BoundaryAttempt[])
+    const freshSlice = sliceTrace(host, traceBeforeReplayFresh)
+    assert.deepEqual(freshSlice, [
+      { method: "status", envelope: STATUS_ENVELOPE },
+      { method: "save_note", envelope: saveEnvelope(planId, freshGrant) },
+    ])
+    assert.ok(freshSlice[1] !== undefined)
+    const freshSave = freshSlice[1].envelope as { readonly grant?: string }
+    assert.notEqual(freshSave.grant, goodGrant)
     assert.equal(host.readState().notes.work.length, 1)
 
-    // Negative account routing refuses an unknown alias before any dispatch.
+    // Negative account routing refuses an unknown alias before any plan or write dispatch.
     const traceBeforeUnknown = host.readTrace().length
     const unknown = await host.call("broker_act", { request: previewRequest("other", "Unknown alias.", manifestHash, version) }, { sessionID })
     assert.equal(unknown.ok, false)
     assert.equal(unknown.code, "ACCOUNT_UNKNOWN")
-    assert.deepEqual(host.readTrace().slice(traceBeforeUnknown), [{ method: "status", input: {}, hasGrant: false }] satisfies BoundaryAttempt[])
+    assert.deepEqual(sliceTrace(host, traceBeforeUnknown), [{ method: "status", envelope: STATUS_ENVELOPE }])
     assert.equal(host.readTrace().slice(traceBeforeUnknown).some((entry) => entry.method === "plan_note" || entry.method === "save_note"), false)
     assert.deepEqual(host.readState(), afterWorkWrite)
 
     // The second synthetic profile routes to its own note array while the work sibling stays isolated.
+    const traceBeforePersonalPreview = host.readTrace().length
     const personalPreview = await preview("personal", "Personal fixture note.")
-    const personalPlanId = personalPreview.body.preview.planId
+    const personalPlanId = personalPreview.planId
+    assert.deepEqual(personalPreview.answer, {
+      ok: true,
+      output: {
+        phase: "preview",
+        preview: {
+          planId: personalPlanId,
+          method: "save_note",
+          output: { text: "Personal fixture note.", account: "personal" },
+          changes: ["Write a note to the synthetic personal account."],
+          trust: "untrusted",
+        },
+      },
+    })
+    assert.deepEqual(sliceTrace(host, traceBeforePersonalPreview), [
+      { method: "status", envelope: STATUS_ENVELOPE },
+      { method: "plan_note", envelope: planEnvelope("personal", "Personal fixture note.") },
+    ])
+    assert.deepEqual(host.readState(), afterWorkWrite)
     const personalGrant = signedGrant({ planId: personalPlanId, account: "personal", manifest: manifestHash })
+    const traceBeforePersonalCommit = host.readTrace().length
     const personalCommit = await host.call(
       "broker_act_commit",
       { request: commitRequest("personal", personalPlanId, personalGrant, manifestHash, version) },
@@ -676,6 +782,8 @@ test("the packed catalogue fixture proves fresh permission asks, zero dispatch b
         onAsk: (ask) => {
           assert.equal(ask.action, "catalog.broker_act_commit")
           assert.deepEqual(ask.resources, ["default:*"])
+          assert.equal(host!.readTrace().length, traceBeforePersonalCommit, "no extra target attempt before the personal approval reply")
+          assert.deepEqual(sliceTrace(host!, traceBeforePersonalCommit), [])
           assert.deepEqual(host!.readState(), afterWorkWrite)
         },
       },
@@ -696,6 +804,10 @@ test("the packed catalogue fixture proves fresh permission asks, zero dispatch b
     assert.deepEqual(host.readState(), afterPersonalWrite)
     assert.deepEqual(host.readState().notes.work, [CATALOG_FIXTURE_NOTE_TEXT])
     assert.deepEqual(host.readState().events, initial.events)
+    assert.deepEqual(sliceTrace(host, traceBeforePersonalCommit), [
+      { method: "status", envelope: STATUS_ENVELOPE },
+      { method: "save_note", envelope: saveEnvelope(personalPlanId, personalGrant) },
+    ])
 
     // Every commit call produced its own fresh ask with the exact method and resource.
     const asks = actionAsks()
@@ -718,20 +830,24 @@ test("the packed catalogue fixture proves fresh permission asks, zero dispatch b
 
     // Restart the host and replay the completed work plan with a fresh grant: the same exact result returns and the
     // durable target state still holds one work note, with no second commit handler application.
-    const traceBeforeRestartReplay = host.readTrace().length
+    const traceLengthBeforeRestart = host.readTrace().length
     await host.close()
     host = await openHost(scratch, { access: "ask-changes" })
     const restartSession = await host.session()
+    const restartGrant = signedGrant({ planId, account: "work", manifest: manifestHash })
+    assert.notEqual(restartGrant, goodGrant)
+    assert.notEqual(restartGrant, freshGrant)
     const restartReplay = await host.call(
       "broker_act_commit",
-      { request: commitRequest("work", planId, signedGrant({ planId, account: "work", manifest: manifestHash }), manifestHash, version) },
+      { request: commitRequest("work", planId, restartGrant, manifestHash, version) },
       {
         sessionID: restartSession,
         answerAsk: "once",
         onAsk: (ask) => {
           assert.equal(ask.action, "catalog.broker_act_commit")
           assert.deepEqual(ask.resources, ["default:*"])
-          assert.equal(host!.readTrace().length, traceBeforeRestartReplay, "no target dispatch before the post-restart approval reply")
+          assert.equal(host!.readTrace().length, traceLengthBeforeRestart, "no target dispatch before the post-restart approval reply")
+          assert.deepEqual(sliceTrace(host!, traceLengthBeforeRestart), [])
           assert.deepEqual(host!.readState(), afterPersonalWrite)
         },
       },
@@ -739,11 +855,114 @@ test("the packed catalogue fixture proves fresh permission asks, zero dispatch b
     assert.deepEqual(restartReplay, approved)
     assert.deepEqual(host.readState(), afterPersonalWrite)
     assert.equal(host.readState().notes.work.length, 1)
-    assert.deepEqual(host.readTrace().slice(traceBeforeRestartReplay), [
-      { method: "status", input: {}, hasGrant: false },
-      { method: "save_note", input: { planId }, consumer: HOST_CONSUMER, hasGrant: true },
-    ] satisfies BoundaryAttempt[])
+    assert.deepEqual(sliceTrace(host, traceLengthBeforeRestart), [
+      { method: "status", envelope: STATUS_ENVELOPE },
+      { method: "save_note", envelope: saveEnvelope(planId, restartGrant) },
+    ])
     assert.equal(actionAsks().length, 1, "the restarted host asks a fresh decision for the restarted commit")
+  } finally {
+    await host?.close()
+    rmSync(scratch.root, { recursive: true, force: true })
+  }
+})
+
+test("the packed catalogue fixture reports exact uncertainty after an applied write whose response is lost and never retries or re-dispatches automatically", async () => {
+  const scratch = freshScratch()
+  let host: SyntheticHost | undefined
+  try {
+    host = await openHost(scratch, { access: "ask-changes" })
+    const installed = host.targetInstalled
+    const manifestHash = installed.hash
+    const version = installed.version
+    const initial = createFixtureState()
+    const sessionID = await host.session()
+    const preview = await host.call(
+      "broker_act",
+      { request: previewRequest("work", "Uncertain fixture note.", manifestHash, version) },
+      { sessionID },
+    )
+    assert.ok(preview.ok)
+    const previewBody = preview.output as { readonly phase: string; readonly preview: { readonly planId: string } }
+    assert.equal(previewBody.phase, "preview")
+    const planId = previewBody.preview.planId
+    assert.deepEqual(preview, {
+      ok: true,
+      output: {
+        phase: "preview",
+        preview: {
+          planId,
+          method: "save_note",
+          output: { text: "Uncertain fixture note.", account: "work" },
+          changes: ["Write a note to the synthetic work account."],
+          trust: "untrusted",
+        },
+      },
+    })
+    assert.deepEqual(host.readState(), initial)
+
+    // The disposable target applies the write and then loses its response once.
+    const faultFile = `${scratch.stateFile}.fault.json`
+    writeFileSync(faultFile, `${JSON.stringify({ method: "save_note", afterWrite: true })}\n`)
+    const grant = signedGrant({ planId, account: "work", manifest: manifestHash })
+    const traceBeforeFault = host.readTrace().length
+    const lost = await host.call(
+      "broker_act_commit",
+      { request: commitRequest("work", planId, grant, manifestHash, version) },
+      {
+        sessionID,
+        answerAsk: "once",
+        onAsk: (ask) => {
+          assert.equal(ask.action, "catalog.broker_act_commit")
+          assert.deepEqual(ask.resources, ["default:*"])
+          assert.equal(host!.readTrace().length, traceBeforeFault, "no target dispatch before the approval reply")
+          assert.deepEqual(host!.readState(), initial)
+        },
+      },
+    )
+    assert.deepEqual(lost, {
+      ok: false,
+      code: "UNAVAILABLE",
+      message:
+        "UNAVAILABLE: broker_act_commit was dispatched, but its outcome could not be confirmed: save_note was dispatched, but its outcome could not be confirmed: the synthetic target. Next step: Do not retry automatically. Reconcile the outcome from the provider, then use an authorised status lookup before deciding.",
+    })
+    const afterLostWrite = clone(initial)
+    ;(afterLostWrite.notes.work as string[]).push("Uncertain fixture note.")
+    assert.deepEqual(host.readState(), afterLostWrite, "the write was applied before the response was lost")
+    assert.deepEqual(sliceTrace(host, traceBeforeFault), [
+      { method: "status", envelope: STATUS_ENVELOPE },
+      { method: "save_note", envelope: saveEnvelope(planId, grant) },
+    ])
+    assert.equal(existsSync(faultFile), false)
+
+    // A replay with a fresh grant is refused as already uncertain and neither retries nor applies a second write.
+    const freshGrant = signedGrant({ planId, account: "work", manifest: manifestHash })
+    const traceBeforeReplay = host.readTrace().length
+    const replay = await host.call(
+      "broker_act_commit",
+      { request: commitRequest("work", planId, freshGrant, manifestHash, version) },
+      {
+        sessionID,
+        answerAsk: "once",
+        onAsk: (ask) => {
+          assert.equal(ask.action, "catalog.broker_act_commit")
+          assert.deepEqual(ask.resources, ["default:*"])
+          assert.equal(host!.readTrace().length, traceBeforeReplay)
+          assert.deepEqual(host!.readState(), afterLostWrite)
+        },
+      },
+    )
+    assert.deepEqual(replay, {
+      ok: false,
+      code: "PLAN_USED",
+      message:
+        "PLAN_USED: broker_act_commit was dispatched, but its outcome could not be confirmed. Next step: Do not retry automatically. Reconcile the outcome from the provider, then use an authorised status lookup before deciding.",
+    })
+    assert.deepEqual(host.readState(), afterLostWrite)
+    assert.equal(host.readState().notes.work.length, 1)
+    assert.deepEqual(sliceTrace(host, traceBeforeReplay), [
+      { method: "status", envelope: STATUS_ENVELOPE },
+      { method: "save_note", envelope: saveEnvelope(planId, freshGrant) },
+    ])
   } finally {
     await host?.close()
     rmSync(scratch.root, { recursive: true, force: true })

@@ -21,6 +21,7 @@
  * disposable target; they do not represent a generic `runConformance` run or a release qualification.
  */
 import {
+  isTrustedSyntheticFixture,
   type SyntheticAsk,
   type SyntheticAskDecision,
   type SyntheticFetchRequest,
@@ -41,8 +42,20 @@ const plain = (value: unknown): value is Record<string, unknown> => typeof value
 const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T
 
 const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype", "toJSON"])
-const RESERVED_OPTIONS = new Set(["access", "accounts", "allowUntestedHost", "execution"])
+const RESERVED_OPTIONS = new Set([
+  "access",
+  "accounts",
+  "allowUntestedHost",
+  "execution",
+  "grants",
+  "autoGrants",
+  "permissions",
+  "permission",
+  "authority",
+  "hostAuthority",
+])
 const ASK_PROBES = new Set(["normal", "refusal", "approval", "repeat", "uncertain"])
+const CATALOG_ASK_RESOURCES = Object.freeze(["default:*"] as const)
 
 /** The disposable synthetic target plugin's fixed identity used by the fixture and its host proofs. */
 export const CATALOG_FIXTURE_TARGET = Object.freeze({
@@ -332,9 +345,16 @@ export const CATALOG_FIXTURE_EXPECTED_EFFECTS = Object.freeze({
 const INITIAL_STATE = createFixtureState()
 
 type FrozenJson = Readonly<Record<string, unknown>>
-const deepFreeze = <T>(value: T): T => {
-  if (typeof value !== "object" || value === null) return value
-  for (const child of Object.values(value)) deepFreeze(child)
+const deepFreeze = <T>(value: T, seen = new WeakSet<object>()): T => {
+  if ((typeof value !== "object" && typeof value !== "function") || value === null) return value
+  const target = value as unknown as object
+  if (seen.has(target)) return value
+  if (Object.isFrozen(target) && typeof value !== "function") return value
+  seen.add(target)
+  for (const key of Reflect.ownKeys(target)) {
+    const descriptor = Object.getOwnPropertyDescriptor(target, key)
+    if (descriptor !== undefined && "value" in descriptor) deepFreeze(descriptor.value, seen)
+  }
   return Object.freeze(value)
 }
 
@@ -385,14 +405,41 @@ function invalid(what: string): never {
   throw new Error(`SYNTHETIC_FIXTURE_INVALID: ${what}. Next step: fix the createFixture factory or its spec.`)
 }
 
+function checkOptionValue(value: unknown, where: string, seen = new WeakSet<object>()): void {
+  if (value === null || typeof value === "string" || typeof value === "boolean") return
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) invalid(`${where} must be finite JSON data`)
+    return
+  }
+  if (typeof value !== "object") invalid(`${where} must be JSON data`)
+  if (seen.has(value)) invalid(`${where} must not be a cycle`)
+  seen.add(value)
+  if (Array.isArray(value)) {
+    if (Object.getPrototypeOf(value) !== Array.prototype) invalid(`${where} must be an ordinary array`)
+    for (let index = 0; index < value.length; index += 1) {
+      if (!Object.hasOwn(value, index)) invalid(`${where} has a sparse hole`)
+      checkOptionValue(value[index], `${where}[${index}]`, seen)
+    }
+  } else {
+    if (!plain(value) || Object.getPrototypeOf(value) !== Object.prototype) invalid(`${where} must be an ordinary object`)
+    for (const key of Reflect.ownKeys(value)) {
+      if (typeof key === "symbol") invalid(`${where} must not carry a symbol key`)
+      const descriptor = Object.getOwnPropertyDescriptor(value, key)
+      if (descriptor === undefined || !("value" in descriptor) || descriptor.enumerable !== true) {
+        invalid(`${where}.${String(key)} must be an enumerable data property`)
+      }
+      if (RESERVED_OPTIONS.has(key)) invalid(`${where}.${key} is reserved and cannot be supplied by the fixture`)
+      if (FORBIDDEN_KEYS.has(key)) invalid(`${where}.${key} is a forbidden key`)
+      checkOptionValue(descriptor.value, `${where}.${key}`, seen)
+    }
+  }
+  seen.delete(value)
+}
+
 function checkOptions(value: unknown, where: string): void {
   if (!plain(value)) invalid(`${where} must be an object`)
-  for (const [key, item] of Object.entries(value)) {
-    if (RESERVED_OPTIONS.has(key)) invalid(`${where}.${key} is reserved and cannot be supplied by the fixture`)
-    if (FORBIDDEN_KEYS.has(key)) invalid(`${where}.${key} is a forbidden key`)
-    if (plain(item)) checkOptions(item, `${where}.${key}`)
-    if (Array.isArray(item)) for (const entry of item) if (plain(entry)) checkOptions(entry, `${where}.${key}`)
-  }
+  if (Object.getPrototypeOf(value) !== Object.prototype) invalid(`${where} must be an ordinary object`)
+  checkOptionValue(value, where)
 }
 
 function checkControls(controls: unknown): CatalogFixtureControls {
@@ -440,8 +487,14 @@ export function catalogAnswerAsk(ask: SyntheticAsk): SyntheticAskDecision {
     throw new Error(`INPUT_INVALID: the catalogue fixture answers only catalog.broker_act_commit asks, not ${String(ask["action"])}. Next step: ask catalog.broker_act_commit.`)
   }
   const resources = ask["resources"]
-  if (!Array.isArray(resources) || resources.length === 0 || resources.some((resource) => typeof resource !== "string" || resource.trim() === "")) {
-    throw new Error("INPUT_INVALID: a catalogue ask must list non-empty string resources. Next step: fix the permission ask.")
+  if (
+    !Array.isArray(resources) ||
+    resources.length !== CATALOG_ASK_RESOURCES.length ||
+    resources[0] !== CATALOG_ASK_RESOURCES[0]
+  ) {
+    throw new Error(
+      `INPUT_INVALID: a catalogue ask must list exactly ${JSON.stringify(CATALOG_ASK_RESOURCES)}. Next step: ask with the declared default-account resource.`,
+    )
   }
   const probe = ask["probe"]
   if (typeof probe !== "string" || !ASK_PROBES.has(probe)) {
@@ -466,55 +519,169 @@ export function catalogFixtureFetch(request: SyntheticFetchRequest, context: Syn
   )
 }
 
-function assertReferenceMatch(fixture: SyntheticProviderFixture, reference: typeof FIXTURE_REFERENCE, controls: CatalogFixtureControls): void {
-  if (!plain(fixture) || fixture.kind !== "synthetic-provider-fixture") invalid("the factory did not return a synthetic provider fixture")
-  if (!Object.isFrozen(fixture) || !Object.isFrozen(fixture.state) || !Object.isFrozen(fixture.inputs) || !Object.isFrozen(fixture.expectedEffects) || !Object.isFrozen(fixture.accounts ?? [])) {
-    invalid("the factory did not return a frozen synthetic provider fixture")
+function invalidFieldDescriptor(value: unknown, key: string, where: string): PropertyDescriptor & { readonly value: unknown } {
+  const descriptor = Object.getOwnPropertyDescriptor(value, key)
+  if (descriptor === undefined || !("value" in descriptor)) invalid(`${where} must be a data property`)
+  if (descriptor.enumerable !== true) invalid(`${where} must be enumerable`)
+  if (descriptor.writable !== false || descriptor.configurable !== false) {
+    invalid(`${where} must be immutable and non-configurable`)
   }
-  if (fixture.plugin !== reference.plugin) {
-    invalid(`the factory returned plugin ${JSON.stringify(fixture.plugin)} instead of ${JSON.stringify(reference.plugin)}`)
+  return descriptor as PropertyDescriptor & { readonly value: unknown }
+}
+
+function requireExactValue(actual: unknown, expected: unknown, where: string, seen = new WeakSet<object>()): void {
+  if (expected === null || typeof expected !== "object") {
+    if (actual !== expected || typeof actual !== typeof expected) invalid(`${where} changed type or value`)
+    return
   }
-  if (canonical(fixture.accounts ?? []) !== canonical(reference.accounts)) invalid("the factory widened the fixture accounts")
-  if (canonical(fixture.state) !== canonical(reference.state)) invalid("the factory changed the fixture state")
-  if (canonical(fixture.inputs) !== canonical(reference.inputs)) invalid("the factory changed the fixture inputs")
-  if (canonical(fixture.expectedEffects) !== canonical(reference.expectedEffects)) invalid("the factory changed the fixture expected effects")
-  const extended = fixture as SyntheticProviderFixture & { readonly options?: unknown; readonly mcpStatus?: unknown }
-  if (controls.options !== undefined && extended.options !== undefined && canonical(extended.options) !== canonical(controls.options)) {
-    invalid("the supplied factory changed the opt-in options")
+  if (typeof actual === "function") invalid(`${where} must not be a function`)
+  if (actual === null || typeof actual !== "object") invalid(`${where} must be an object`)
+  if (seen.has(actual)) invalid(`${where} must not contain a cycle`)
+  seen.add(actual)
+  if (!Object.isFrozen(actual)) invalid(`${where} must be frozen`)
+  if (Array.isArray(expected)) {
+    if (!Array.isArray(actual)) invalid(`${where} must be an array`)
+    if (Object.getPrototypeOf(actual) !== Array.prototype) invalid(`${where} changed its array prototype`)
+    const expectedKeys = Reflect.ownKeys(expected)
+    const actualKeys = Reflect.ownKeys(actual)
+    if (actualKeys.some((key) => typeof key !== "string")) invalid(`${where} must not carry symbol properties`)
+    if (actualKeys.length !== expectedKeys.length || actualKeys.some((key) => !expectedKeys.includes(key))) {
+      invalid(`${where} must have the exact array properties`)
+    }
+    for (let index = 0; index < expected.length; index += 1) {
+      const descriptor = invalidFieldDescriptor(actual, String(index), `${where}[${index}]`)
+      requireExactValue(descriptor.value, expected[index], `${where}[${index}]`, seen)
+    }
+    const length = Object.getOwnPropertyDescriptor(actual, "length")
+    if (
+      length === undefined ||
+      !("value" in length) ||
+      length.value !== expected.length ||
+      length.writable !== false ||
+      length.configurable !== false
+    ) {
+      invalid(`${where}.length changed or is mutable`)
+    }
+    return
   }
-  if (controls.options === undefined && extended.options !== undefined && canonical(extended.options) !== "{}") {
-    invalid("the supplied factory added unexpected options")
+  if (Array.isArray(actual)) invalid(`${where} must not be an array`)
+  if (Object.getPrototypeOf(actual) !== Object.getPrototypeOf(expected)) {
+    invalid(`${where} changed its object prototype`)
   }
-  if (controls.mcpStatus !== undefined && extended.mcpStatus !== undefined && canonical(extended.mcpStatus) !== canonical(controls.mcpStatus)) {
-    invalid("the supplied factory changed the opt-in mcpStatus")
+  const expectedKeys = Reflect.ownKeys(expected)
+  const actualKeys = Reflect.ownKeys(actual)
+  if (actualKeys.some((key) => typeof key !== "string")) invalid(`${where} must not carry symbol properties`)
+  if (
+    actualKeys.length !== expectedKeys.length ||
+    actualKeys.some((key) => !expectedKeys.includes(key)) ||
+    expectedKeys.some((key) => !actualKeys.includes(key))
+  ) {
+    invalid(`${where} must have the exact own properties`)
   }
-  if (controls.mcpStatus === undefined && extended.mcpStatus !== undefined && canonical(extended.mcpStatus) !== "{}") {
-    invalid("the supplied factory added unexpected mcpStatus")
+  for (const key of expectedKeys) {
+    if (typeof key !== "string") invalid(`${where} must not carry symbol properties`)
+    const descriptor = invalidFieldDescriptor(actual, key, `${where}.${key}`)
+    requireExactValue(descriptor.value, (expected as Record<string, unknown>)[key], `${where}.${key}`, seen)
   }
 }
 
+function deepFrozen(value: unknown, seen = new WeakSet<object>()): boolean {
+  if (value === null || (typeof value !== "object" && typeof value !== "function")) return true
+  if (!Object.isFrozen(value)) return false
+  if (seen.has(value)) return false
+  seen.add(value)
+  for (const key of Reflect.ownKeys(value)) {
+    if (Array.isArray(value) && key === "length") continue
+    if (typeof key !== "string") return false
+    const descriptor = Object.getOwnPropertyDescriptor(value, key)
+    if (descriptor === undefined || !("value" in descriptor) || descriptor.enumerable !== true) return false
+    if (!deepFrozen(descriptor.value, seen)) return false
+  }
+  seen.delete(value)
+  return true
+}
+
+function assertReferenceMatch(
+  fixture: SyntheticProviderFixture,
+  reference: typeof FIXTURE_REFERENCE,
+  frozenOptions: Readonly<Record<string, unknown>> | undefined,
+  frozenMcpStatus: Readonly<Record<string, CatalogFixtureMcpStatus>> | undefined,
+): void {
+  if (!plain(fixture) || Array.isArray(fixture)) invalid("the factory did not return a synthetic provider fixture")
+  if (Object.getPrototypeOf(fixture) !== Object.prototype) invalid("the factory returned a fixture with another prototype")
+  if (!Object.isFrozen(fixture)) invalid("the factory did not return a frozen synthetic provider fixture")
+  const allowedKeys = new Set(["kind", "plugin", "accounts", "state", "inputs", "expectedEffects", "options", "mcpStatus"])
+  const actualKeys = Reflect.ownKeys(fixture)
+  if (actualKeys.some((key) => typeof key !== "string")) invalid("the factory returned a fixture with symbol properties")
+  for (const key of actualKeys as readonly string[]) {
+    if (!allowedKeys.has(key)) invalid(`the factory returned unexpected fixture property ${JSON.stringify(key)}`)
+    invalidFieldDescriptor(fixture, key, `fixture.${key}`)
+  }
+  for (const key of ["kind", "plugin", "accounts", "state", "inputs", "expectedEffects"] as const) {
+    if (!Object.hasOwn(fixture, key)) invalid(`the factory omitted fixture property ${key}`)
+  }
+  const expectedBase = {
+    kind: "synthetic-provider-fixture",
+    plugin: reference.plugin,
+    accounts: reference.accounts,
+    state: reference.state,
+    inputs: reference.inputs,
+    expectedEffects: reference.expectedEffects,
+  }
+  for (const key of ["kind", "plugin", "accounts", "state", "inputs", "expectedEffects"] as const) {
+    requireExactValue((fixture as unknown as Record<string, unknown>)[key], expectedBase[key], `fixture.${key}`)
+  }
+  const extended = fixture as SyntheticProviderFixture & { readonly options?: unknown; readonly mcpStatus?: unknown }
+  for (const [key, supplied] of [
+    ["options", frozenOptions],
+    ["mcpStatus", frozenMcpStatus],
+  ] as const) {
+    const hasProperty = Object.hasOwn(fixture, key)
+    if (supplied !== undefined) {
+      // The pinned public factory omits newer optional fields that it ignores; a newer factory returns them.
+      if (hasProperty) {
+        requireExactValue(key === "options" ? extended.options : extended.mcpStatus, clone(supplied), `fixture.${key}`)
+      }
+    } else if (hasProperty) {
+      requireExactValue(key === "options" ? extended.options : extended.mcpStatus, {}, `fixture.${key}`)
+    }
+  }
+  if (!deepFrozen(fixture)) invalid("the factory did not return recursively frozen public contents")
+}
+
 /**
- * Build the exact fixture with any public `syntheticProviderFixture` factory. The immutable reference is captured
- * before the factory is invoked and the returned fixture is compared with it, including the `catalog` plugin identity.
- * A separate or newer factory keeps its own trust identity; this module never fabricates a trust marker or wraps a
- * foreign return value as trusted. Newer-kit `options` and `mcpStatus` controls are opt-in.
+ * Build the exact fixture with any matching public `syntheticProviderFixture` factory. The immutable reference and
+ * complete spec including callbacks and controls are frozen before the factory is invoked once with the spec as its
+ * sole argument. A local wrapper factory returning a fixture trusted by the local kit is refused because its hidden
+ * callbacks cannot be observed; pass the public factory directly or a separately loaded factory and check trust with
+ * that factory's matching public verifier.
  */
-export function createFixture(factory?: CatalogFixtureFactory, controls?: CatalogFixtureControls): SyntheticProviderFixture
+export function createFixture(options?: CatalogFixtureControls): SyntheticProviderFixture
+export function createFixture(
+  factory?: CatalogFixtureFactory,
+  controls?: CatalogFixtureControls,
+  verifyTrust?: (value: unknown) => boolean,
+): SyntheticProviderFixture
 export function createFixture(controls: CatalogFixtureControls, factory?: CatalogFixtureFactory): SyntheticProviderFixture
 export function createFixture(
   factoryOrControls: CatalogFixtureFactory | CatalogFixtureControls = syntheticProviderFixture,
-  maybeFactoryOrControls: CatalogFixtureFactory | CatalogFixtureControls = {},
+  maybeControlsOrFactory: CatalogFixtureControls | CatalogFixtureFactory = {},
+  maybeVerifier?: (value: unknown) => boolean,
 ): SyntheticProviderFixture {
   const factory =
     typeof factoryOrControls === "function"
       ? factoryOrControls
-      : typeof maybeFactoryOrControls === "function"
-        ? maybeFactoryOrControls
+      : typeof maybeControlsOrFactory === "function"
+        ? maybeControlsOrFactory
         : syntheticProviderFixture
   if (typeof factory !== "function") invalid("the fixture factory must be a function")
-  const checked = checkControls(typeof factoryOrControls === "function" ? maybeFactoryOrControls : factoryOrControls)
+  const rawControls = typeof factoryOrControls === "function" ? maybeControlsOrFactory : factoryOrControls
+  const checked = checkControls(rawControls)
+  if (maybeVerifier !== undefined && typeof maybeVerifier !== "function") invalid("the trust verifier must be a function")
+  const frozenOptions = checked.options === undefined ? undefined : deepFreeze(clone(checked.options))
+  const frozenMcpStatus = checked.mcpStatus === undefined ? undefined : deepFreeze(clone(checked.mcpStatus))
   const reference = deepFreeze(clone(FIXTURE_REFERENCE))
-  const spec: ExtendedCatalogFixtureSpec = {
+  const spec: ExtendedCatalogFixtureSpec = deepFreeze({
     plugin: reference.plugin,
     accounts: [],
     state: clone(reference.state),
@@ -522,11 +689,40 @@ export function createFixture(
     expectedEffects: clone(reference.expectedEffects) as SyntheticProviderFixtureSpec["expectedEffects"],
     answerAsk: catalogAnswerAsk,
     fetch: catalogFixtureFetch,
-    ...(checked.options === undefined ? {} : { options: deepFreeze(clone(checked.options)) }),
-    ...(checked.mcpStatus === undefined ? {} : { mcpStatus: deepFreeze(clone(checked.mcpStatus)) }),
-  }
+    ...(frozenOptions === undefined ? {} : { options: clone(frozenOptions) }),
+    ...(frozenMcpStatus === undefined ? {} : { mcpStatus: clone(frozenMcpStatus) }),
+  })
   const fixture = factory(spec as SyntheticProviderFixtureSpec)
-  assertReferenceMatch(fixture, reference, checked)
+  if (maybeVerifier !== undefined) {
+    if (!maybeVerifier(fixture)) {
+      invalid("the supplied factory result is not trusted by the matching public factory; pass the same public factory with its own verifier")
+    }
+  } else if (factory === syntheticProviderFixture) {
+    if (!isTrustedSyntheticFixture(fixture)) invalid("the pinned public factory returned an untrusted fixture")
+  } else if (isTrustedSyntheticFixture(fixture)) {
+    invalid("an injected local wrapper factory returned a fixture trusted by the local kit, so its hidden callbacks cannot be verified; pass the public factory directly or a separately loaded public factory")
+  }
+  assertReferenceMatch(fixture, reference, frozenOptions, frozenMcpStatus)
+  if (
+    spec.plugin !== reference.plugin ||
+    canonical(spec.accounts) !== canonical(reference.accounts) ||
+    canonical(spec.state) !== canonical(reference.state) ||
+    canonical(spec.inputs) !== canonical(reference.inputs) ||
+    canonical(spec.expectedEffects) !== canonical(reference.expectedEffects) ||
+    spec.answerAsk !== catalogAnswerAsk ||
+    spec.fetch !== catalogFixtureFetch
+  ) {
+    invalid("the supplied spec was mutated during factory creation")
+  }
+  if (frozenOptions !== undefined && (spec.options === undefined || canonical(spec.options) !== canonical(frozenOptions))) {
+    invalid("the supplied spec options were mutated during factory creation")
+  }
+  if (frozenMcpStatus !== undefined && (spec.mcpStatus === undefined || canonical(spec.mcpStatus) !== canonical(frozenMcpStatus))) {
+    invalid("the supplied spec mcpStatus was mutated during factory creation")
+  }
+  if (canonical(FIXTURE_REFERENCE) !== canonical(reference)) {
+    invalid("the immutable fixture reference was mutated during factory creation")
+  }
   return fixture
 }
 
