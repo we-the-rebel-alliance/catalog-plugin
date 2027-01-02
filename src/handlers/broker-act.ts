@@ -16,13 +16,14 @@ import { act } from "@we-the-rebel-alliance/plugin-contract/act"
 import { SourceError } from "@we-the-rebel-alliance/plugin-contract/events"
 import { refusal, RegisterError, type MethodHandler } from "@we-the-rebel-alliance/plugin-contract/register"
 import { refuseFailure } from "../failure.ts"
-import { actGrant, optionActGrant, precheckActGrant, precheckOptionActGrant } from "../grants.ts"
+import { optionActGrant, precheckActGrant, precheckOptionActGrant } from "../grants.ts"
 import { invocationFrom } from "../host/authority.ts"
 import { resolveAuthority } from "../host/policy.ts"
 import { accountFor, declaredAction, resolveTarget } from "../host/target.ts"
 import { parseActPreview } from "../requests.ts"
-import { actionSpending, checkPreviewBound, refuseSpend, requireSpendAuthority, sameSpendAuthority } from "../spend.ts"
+import { actionSpending, checkPreviewBound, refuseSpend, requireSpendAuthority } from "../spend.ts"
 import { OBJECT, REQUEST, refuseInput } from "./shared.ts"
+import { managedAction } from "./broker-act-authority.ts"
 import type { HandlerRuntime } from "./index.ts"
 
 /** `broker_act`: the target's preview, with the plan id its commit will spend. */
@@ -98,40 +99,7 @@ export function brokerActHandler(runtime: HandlerRuntime): MethodHandler {
       )
       // A paid target action needs the host ceiling before status, session, plan or preview; absent refuses closed.
       const initialSpend = spending ? requireSpendAuthority(authority.spend, "preview", request.action) : undefined
-      const account = await accountFor(host, target, request.account)
-      const current = await resolveAuthority(runtime.authority, invocation)
-      if (!current.ok) throw new RegisterError(refusal(current.code as Parameters<typeof refusal>[0], current.what, current.next))
-      if (
-        current.value.caller.principal !== caller.principal ||
-        current.value.caller.tenant !== caller.tenant ||
-        current.value.caller.me !== caller.me
-      ) {
-        throw new RegisterError(
-          refusal("PERMISSION_DENIED", "the verified caller changed during the action preview", "Preview the action again under the current verified caller identity."),
-        )
-      }
-      let currentSpend: ReturnType<typeof requireSpendAuthority> | undefined
-      if (spending) {
-        currentSpend = requireSpendAuthority(current.value.spend, "preview", request.action)
-        if (!sameSpendAuthority(initialSpend, currentSpend)) {
-          throw new RegisterError(
-            refusal("PERMISSION_DENIED", "the host spending authority changed during the action preview", "Preview the action again under the current host spending ceiling."),
-          )
-        }
-      }
-      // The person's grant is looked up by verified caller, consumer and account; the request can never supply one.
-      const grant = actGrant(
-        current.value.grants,
-        {
-          consumer: request.consumer,
-          principal: caller.principal,
-          tenant: caller.tenant,
-          action: request.action,
-          account,
-          manifestHash: target.hash,
-        },
-        runtime.clock(),
-      )
+      const guard = await managedAction(runtime, host, target, invocation, caller, request.action, "preview", initialSpend, call.signal)
       // The catalogue owns the stricter spending bound and its refusal codes; keep the contract's preview from
       // shadowing that approved metering with its own cost shape before this handler checks the bound.
       const actTarget = spending
@@ -147,22 +115,23 @@ export function brokerActHandler(runtime: HandlerRuntime): MethodHandler {
             },
           }
         : target
-      const outcome = await act(host, {
+      const outcome = await act(guard.host, {
         installed: actTarget,
         action: request.action,
-        grant,
+        grant: guard.grant,
         consumer: request.consumer,
         phase: "preview",
         ...(request.input === undefined ? {} : { input: request.input }),
         signal: call.signal,
       })
+      await guard.deliver()
       if (!outcome.ok) refuseFailure(outcome.failure)
       if (outcome.phase !== "preview") {
         throw new SourceError({ code: "UNAVAILABLE", what: "the preview answered a commit", next: "Try again; if it keeps failing, report it to the plugin's maintainers." })
       }
       const preview = outcome.preview
       if (spending) {
-        const bound = checkPreviewBound(preview.cost, currentSpend?.ceilingUsdMicros ?? 0, request.action)
+        const bound = checkPreviewBound(preview.cost, initialSpend?.ceilingUsdMicros ?? 0, request.action)
         if (!bound.ok) refuseSpend(bound.problem)
       }
       return {

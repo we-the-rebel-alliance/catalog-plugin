@@ -21840,9 +21840,9 @@ function crossProblems(value, parsed) {
       actionIds.add(id);
     }
     const preview = item2["preview"];
-    const commit2 = item2["commit"];
+    const commit3 = item2["commit"];
     const owner = typeof id === "string" ? id : `actions[${index}]`;
-    if (typeof preview === "string" && preview === commit2) issue2(["actions", index, "commit"], "the commit must be a different method from the preview");
+    if (typeof preview === "string" && preview === commit3) issue2(["actions", index, "commit"], "the commit must be a different method from the preview");
     if (typeof preview === "string") {
       const method = callable(preview);
       if (method.problem !== void 0) issue2(["actions", index, "preview"], method.problem);
@@ -21852,21 +21852,21 @@ function crossProblems(value, parsed) {
       actionPreviews.set(preview, owners);
       if (owners.length > 1) issue2(["actions", index, "preview"], `"${preview}" is already the preview method of ${owners.slice(0, -1).join(", ")}, and each preview belongs to one action`);
     }
-    if (typeof commit2 === "string") {
-      const method = callable(commit2);
+    if (typeof commit3 === "string") {
+      const method = callable(commit3);
       if (method.problem !== void 0) issue2(["actions", index, "commit"], method.problem);
       else {
         if (method.method["commits"] !== preview) issue2(["actions", index, "commit"], "must name the declared commit for this preview");
         if (method.method["class"] === "read") issue2(["actions", index, "commit"], "a commit for an action must not be class read");
       }
-      const owners = actionCommits.get(commit2) ?? [];
+      const owners = actionCommits.get(commit3) ?? [];
       owners.push(owner);
-      actionCommits.set(commit2, owners);
-      if (owners.length > 1) issue2(["actions", index, "commit"], `"${commit2}" is already the commit method of ${owners.slice(0, -1).join(", ")}, and each commit belongs to one action`);
+      actionCommits.set(commit3, owners);
+      if (owners.length > 1) issue2(["actions", index, "commit"], `"${commit3}" is already the commit method of ${owners.slice(0, -1).join(", ")}, and each commit belongs to one action`);
     }
-    if (typeof preview === "string" && typeof commit2 === "string") {
+    if (typeof preview === "string" && typeof commit3 === "string") {
       const committers = commitEdges.get(preview) ?? [];
-      if (committers.length > 0 && (committers.length !== 1 || committers[0] !== commit2)) {
+      if (committers.length > 0 && (committers.length !== 1 || committers[0] !== commit3)) {
         issue2(["actions", index, "commit"], `must be the only method that commits ${preview}`);
       }
     }
@@ -26261,8 +26261,8 @@ async function act(host2, request) {
     return refused("PERMISSION_DENIED", `${declared.id}'s manifest changed since the person consented`, "Ask the person to review the action and consent again.");
   }
   const preview = findMethod(installed.manifest, declared.preview);
-  const commit2 = findMethod(installed.manifest, declared.commit);
-  if (preview === void 0 || commit2 === void 0) {
+  const commit3 = findMethod(installed.manifest, declared.commit);
+  if (preview === void 0 || commit3 === void 0) {
     const missing = preview === void 0 ? declared.preview : declared.commit;
     return refused("UNAVAILABLE", `${installed.package} ${installed.version} declares no method ${missing} for ${declared.id}`, "Check the act's declaration against the installed plugin's manifest.");
   }
@@ -29634,11 +29634,11 @@ function methodEntries(manifest2, handlers) {
     if (handler === void 0) {
       refuse22("UNAVAILABLE", `${manifest2.plugin.name}.${name} is declared but has no handler`, `Add the ${name} handler to register's handler table, or remove ${name} from the manifest's methods.`);
     }
-    const commit2 = item2.plans === true ? Object.entries(manifest2.methods).filter(([heldName, held]) => !heldName.startsWith("mcp:") && held.commits === name).map(([heldName]) => heldName) : [];
-    if (item2.plans === true && commit2.length !== 1) {
-      refuse22("OPTIONS_INVALID", `${manifest2.plugin.name}.${name} is a plan but ${commit2.length === 0 ? "no method commits it" : "more than one method commits it"}`, "Declare exactly one method with commits naming this plan.");
+    const commit22 = item2.plans === true ? Object.entries(manifest2.methods).filter(([heldName, held]) => !heldName.startsWith("mcp:") && held.commits === name).map(([heldName]) => heldName) : [];
+    if (item2.plans === true && commit22.length !== 1) {
+      refuse22("OPTIONS_INVALID", `${manifest2.plugin.name}.${name} is a plan but ${commit22.length === 0 ? "no method commits it" : "more than one method commits it"}`, "Declare exactly one method with commits naming this plan.");
     }
-    entries.push({ name, item: item2, handler, ...shapes(manifest2.plugin.name, name, item2, handler), ...commit2.length === 1 ? { commit: commit2[0] } : {} });
+    entries.push({ name, item: item2, handler, ...shapes(manifest2.plugin.name, name, item2, handler), ...commit22.length === 1 ? { commit: commit22[0] } : {} });
   }
   for (const name of Object.keys(handlers)) {
     if (!Object.hasOwn(manifest2.methods, name)) {
@@ -29650,18 +29650,18 @@ function methodEntries(manifest2, handlers) {
   const commitOwners = /* @__PURE__ */ new Map();
   for (const action2 of manifest2.actions) {
     const preview = byName.get(action2.preview);
-    const commit2 = byName.get(action2.commit);
-    if (preview === void 0 || commit2 === void 0) {
+    const commit22 = byName.get(action2.commit);
+    if (preview === void 0 || commit22 === void 0) {
       const missing = preview === void 0 ? action2.preview : action2.commit;
       refuse22("OPTIONS_INVALID", `${manifest2.plugin.name}.${action2.id} references ${missing}, which is not a callable plugin method with a handler`, "Declare the preview and commit methods and give each a handler.");
     }
     if (preview.item.class !== "read" || preview.item.plans !== true) {
       refuse22("OPTIONS_INVALID", `${manifest2.plugin.name}.${action2.id}'s preview ${action2.preview} must be a read method with plans: true`, `Declare ${action2.preview} as class read with plans: true.`);
     }
-    if (commit2.item.commits !== action2.preview) {
+    if (commit22.item.commits !== action2.preview) {
       refuse22("OPTIONS_INVALID", `${manifest2.plugin.name}.${action2.id}'s commit ${action2.commit} must declare commits: "${action2.preview}"`, `Declare ${action2.commit} with commits naming the action's preview.`);
     }
-    if (commit2.item.class === "read") {
+    if (commit22.item.class === "read") {
       refuse22("OPTIONS_INVALID", `${manifest2.plugin.name}.${action2.id}'s commit ${action2.commit} must not be class read`, `Class ${action2.commit} by what it does.`);
     }
     if (preview.commit !== action2.commit) {
@@ -32778,13 +32778,13 @@ function checkPreviewBound(cost2, ceilingUsdMicros, actionId) {
       }
     };
   }
-  const parsed = parseCostAmount(cost2, "preview.cost");
+  const parsed = parseCostBoundMicros(cost2);
   if (!parsed.ok) {
     return {
       ok: false,
       problem: {
         code: "BUDGET_EXCEEDED",
-        what: `${actionId} declares effects spend but its preview cost is not an enforceable bound: ${parsed.problem}`,
+        what: `${actionId} declares effects spend but its preview cost is not an enforceable bound: ${parsed.what}`,
         next: "Do not commit it; have the target plugin return a positive cost bound as { usd_micros } or exact { usd } in preview.cost."
       }
     };
@@ -32811,49 +32811,60 @@ function checkPreviewBound(cost2, ceilingUsdMicros, actionId) {
   }
   return { ok: true, value: parsed.micros };
 }
-function checkCommitUsage(cost2, boundUsdMicros, ceilingUsdMicros, actionId) {
-  if (cost2 === void 0) {
-    return {
-      ok: false,
-      problem: {
-        code: "SCHEMA_VIOLATION",
-        what: `${actionId} declares effects spend but its commit supplied no structured measured usage`,
-        next: "Do not retry automatically; reconcile the target's measured usage with the provider before starting a new paid action commit."
-      }
-    };
-  }
-  const parsed = parseCostAmount(cost2, "commit.cost");
+function checkCommitBound(cost2, boundUsdMicros, ceilingUsdMicros, actionId) {
+  const bound = parseCostBoundMicros(cost2);
+  const parsed = bound.ok ? bound : parseMeasuredAmountMicros(cost2);
   if (!parsed.ok) {
     return {
       ok: false,
       problem: {
         code: "SCHEMA_VIOLATION",
-        what: `${actionId} declares effects spend but its commit usage is not structured measured USD: ${parsed.problem}`,
+        what: `${actionId} has an invalid USD cost report: ${parsed.what}`,
         next: "Do not retry automatically; reconcile the target's measured usage with the provider before starting a new paid action commit."
       }
     };
   }
-  if (parsed.micros > boundUsdMicros) {
+  return checkLimits(parsed.micros, boundUsdMicros, ceilingUsdMicros);
+}
+function checkLimits(micros, boundUsdMicros, ceilingUsdMicros) {
+  if (micros > boundUsdMicros) {
     return {
       ok: false,
       problem: {
         code: "BUDGET_EXCEEDED",
-        what: `the measured usage ${parsed.micros} micros exceeds the authorised bound ${boundUsdMicros} micros`,
+        what: `the amount ${micros} micros exceeds the authorised bound ${boundUsdMicros} micros`,
         next: "Do not retry automatically; reconcile the target's measured usage or raise the authorised bound before starting a new paid action commit."
       }
     };
   }
-  if (parsed.micros > ceilingUsdMicros) {
+  if (micros > ceilingUsdMicros) {
     return {
       ok: false,
       problem: {
         code: "BUDGET_EXCEEDED",
-        what: `the measured usage ${parsed.micros} micros exceeds the current host ceiling ${ceilingUsdMicros} micros`,
+        what: `the amount ${micros} micros exceeds the current host ceiling ${ceilingUsdMicros} micros`,
         next: "Do not retry automatically; reconcile the target's measured usage or raise the current ceiling before starting a new paid action commit."
       }
     };
   }
-  return { ok: true, value: parsed.micros };
+  return { ok: true, value: micros };
+}
+async function settleAction(measure, callID, planId, actionId, bound, ceiling) {
+  let proof;
+  try {
+    proof = structuredClone(await measure());
+  } catch {
+    proof = void 0;
+  }
+  if (!plain12(proof) || Object.keys(proof).length !== 3 || proof.callID !== callID || proof.planId !== planId || !Object.hasOwn(proof, "usd_micros") || typeof proof.usd_micros !== "number" || !Number.isSafeInteger(proof.usd_micros) || proof.usd_micros < 0) {
+    refuseSpend({
+      code: "SCHEMA_VIOLATION",
+      what: `${actionId} has no trusted measurement for this call and plan`,
+      next: "Do not retry automatically; reconcile the target's measured usage with the provider."
+    });
+  }
+  const checked2 = checkLimits(proof.usd_micros, bound, ceiling);
+  if (!checked2.ok) refuseSpend(checked2.problem);
 }
 function refuseSpend(problem) {
   throw new RegisterError(refusal(problem.code, problem.what, problem.next));
@@ -34409,8 +34420,13 @@ function optionScopeOf(value, where) {
   if (!plain15(value)) throw grantsOptionError(`${where} must be an object`);
   const scope2 = {};
   for (const [key, values] of Object.entries(value)) {
+    if (!/^[a-z][a-z0-9_]{0,31}$/.test(key) || key === "constructor" || key === "prototype") throw grantsOptionError(`${where} has an invalid key`);
+    if (typeof values === "string" && values.trim() !== "") {
+      scope2[key] = values;
+      continue;
+    }
     if (!Array.isArray(values) || values.length === 0 || values.some((entry) => typeof entry !== "string" || entry.trim() === "")) {
-      throw grantsOptionError(`${where}.${key} must be a non-empty list of non-empty strings`);
+      throw grantsOptionError(`${where}.${key} must be a non-empty string or list of non-empty strings`);
     }
     scope2[key] = [...values];
   }
@@ -34448,11 +34464,34 @@ function optionGrantsOf(options) {
     };
   });
 }
-function scopeCovers(grant, scope2) {
-  if (grant.scope === void 0) return true;
+function scopeIdentity(scope2, declaration) {
+  const normalised = { ...scope2 };
+  for (const rule of declaration?.keys ?? []) {
+    if (typeof rule !== "string" && rule.kind !== "set") continue;
+    const key = typeof rule === "string" ? rule : rule.key;
+    const value = scope2[key];
+    if (Array.isArray(value)) normalised[key] = [...new Set(value)].sort();
+  }
+  return canonicalJson(normalised);
+}
+function scopeCovers(grant, scope2, declaration) {
+  const confirmed = grant.scope;
+  if (confirmed === void 0) return true;
+  if (declaration && declaration.keys.some((rule) => !Object.hasOwn(confirmed, typeof rule === "string" ? rule : rule.key))) {
+    return scope2 !== void 0 && scopeIdentity(scope2, declaration) === scopeIdentity(confirmed, declaration);
+  }
   for (const [key, values] of Object.entries(scope2 ?? {})) {
-    const granted = grant.scope[key];
-    if (granted === void 0 || values.some((value) => !granted.includes(value))) return false;
+    const granted = confirmed[key];
+    if (granted === void 0) return false;
+    const rule = declaration?.keys.find((entry) => (typeof entry === "string" ? entry : entry.key) === key);
+    if (typeof values === "string" || typeof granted === "string") {
+      if (granted !== values) return false;
+    } else if (typeof rule === "object" && rule.kind !== "set") {
+      if (canonicalJson(granted) !== canonicalJson(values)) return false;
+    } else {
+      if (values.some((value) => !granted.includes(value))) return false;
+      if ((typeof rule !== "object" || rule.independent !== true || rule.dynamic) && granted.some((value) => !values.includes(value))) return false;
+    }
   }
   return true;
 }
@@ -34471,7 +34510,7 @@ function precheckOptionReadGrant(grants, request, now) {
   }
   if (!enabled.some((grant) => !isExpired(grant, now))) throw expiredRefusal(request.consumer, request.source);
 }
-function optionReadGrant(grants, request, now) {
+function optionReadGrant(grants, request, now, declaration) {
   const named = grants.filter((grant) => grant.consumer === request.consumer && grant.source === request.source);
   if (named.length === 0) {
     throw new RegisterError(refusal("PERMISSION_DENIED", `no grant for ${request.consumer} on ${request.source}`, "Ask the person to grant this consumer the source, then read again."));
@@ -34490,38 +34529,22 @@ function optionReadGrant(grants, request, now) {
   }
   const active = enabled.filter((grant) => !isExpired(grant, now));
   if (active.length === 0) throw expiredRefusal(request.consumer, request.source);
-  if (!active.some((grant) => scopeCovers(grant, request.scope))) {
+  const matching = active.filter((grant) => scopeCovers(grant, request.scope, declaration));
+  if (!matching.length) {
     throw new RegisterError(refusal("PERMISSION_DENIED", `the read asks for more of ${request.source} than ${request.consumer} was granted`, "Read within the granted scope, or ask the person to widen it."));
   }
-  const whole = active.some((grant) => grant.scope === void 0);
-  let scope2;
-  if (!whole) {
-    const merged = {};
-    for (const grant of active) {
-      for (const [key, values] of Object.entries(grant.scope ?? {})) {
-        let held = merged[key];
-        if (held === void 0) {
-          held = /* @__PURE__ */ new Set();
-          merged[key] = held;
-        }
-        for (const value of values) held.add(value);
-      }
-    }
-    scope2 = Object.fromEntries(Object.entries(merged).map(([key, values]) => [key, [...values]]));
+  const whole = matching.some((grant) => grant.scope === void 0);
+  const selected = whole ? void 0 : matching[0]?.scope;
+  const values = { ...selected, ...request.scope };
+  if (!whole && matching.some((grant) => scopeIdentity({ ...grant.scope, ...request.scope }, declaration) !== scopeIdentity(values, declaration))) {
+    throw new RegisterError(refusal("PERMISSION_DENIED", "several granted selections match this read", "Specify the intended scope."));
   }
-  const requestScope = request.scope !== void 0 && Object.keys(request.scope).length > 0 ? request.scope : void 0;
-  let effectiveScope;
-  if (scope2 === void 0) {
-    effectiveScope = requestScope === void 0 ? void 0 : Object.fromEntries(Object.entries(requestScope).map(([key, values]) => [key, [...values]]));
-  } else {
-    effectiveScope = Object.fromEntries(Object.entries(scope2).map(([key, values]) => [key, [...values]]));
-    if (requestScope !== void 0) {
-      for (const [key, values] of Object.entries(requestScope)) effectiveScope[key] = [...values];
-    }
-  }
+  const scope2 = selected === void 0 ? void 0 : Object.fromEntries(
+    Object.entries(selected).map(([key, value]) => [key, typeof value === "string" ? [value] : [...value]])
+  );
   return {
     grant: { consumer: request.consumer, source: request.source, account: request.account, ...scope2 === void 0 ? {} : { scope: scope2 }, manifestHash: request.manifestHash },
-    ...effectiveScope === void 0 ? {} : { effectiveScope }
+    ...Object.keys(values).length === 0 ? {} : { effectiveScope: structuredClone(values) }
   };
 }
 function precheckOptionActGrant(grants, request, now) {
@@ -34807,6 +34830,9 @@ async function resolveAuthority(source2, invocation) {
     authorities = [...raw.authorities];
   }
   let cursors;
+  if (raw.authorisedParams !== void 0 && !isPlainRecord(raw.authorisedParams)) {
+    return invalidAuthority("its approved parameters must be keyed by name");
+  }
   if (raw.cursors !== void 0) {
     if (!isPlainRecord(raw.cursors) || typeof raw.cursors.get !== "function" || typeof raw.cursors.set !== "function") {
       return invalidAuthority("its cursor store has no get and set methods");
@@ -34828,7 +34854,13 @@ async function resolveAuthority(source2, invocation) {
       feedParameters,
       authorities,
       ...cursors === void 0 ? {} : { cursors },
-      ...spend === void 0 ? {} : { spend }
+      ...spend === void 0 ? {} : { spend },
+      ...typeof raw.measureAction === "function" ? { measureAction: raw.measureAction.bind(raw) } : {},
+      ...raw.authorisedParams === void 0 ? {} : { authorisedParams: structuredClone(raw.authorisedParams) },
+      ...raw.readCost === void 0 ? {} : { readCost: raw.readCost },
+      ...raw.readUsage === void 0 ? {} : { readUsage: raw.readUsage },
+      ...raw.readOwnerId === void 0 ? {} : { readOwnerId: raw.readOwnerId },
+      ...raw.readUnitPrices === void 0 ? {} : { readUnitPrices: raw.readUnitPrices }
     }
   };
 }
@@ -34836,13 +34868,27 @@ function catalogReadPolicy(options) {
   const { target, authority: hostAuthority, invocation, clock } = options;
   const packageHash = packageHashOf(target);
   const consent = consentHash(target.manifest);
+  const quotes = /* @__PURE__ */ new Map();
   const authority = {
     now: () => new Date(clock()),
+    unitPrices(id) {
+      const quote = quotes.get(id);
+      quotes.delete(id);
+      return quote;
+    },
     async resolve(query) {
       if (query.plugin !== target.manifest.plugin.name || query.package !== target.package || query.version !== target.version || query.manifestHash !== target.hash) {
         return { ok: false, code: "PERMISSION_DENIED", what: "the read authority is for another installed package", next: "Re-read the installed manifest." };
       }
-      const resolved = await resolveAuthority(hostAuthority, { ...invocation, check: query.check });
+      const session = options.targetSession?.();
+      const resolved = await resolveAuthority(hostAuthority, {
+        ...invocation,
+        check: query.check,
+        ...query.invocationId === void 0 ? {} : { invocationId: query.invocationId },
+        ...query.usageInvocationId === void 0 ? {} : { usageInvocationId: query.usageInvocationId },
+        ...query.params === void 0 ? {} : { requestedParams: structuredClone(query.params) },
+        ...session === void 0 ? {} : { targetSessionID: session }
+      });
       if (!resolved.ok) return resolved;
       const { caller, grants, destination, feedParameters, authorities } = resolved.value;
       if (query.destinationId !== void 0 && query.destinationId !== destination.id) {
@@ -34918,8 +34964,24 @@ function catalogReadPolicy(options) {
         selection,
         feedParameters,
         authorities,
+        ...resolved.value.readOwnerId === void 0 ? {} : { ownerId: resolved.value.readOwnerId },
+        ...resolved.value.authorisedParams === void 0 ? {} : { authorisedParams: resolved.value.authorisedParams },
+        ...resolved.value.readCost === void 0 ? {} : { cost: resolved.value.readCost },
+        ...query.usageInvocationId === void 0 || resolved.value.readUsage === void 0 ? {} : { usage: resolved.value.readUsage },
         ...grant.expiresAt === void 0 ? {} : { expiresAt: grant.expiresAt }
       };
+      const id = query.usageInvocationId;
+      if (id !== void 0) {
+        quotes.delete(id);
+        const prices = resolved.value.readUnitPrices;
+        if (prices?.invocationId === id && evidence.usage?.invocationId === id) {
+          const quote = structuredClone(prices);
+          quotes.set(id, quote);
+          setImmediate(() => {
+            if (quotes.get(id) === quote) quotes.delete(id);
+          }).unref();
+        }
+      }
       return { ok: true, evidence };
     }
   };
@@ -35372,6 +35434,7 @@ function isLegacyBrokerRequest(request) {
     if (!plain19(request.scope)) return false;
     for (const [key, values] of Object.entries(request.scope)) {
       if (key.trim() === "" || key === "__proto__" || key === "constructor" || key === "prototype") return false;
+      if (typeof values === "string" && values.trim() !== "") continue;
       if (!Array.isArray(values) || values.length === 0 || values.some((entry) => typeof entry !== "string" || entry.trim() === "")) return false;
     }
   }
@@ -35496,7 +35559,93 @@ function refuseInput(problems) {
   throw new RegisterError(refusal("INPUT_INVALID", problems.join("; "), "Pass only the request the method's schema describes."));
 }
 
+// src/handlers/broker-act-authority.ts
+async function managedAction(runtime, host2, target, invocation, caller, action2, phase, spend, signal) {
+  const account = await accountFor(host2, target, invocation.account);
+  const live = { status: () => host2.status({ package: target.package, signal }) };
+  async function check2(checkpoint, targetSessionID) {
+    if (checkpoint && (!targetSessionID?.trim() || await accountFor(live, target, invocation.account) !== account)) {
+      throw new RegisterError(refusal("PERMISSION_DENIED", "the target session or account is no longer valid", "Review the target account."));
+    }
+    const current = await resolveAuthority(runtime.authority, {
+      ...invocation,
+      account,
+      ...checkpoint && targetSessionID ? { check: checkpoint, targetSessionID } : {}
+    });
+    if (!current.ok) throw new RegisterError(refusal(current.code, current.what, current.next));
+    const verified = current.value.caller;
+    if (verified.principal !== caller.principal || verified.tenant !== caller.tenant || verified.me !== caller.me) {
+      throw new RegisterError(refusal("PERMISSION_DENIED", `the verified caller changed during the action ${phase}`, "Review the current verified caller identity."));
+    }
+    if (spend && (!sameSpendAuthority(spend, requireSpendAuthority(current.value.spend, phase, action2)) || phase === "commit" && !current.value.measureAction)) {
+      throw new RegisterError(refusal("PERMISSION_DENIED", `the host spending authority changed during the action ${phase}`, "Review the host spending bound and ceiling."));
+    }
+    const grant2 = actGrant(current.value.grants, {
+      consumer: invocation.consumer,
+      principal: caller.principal,
+      tenant: caller.tenant,
+      action: action2,
+      account,
+      manifestHash: target.hash
+    }, runtime.clock());
+    return { grant: grant2, measure: current.value.measureAction };
+  }
+  const { grant } = await check2();
+  let session;
+  let measure;
+  let denied;
+  const guarded = {
+    status: (request) => host2.status(request),
+    openSession: (request) => host2.openSession(request),
+    async call(request) {
+      try {
+        const fresh = await check2("dispatch", request.sessionID);
+        if (spend && phase === "commit") measure = fresh.measure;
+      } catch (error2) {
+        denied = error2;
+        throw error2;
+      }
+      session = request.sessionID;
+      return host2.call(request);
+    }
+  };
+  return {
+    grant,
+    host: guarded,
+    get dispatched() {
+      return session !== void 0;
+    },
+    get measure() {
+      return measure;
+    },
+    async deliver() {
+      if (denied) throw denied;
+      if (session !== void 0) await check2("delivery", session);
+    }
+  };
+}
+
 // src/handlers/broker-act-commit.ts
+async function commit2(host2, request, spending) {
+  if (!spending) return act(host2, request);
+  let report;
+  const outcome = await act({
+    ...host2.status ? { status: host2.status.bind(host2) } : {},
+    openSession: (query) => host2.openSession(query),
+    async call(query) {
+      const answer = await host2.call(query);
+      if (!answer || typeof answer !== "object" || Array.isArray(answer)) return answer;
+      const cost2 = Object.getOwnPropertyDescriptor(answer, "cost")?.value;
+      if (!cost2 || typeof cost2 !== "object" || !Object.hasOwn(cost2, "kind")) return answer;
+      const parsed = parseMeasuredAmountMicros(cost2);
+      if (!parsed.ok) return answer;
+      report = structuredClone(cost2);
+      return { ...answer, cost: { usd_micros: parsed.micros } };
+    }
+  }, request);
+  if (!outcome.ok || outcome.phase !== "commit" || report === void 0) return outcome;
+  return { ...outcome, result: { ...outcome.result, cost: report } };
+}
 function brokerActCommitHandler(runtime) {
   return {
     description: "Use to commit one previewed action of an installed plugin for a consumer under its grant. Input: { request } with consumer, package, version, manifestHash, action, planId, and optional account and host-signed grant; never input. Writes through the target; not for preview or Decisions.",
@@ -35510,24 +35659,24 @@ function brokerActCommitHandler(runtime) {
       if (!useAuthority) {
         const host3 = runtime.host(call);
         const target2 = await resolveTarget(host3, request);
-        declaredAction(target2, request.action);
+        const action3 = declaredAction(target2, request.action);
         precheckOptionActGrant(runtime.grants ?? [], { consumer: request.consumer, action: request.action, manifestHash: target2.hash }, runtime.clock());
-        const account2 = await accountFor(host3, target2, request.account);
-        const grant2 = optionActGrant(
+        const account = await accountFor(host3, target2, request.account);
+        const grant = optionActGrant(
           runtime.grants ?? [],
-          { consumer: request.consumer, action: request.action, account: account2, manifestHash: target2.hash },
+          { consumer: request.consumer, action: request.action, account, manifestHash: target2.hash },
           runtime.clock()
         );
-        const outcome2 = await act(host3, {
+        const outcome2 = await commit2(host3, {
           installed: target2,
           action: request.action,
-          grant: grant2,
+          grant,
           consumer: request.consumer,
           phase: "commit",
           planId: request.planId,
           ...request.grant === void 0 ? {} : { grantToken: request.grant },
           signal: call.signal
-        });
+        }, actionSpending(action3));
         if (!outcome2.ok) refuseFailure(outcome2.failure);
         if (outcome2.phase !== "commit") {
           throw new SourceError({ code: "UNAVAILABLE", what: "the commit answered a preview", next: "Try again; if it keeps failing, report it to the plugin's maintainers." });
@@ -35566,54 +35715,52 @@ function brokerActCommitHandler(runtime) {
         );
       }
       const initialSpend = spending ? requireSpendAuthority(authority.spend, "commit", request.action) : void 0;
-      const account = await accountFor(host2, target, request.account);
-      const current = await resolveAuthority(runtime.authority, invocation);
-      if (!current.ok) throw new RegisterError(refusal(current.code, current.what, current.next));
-      if (current.value.caller.principal !== caller.principal || current.value.caller.tenant !== caller.tenant || current.value.caller.me !== caller.me) {
-        throw new RegisterError(
-          refusal("PERMISSION_DENIED", "the verified caller changed during the action commit", "Preview the action again under the current verified caller identity.")
-        );
+      if (spending && !authority.measureAction) {
+        throw new RegisterError(refusal("BUDGET_EXCEEDED", "the host has no measurement for paid commits", "Connect the trusted host ledger before committing."));
       }
-      let currentSpend;
-      if (spending) {
-        currentSpend = requireSpendAuthority(current.value.spend, "commit", request.action);
-        if (!sameSpendAuthority(initialSpend, currentSpend)) {
-          throw new RegisterError(
-            refusal("PERMISSION_DENIED", "the host spending authority changed during the action commit", "Preview and confirm the action again under the current host spending bound and ceiling.")
-          );
-        }
-      }
-      const grant = actGrant(
-        current.value.grants,
-        {
-          consumer: request.consumer,
-          principal: caller.principal,
-          tenant: caller.tenant,
-          action: request.action,
-          account,
-          manifestHash: target.hash
-        },
-        runtime.clock()
-      );
-      const outcome = await act(host2, {
-        installed: target,
-        action: request.action,
-        grant,
-        consumer: request.consumer,
-        phase: "commit",
-        planId: request.planId,
-        // The target's own register verifies this token; the catalogue passes it through and keeps no copy.
-        grantToken,
-        signal: call.signal
+      const guard = await managedAction(runtime, host2, target, invocation, caller, request.action, "commit", initialSpend, call.signal);
+      const bound = initialSpend?.boundUsdMicros ?? 0;
+      const ceiling = initialSpend?.ceilingUsdMicros ?? 0;
+      const uncertain = (code) => new SourceError({
+        code,
+        what: `the result of the commit for ${request.action} could not be verified`,
+        next: "Do not retry automatically; reconcile the outcome and measured usage with the provider."
       });
+      let outcome;
+      try {
+        outcome = await commit2(guard.host, {
+          installed: target,
+          action: request.action,
+          grant: guard.grant,
+          consumer: request.consumer,
+          phase: "commit",
+          planId: request.planId,
+          // The target's own register verifies this token; the catalogue passes it through and keeps no copy.
+          grantToken,
+          signal: call.signal
+        }, spending);
+      } catch (error2) {
+        if (guard.dispatched) throw uncertain("UNAVAILABLE");
+        throw error2;
+      } finally {
+        if (guard.measure) await settleAction(guard.measure, call.id, request.planId, request.action, bound, ceiling);
+      }
+      try {
+        await guard.deliver();
+      } catch (error2) {
+        if (guard.dispatched) throw uncertain(error2 instanceof RegisterError ? error2.refusal.code : "PERMISSION_DENIED");
+        throw error2;
+      }
+      if (!spending && !outcome.ok && outcome.failure.code === "GRANT_INVALID") refuseFailure(outcome.failure);
+      if (guard.dispatched && (!outcome.ok || outcome.phase !== "commit")) {
+        throw uncertain(outcome.ok ? "UNAVAILABLE" : outcome.failure.code);
+      }
       if (!outcome.ok) refuseFailure(outcome.failure);
       if (outcome.phase !== "commit") {
         throw new SourceError({ code: "UNAVAILABLE", what: "the commit answered a preview", next: "Try again; if it keeps failing, report it to the plugin's maintainers." });
       }
-      if (spending) {
-        const bound = currentSpend?.boundUsdMicros ?? 0;
-        const ceiling = currentSpend?.ceilingUsdMicros ?? 0;
-        const checked2 = checkCommitUsage(outcome.result.cost, bound, ceiling, request.action);
+      if (spending && outcome.result.cost !== void 0) {
+        const checked2 = checkCommitBound(outcome.result.cost, bound, ceiling, request.action);
         if (!checked2.ok) refuseSpend(checked2.problem);
       }
       return { phase: "commit", result: outcome.result };
@@ -35637,16 +35784,16 @@ function brokerActHandler(runtime) {
         const target2 = await resolveTarget(host3, request);
         declaredAction(target2, request.action);
         precheckOptionActGrant(runtime.grants ?? [], { consumer: request.consumer, action: request.action, manifestHash: target2.hash }, runtime.clock());
-        const account2 = await accountFor(host3, target2, request.account);
-        const grant2 = optionActGrant(
+        const account = await accountFor(host3, target2, request.account);
+        const grant = optionActGrant(
           runtime.grants ?? [],
-          { consumer: request.consumer, action: request.action, account: account2, manifestHash: target2.hash },
+          { consumer: request.consumer, action: request.action, account, manifestHash: target2.hash },
           runtime.clock()
         );
         const outcome2 = await act(host3, {
           installed: target2,
           action: request.action,
-          grant: grant2,
+          grant,
           consumer: request.consumer,
           phase: "preview",
           ...request.input === void 0 ? {} : { input: request.input },
@@ -35692,35 +35839,7 @@ function brokerActHandler(runtime) {
         runtime.clock()
       );
       const initialSpend = spending ? requireSpendAuthority(authority.spend, "preview", request.action) : void 0;
-      const account = await accountFor(host2, target, request.account);
-      const current = await resolveAuthority(runtime.authority, invocation);
-      if (!current.ok) throw new RegisterError(refusal(current.code, current.what, current.next));
-      if (current.value.caller.principal !== caller.principal || current.value.caller.tenant !== caller.tenant || current.value.caller.me !== caller.me) {
-        throw new RegisterError(
-          refusal("PERMISSION_DENIED", "the verified caller changed during the action preview", "Preview the action again under the current verified caller identity.")
-        );
-      }
-      let currentSpend;
-      if (spending) {
-        currentSpend = requireSpendAuthority(current.value.spend, "preview", request.action);
-        if (!sameSpendAuthority(initialSpend, currentSpend)) {
-          throw new RegisterError(
-            refusal("PERMISSION_DENIED", "the host spending authority changed during the action preview", "Preview the action again under the current host spending ceiling.")
-          );
-        }
-      }
-      const grant = actGrant(
-        current.value.grants,
-        {
-          consumer: request.consumer,
-          principal: caller.principal,
-          tenant: caller.tenant,
-          action: request.action,
-          account,
-          manifestHash: target.hash
-        },
-        runtime.clock()
-      );
+      const guard = await managedAction(runtime, host2, target, invocation, caller, request.action, "preview", initialSpend, call.signal);
       const actTarget = spending ? {
         ...target,
         manifest: {
@@ -35732,22 +35851,23 @@ function brokerActHandler(runtime) {
           })
         }
       } : target;
-      const outcome = await act(host2, {
+      const outcome = await act(guard.host, {
         installed: actTarget,
         action: request.action,
-        grant,
+        grant: guard.grant,
         consumer: request.consumer,
         phase: "preview",
         ...request.input === void 0 ? {} : { input: request.input },
         signal: call.signal
       });
+      await guard.deliver();
       if (!outcome.ok) refuseFailure(outcome.failure);
       if (outcome.phase !== "preview") {
         throw new SourceError({ code: "UNAVAILABLE", what: "the preview answered a commit", next: "Try again; if it keeps failing, report it to the plugin's maintainers." });
       }
       const preview = outcome.preview;
       if (spending) {
-        const bound = checkPreviewBound(preview.cost, currentSpend?.ceilingUsdMicros ?? 0, request.action);
+        const bound = checkPreviewBound(preview.cost, initialSpend?.ceilingUsdMicros ?? 0, request.action);
         if (!bound.ok) refuseSpend(bound.problem);
       }
       return {
@@ -36053,7 +36173,8 @@ async function readWithOptionGrants(runtime, request, call) {
         manifestHash: target.hash,
         ...request.scope === void 0 ? {} : { scope: request.scope }
       },
-      runtime.clock()
+      runtime.clock(),
+      source2.scope
     );
     grant = resolved.grant;
     effectiveScope = resolved.effectiveScope;
@@ -36113,6 +36234,16 @@ async function readWithOptionGrants(runtime, request, call) {
   }
   try {
     const context = { now: runtime.clock(), timeZone: runtime.timeZone };
+    const compiled = effectiveScope === void 0 ? void 0 : compileReadPolicySource(source2);
+    if (compiled && !compiled.ok) return { offered: true, ok: false, ...failureAnswer(compiled.failure) };
+    if (effectiveScope !== void 0 && compiled) {
+      const scope2 = compiled.value.scope;
+      const filters = effectiveScope;
+      const selected = scope2 && { ...scope2, keys: scope2.keys.filter(({ key }) => Object.hasOwn(filters, key)) };
+      const checked2 = resolveSelection(selected, { kind: "restricted", values: effectiveScope }, void 0);
+      if (!checked2.ok) return { offered: true, ok: false, ...failureAnswer(checked2.failure) };
+      if (checked2.value.kind === "restricted") effectiveScope = checked2.value.values;
+    }
     let resolvedSince;
     let resolvedParams = {};
     if (source2.kind === "events") {
@@ -36139,6 +36270,12 @@ async function readWithOptionGrants(runtime, request, call) {
         const params = resolveParams(source2.params, request.params, context);
         if (!params.ok) return refused2("SCHEMA_VIOLATION", params.problems.join("; "), "Pass only the params the source declares.");
         resolvedParams = params.value;
+        const bound = Object.entries(compiled?.value.params ?? {}).filter(([, param]) => param.binding.kind === "scope");
+        if (bound.length > 0 && effectiveScope !== void 0 && compiled) {
+          const values = Object.fromEntries(bound.filter(([key]) => Object.hasOwn(resolvedParams, key)).map(([key]) => [key, resolvedParams[key]]));
+          const checked2 = resolveReadPolicyParams({ ...compiled.value, params: Object.fromEntries(bound) }, { kind: "restricted", values: effectiveScope }, values, context);
+          if (!checked2.ok) return { offered: true, ok: false, ...failureAnswer(checked2.failure) };
+        }
       }
     }
     const fixed = structuredClone(source2.input ?? {});
@@ -36316,6 +36453,12 @@ function brokerReadHandler(runtime) {
     input: REQUEST,
     output: OBJECT,
     async run(input, call) {
+      let paidDispatch = false;
+      function failed2(answer) {
+        if (!paidDispatch) return { offered: true, ok: false, ...answer };
+        const next = "Reconcile the paid read, provider usage and cursor before another dispatch.";
+        return { offered: true, ok: false, code: answer.code, message: `${answer.code}: the paid read failed after dispatch. Next step: ${next}`, next };
+      }
       try {
         const request = input.request;
         const useAuthority = runtime.hasAuthority === void 0 ? true : runtime.hasAuthority();
@@ -36353,7 +36496,19 @@ function brokerReadHandler(runtime) {
         const timedHost = withTimedStatus(host2, target, source2.id, request.account, budget, () => call.signal, () => {
           abandoned = true;
         });
-        const hostPolicy = catalogReadPolicy({ target, authority: runtime.authority, invocation, clock: runtime.clock });
+        const paid = source2.cost.class !== "free";
+        if (paid !== (request.invocationId !== void 0)) {
+          return refused2("SCHEMA_VIOLATION", "only a paid read needs an invocation id", "Use the request from the source reader.");
+        }
+        let targetSessionID;
+        let dispatchId;
+        const hostPolicy = catalogReadPolicy({
+          target,
+          authority: runtime.authority,
+          clock: runtime.clock,
+          invocation: request.invocationId === void 0 ? invocation : { ...invocation, brokerInvocationId: request.invocationId },
+          targetSession: () => targetSessionID
+        });
         const compiled = compileReadPolicySource(source2);
         if (!compiled.ok) return { offered: true, ok: false, ...failureAnswer(compiled.failure) };
         let grant;
@@ -36419,12 +36574,15 @@ function brokerReadHandler(runtime) {
           begun = await preflight(me);
         } else {
           const filteredValues = Object.fromEntries(Object.entries(meInfo.values).filter(([name]) => !meNames.includes(name)));
+          const parameterGrant = await resolveAuthority(runtime.authority, { ...invocation, requestedParams: structuredClone(filteredValues) });
+          if (!parameterGrant.ok) return refused2(parameterGrant.code, parameterGrant.what, parameterGrant.next);
           const nonMe = resolveReadPolicyParams(
             withoutMeParams(compiled.value, meNames),
             resolvedSelection.value,
             filteredValues,
             { now: contextNow, timeZone: runtime.timeZone },
-            authority.authorities
+            parameterGrant.value.authorities,
+            parameterGrant.value.authorisedParams
           );
           if (!nonMe.ok) return { offered: true, ok: false, ...failureAnswer(nonMe.failure) };
           const owner = await verifiedOwner(timedHost, target, request.account);
@@ -36441,6 +36599,15 @@ function brokerReadHandler(runtime) {
         }
         if (!begun.ok) return { offered: true, ok: false, ...failureAnswer(begun.failure) };
         const plan = begun.value;
+        if (request.sourceInput !== void 0 && canonicalJson(request.sourceInput) !== canonicalJson(plan.sourceInput)) {
+          return refused2("PERMISSION_DENIED", "the request does not match the fixed source input", "Read the current installed manifest.");
+        }
+        if (plan.ownerId !== void 0) {
+          if (pinnedOwnerId !== void 0 && pinnedOwnerId !== plan.ownerId) {
+            return refused2("ACCOUNT_MISMATCH", "the verified owner differs from the read authority", "Check the account and its current owner.");
+          }
+          pinnedOwnerId = plan.ownerId;
+        }
         const cursorScope = pinnedOwnerId === void 0 ? request : { ...request, ownerId: pinnedOwnerId };
         if (request.cacheKey !== plan.cacheKey) {
           return refused2("PERMISSION_DENIED", "the supplied cache key belongs to another binding, request or viewer", "Read again within the current binding and request.");
@@ -36503,7 +36670,19 @@ function brokerReadHandler(runtime) {
         let rawAnswer;
         let hasRawAnswer = false;
         const readHost = {
-          policy: hostPolicy,
+          // read() preflights again. Compare the whole partition before dispatch, including any change in
+          // bounds, destination or owner. The host sees the target session on the final dispatch check.
+          policy: {
+            authority: {
+              ...hostPolicy.authority,
+              async resolve(query) {
+                if (query.check === "dispatch" && query.cacheKey !== plan.cacheKey) {
+                  return { ok: false, code: "PERMISSION_DENIED", what: "the target read no longer matches the original authority", next: "Obtain a fresh read plan." };
+                }
+                return hostPolicy.authority.resolve(query);
+              }
+            }
+          },
           async openSession(sessionRequest) {
             const session = await raceWithReadTimeout(
               () => host2.openSession({ ...sessionRequest, metadata: { ephemeral: true } }),
@@ -36521,6 +36700,7 @@ function brokerReadHandler(runtime) {
                 onLateResolve: (lateSession) => fireAndForgetClose(lateSession)
               }
             );
+            targetSessionID = session.sessionID;
             return {
               sessionID: session.sessionID,
               async close() {
@@ -36533,6 +36713,9 @@ function brokerReadHandler(runtime) {
           },
           status: timedHost.status,
           async call(callRequest) {
+            dispatchId = callRequest.invocationId;
+            if (paid && !dispatchId) throw new RegisterError(refusal("PERMISSION_DENIED", "missing paid read invocation", "Check the read policy."));
+            paidDispatch = paid;
             const callerSignal = callRequest.signal ?? call.signal;
             const answer = await raceWithReadTimeout(
               (signal) => host2.call({ ...callRequest, signal }),
@@ -36581,51 +36764,53 @@ function brokerReadHandler(runtime) {
           signal: call.signal
         };
         const outcome = await read(readHost, readRequest);
-        if (!outcome.ok) return { offered: true, ok: false, ...failureAnswer(outcome.failure) };
+        if (!outcome.ok) return failed2(failureAnswer(outcome.failure));
         const rawOwner = returnedOwnerId(hasRawAnswer ? rawAnswer : void 0);
         if (pinnedOwnerId !== void 0) {
           if (rawOwner.state === "invalid" || rawOwner.state === "valid" && rawOwner.id !== pinnedOwnerId) {
-            return refused2(
+            return failed2(refused2(
               "ACCOUNT_MISMATCH",
               rawOwner.state === "invalid" ? `${target.package} account ${request.account} answered with an invalid owner` : `${target.package} account ${request.account} answered for a different owner`,
               "Re-read the source afresh for the current signed-in owner."
-            );
+            ));
           }
         } else if (rawOwner.state === "invalid") {
-          return refused2(
+          return failed2(refused2(
             "SCHEMA_VIOLATION",
             `${source2.id}'s answer carries an invalid owner`,
             "Report it to the plugin's maintainers."
-          );
+          ));
         }
         if (outcome.kind === "events") {
           const nextCursor = outcome.page.cursor;
-          if (typeof nextCursor === "string" && nextCursor.length > 0) {
-            const next = plan.expiresAt === void 0 ? createCursorRecord(plan, nextCursor) : createCursorRecord(plan, nextCursor, plan.expiresAt);
-            if (!next.ok) return { offered: true, ok: false, ...failureAnswer(next.failure) };
+          const held = outcome.page.failed?.some((entry) => !plain20(entry) || entry.kept !== true);
+          if (!held && typeof nextCursor === "string" && nextCursor.length > 0) {
+            const dispatched = dispatchId === void 0 ? plan : { ...plan, invocationId: dispatchId };
+            const next = createCursorRecord(dispatched, nextCursor, dispatched.expiresAt);
+            if (!next.ok) return failed2(failureAnswer(next.failure));
             const committed = await verifyCursorCommit({
               authority: hostPolicy.authority,
-              plan,
+              plan: dispatched,
               prior: priorRecord ?? null,
               expectedPriorCursor: request.cursor ?? null,
               next: next.value
             });
-            if (!committed.ok) return { offered: true, ok: false, ...failureAnswer(committed.failure) };
+            if (!committed.ok) return failed2(failureAnswer(committed.failure));
             const store = cursorStore;
             if (store === void 0) {
-              return refused2("UNAVAILABLE", "the trusted host cursor store is unavailable for the next cursor", "Restart the source from the beginning; install a durable host cursor store.");
+              return failed2(refused2("UNAVAILABLE", "the trusted host cursor store is unavailable for the next cursor", "Restart the source from the beginning; install a durable host cursor store."));
             }
             try {
               await store.set(cursorKey(caller, cursorScope, nextCursor), committed.value);
             } catch {
-              return refused2("UNAVAILABLE", "the trusted host cursor store could not save the next cursor", "Try again later, or restart the source from the beginning.");
+              return failed2(refused2("UNAVAILABLE", "the trusted host cursor store could not save the next cursor", "Try again later, or restart the source from the beginning."));
             }
           }
           return { offered: true, ok: true, value: outcome.page };
         }
         return { offered: true, ok: true, value: outcome.snapshot };
       } catch (error2) {
-        return { offered: true, ok: false, ...errorAnswer(error2, "Try again later; if it keeps failing, check the plugin's status.") };
+        return failed2(errorAnswer(error2));
       }
     }
   };

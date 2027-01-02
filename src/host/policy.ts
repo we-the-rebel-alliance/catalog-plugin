@@ -89,7 +89,7 @@ function packageHashOf(target: CatalogPlugin): string {
 export type HostAuthoritySource = (request: HostInvocation) => HostAuthorityGrant | undefined | Promise<HostAuthorityGrant | undefined>
 
 /** One validated authority answer from the trusted host resolver. */
-interface ResolvedAuthority {
+interface ResolvedAuthority extends Pick<HostAuthorityGrant, "readCost" | "readUsage" | "readOwnerId" | "readUnitPrices" | "measureAction" | "authorisedParams"> {
   readonly caller: CallerIdentity
   readonly grants: readonly GrantSpec[]
   readonly destination: ReadPolicyDestination
@@ -184,6 +184,9 @@ export async function resolveAuthority(source: HostAuthoritySource | undefined, 
     authorities = [...(raw.authorities as string[])]
   }
   let cursors: HostCursorStore | undefined
+  if (raw.authorisedParams !== undefined && !isPlainRecord(raw.authorisedParams)) {
+    return invalidAuthority("its approved parameters must be keyed by name")
+  }
   if (raw.cursors !== undefined) {
     if (!isPlainRecord(raw.cursors) || typeof raw.cursors.get !== "function" || typeof raw.cursors.set !== "function") {
       return invalidAuthority("its cursor store has no get and set methods")
@@ -206,6 +209,12 @@ export async function resolveAuthority(source: HostAuthoritySource | undefined, 
       authorities,
       ...(cursors === undefined ? {} : { cursors }),
       ...(spend === undefined ? {} : { spend }),
+      ...(typeof raw.measureAction === "function" ? { measureAction: raw.measureAction.bind(raw) } : {}),
+      ...(raw.authorisedParams === undefined ? {} : { authorisedParams: structuredClone(raw.authorisedParams) }),
+      ...(raw.readCost === undefined ? {} : { readCost: raw.readCost }),
+      ...(raw.readUsage === undefined ? {} : { readUsage: raw.readUsage }),
+      ...(raw.readOwnerId === undefined ? {} : { readOwnerId: raw.readOwnerId }),
+      ...(raw.readUnitPrices === undefined ? {} : { readUnitPrices: raw.readUnitPrices }),
     },
   }
 }
@@ -219,13 +228,20 @@ export function catalogReadPolicy(options: {
   readonly target: CatalogPlugin
   readonly authority: HostAuthoritySource
   readonly invocation: HostInvocation
+  readonly targetSession?: () => string | undefined
   readonly clock: () => number
 }): ReadPolicyHost {
   const { target, authority: hostAuthority, invocation, clock } = options
   const packageHash = packageHashOf(target)
   const consent = consentHash(target.manifest)
+  const quotes = new Map<string, NonNullable<HostAuthorityGrant["readUnitPrices"]>>()
   const authority = {
     now: (): Date => new Date(clock()),
+    unitPrices(id: string) {
+      const quote = quotes.get(id)
+      quotes.delete(id)
+      return quote
+    },
     async resolve(query: ReadAuthorityQuery): Promise<ReadAuthorityResult> {
       if (
         query.plugin !== target.manifest.plugin.name ||
@@ -235,7 +251,15 @@ export function catalogReadPolicy(options: {
       ) {
         return { ok: false, code: "PERMISSION_DENIED", what: "the read authority is for another installed package", next: "Re-read the installed manifest." }
       }
-      const resolved = await resolveAuthority(hostAuthority, { ...invocation, check: query.check })
+      const session = options.targetSession?.()
+      const resolved = await resolveAuthority(hostAuthority, {
+        ...invocation,
+        check: query.check,
+        ...(query.invocationId === undefined ? {} : { invocationId: query.invocationId }),
+        ...(query.usageInvocationId === undefined ? {} : { usageInvocationId: query.usageInvocationId }),
+        ...(query.params === undefined ? {} : { requestedParams: structuredClone(query.params) }),
+        ...(session === undefined ? {} : { targetSessionID: session }),
+      })
       if (!resolved.ok) return resolved
       const { caller, grants, destination, feedParameters, authorities } = resolved.value
       if (query.destinationId !== undefined && query.destinationId !== destination.id) {
@@ -313,7 +337,25 @@ export function catalogReadPolicy(options: {
         selection,
         feedParameters,
         authorities,
+        ...(resolved.value.readOwnerId === undefined ? {} : { ownerId: resolved.value.readOwnerId }),
+        ...(resolved.value.authorisedParams === undefined ? {} : { authorisedParams: resolved.value.authorisedParams }),
+        ...(resolved.value.readCost === undefined ? {} : { cost: resolved.value.readCost }),
+        ...(query.usageInvocationId === undefined || resolved.value.readUsage === undefined ? {} : { usage: resolved.value.readUsage }),
         ...(grant.expiresAt === undefined ? {} : { expiresAt: grant.expiresAt }),
+      }
+      const id = query.usageInvocationId
+      if (id !== undefined) {
+        quotes.delete(id)
+        const prices = resolved.value.readUnitPrices
+        if (prices?.invocationId === id && evidence.usage?.invocationId === id) {
+          const quote = structuredClone(prices)
+          quotes.set(id, quote)
+          // Settlement consumes the quote synchronously after resolution. Discard unused
+          // quotes (including on older contracts without unitPrices) on the next turn.
+          setImmediate(() => {
+            if (quotes.get(id) === quote) quotes.delete(id)
+          }).unref()
+        }
       }
       return { ok: true, evidence }
     },

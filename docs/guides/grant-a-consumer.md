@@ -17,7 +17,8 @@ not read authority from options, permission rules, manifest metadata or caller J
 amount (`{ "usd_micros": n }` or `{ "usd": n }` convertible exactly to whole micros). On a commit invocation the provider
 also returns `bound`, the host-approved positive bound for `invocation.planId`, no greater than the current ceiling; the
 invocation names `phase` as `preview` or `commit`. Missing, malformed, changed or zero authority for a paid action refuses
-before any target status, session, plan or dispatch. Free actions and reads need no `spend` field.
+before any target status, session, plan or dispatch. Paid commits also need a private
+[`measureAction()` ledger lookup](commit-an-action.md#paid-actions). Free actions and reads need no `spend` field.
 
 ## The fields
 
@@ -30,7 +31,7 @@ before any target status, session, plan or dispatch. Free actions and reads need
 | `action` | one of the two | The target's action, such as `acme.note`, for a preview and a commit. |
 | `account` | yes | One alias the target's own `status.accounts` lists. A plugin with no accounts has `default`. |
 | `scope` | one of the two | The confirmed read scope as a non-empty map of keys to non-empty lists, such as `{ "spaces": ["space-research"] }`. |
-| `selection` | one of the two | The discriminated read selection: `{ "kind": "whole" }` or `{ "kind": "restricted", "values": { … } }`. Empty or partial values are refused. |
+| `selection` | one of the two | The discriminated read selection: `{ "kind": "whole" }` or `{ "kind": "restricted", "values": { … } }`. Preserve every granted filter and its declared type. |
 | `manifestHash` | yes | The installed target's `sha256:…` value from `tools.catalog.list`. |
 | `grantId` | no | The active grant identity; a stable digest of the grant record is derived when omitted. |
 | `revision` | no | The grant revision, a non-negative integer, default 1. |
@@ -91,7 +92,9 @@ or from memory. The hash is the one the installed copy reports.
 4. The grant must exist, match the installed hash, be enabled and unexpired; a stale `grantId`, disabled or expired
    grant is refused before the target's status or any session. The request's discriminated `selection` must keep every
    granted restriction and stay within any independent dimension; empty objects, empty lists, unknown keys and dropped
-   keys are refused. Omission inherits the grant, never widens it. The supplied `cacheKey` must equal the plan's key, and
+   keys are refused. Only a grant covering every declared filter allows implicit inheritance. The pinned contract
+   requires that coverage. With a contract that accepts fewer filters, the caller must explicitly repeat the exact
+   selection on every request under such a grant. The supplied `cacheKey` must equal the plan's key, and
    an events cursor uses the contract's stored cursor record and `verifyCursorCommit`: it keeps its actual prior
    binding, carries expiry bound to the grant, persists only in the trusted host cursor store, and missing state or a
    changed binding refuses with an explicit restart.
@@ -104,7 +107,11 @@ or from memory. The hash is the one the installed copy reports.
 7. The call runs in a session whose rules are exactly the grant's. A denial writes nothing. For actions, both preview and
    commit enforce the same grant binding, enabled state and expiry before any target status or session.
 
-Several grants for one consumer and source are merged for the fence. One grant with no scope covers the whole source.
+On stock OpenCode, `options.grants` accepts exact strings and non-empty lists of strings in `scope`.
+One grant without a scope covers the whole source. A restricted request may inherit omitted keys from
+one matching grant covering every declared filter. For a grant with fewer keys, supply exactly those keys
+and values. A bare string key requires the same set. Only an explicitly independent static set allows
+a subset under a complete grant. The broker never combines filters from two grants.
 
 ## Refusals
 
@@ -118,7 +125,7 @@ Several grants for one consumer and source are merged for the fence. One grant w
 | The grant expired for a read or action | `PERMISSION_DENIED` |
 | The grant is malformed | `OPTIONS_INVALID` at setup |
 | A paid action has no host spending authority, preview bound or approved commit bound within the ceiling | `BUDGET_EXCEEDED` |
-| A paid action's preview or commit answer lacks structured USD cost evidence | `BUDGET_EXCEEDED` or `SCHEMA_VIOLATION` |
+| A managed paid action lacks a preview bound or independent commit measurement | `BUDGET_EXCEEDED` or `SCHEMA_VIOLATION` |
 
 A changed target manifest changes its hash, so the person grants it again. That is deliberate: a new manifest is new
 code, and consent for the old declaration does not carry over.

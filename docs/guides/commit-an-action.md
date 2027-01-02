@@ -5,7 +5,8 @@ one: it previews the target's action, then commits the plan the target minted, a
 
 ## 1. Preview
 
-The preview writes nothing. Put the request inside `request`:
+The preview writes nothing. Put the request inside `request`. These examples show RPC envelopes. HTTP
+clients send each envelope as the value of the outer `input` field and read the outer response's `output`.
 
 ```json
 {
@@ -53,21 +54,32 @@ host-owned spending authority and structured target evidence:
 - the trusted host authority provider returns a finite `spend.ceiling` as `{ "usd_micros": n }` or `{ "usd": n }`
   convertible exactly to whole USD micros. Without it both preview and commit refuse as `BUDGET_EXCEEDED` before any
   target status, session or plan;
-- the target preview answers a positive structured `cost` bound in the same amount shape, no greater than the current
-  ceiling. A missing, prose, zero, malformed or over-ceiling bound refuses as `BUDGET_EXCEEDED` and is never committed;
+- the target preview answers a positive structured `cost` bound no greater than the current ceiling. Target bounds
+  can include `currency: "USD"` and `kind: "bound"`, `"estimate"` or `"estimated"` as the contract permits.
+  For example, `{ "usd_micros": 61036, "kind": "bound" }` is valid. A missing, unknown, zero, malformed or
+  over-ceiling bound refuses as `BUDGET_EXCEEDED` and is never committed;
 - on the commit invocation the host authority provider returns the current `spend.ceiling` and the host-approved
   `spend.bound` for the plan, positive and no greater than the ceiling. The provider sees `invocation.phase` and
   `invocation.planId`. A missing, changed or over-ceiling authority refuses before any target status, session or
   dispatch;
-- the target commit answer carries structured measured usage in `result.cost`, as `{ "usd_micros": n }` or exact
-  `{ "usd": n }`, no greater than the approved bound and current ceiling. Missing or malformed usage refuses as
+- the trusted host supplies a private `measureAction()` callback for the verified caller, account and action. After
+  dispatch it returns `{ callID, planId, usd_micros }` from the host ledger for the exact call and target plan.
+  The catalogue checks the measured amount and any optional target `result.cost` against both limits.
+  The target can report a bound or, with a contract that supports it, label a commit amount `measured`, `actual`
+  or `usage`. The host supplies plain amounts for its own limits and the
+  exact three fields above for the measurement.
+  A target report alone cannot prove usage. Missing or malformed measurement after dispatch refuses as
   `SCHEMA_VIOLATION`; over-limit usage refuses as `BUDGET_EXCEEDED`. Both say not to retry automatically and to
   reconcile the measured usage with the target and provider before a new paid commit.
+
+Managed previews and commits resolve the account before the second grant check. The host sees the target session
+at dispatch and delivery. A change of caller, account, grant coverage or spending limits stops the call or
+withholds the result. If the commit was dispatched, reconcile it before taking further action.
 
 The catalogue declares no price of its own and converts only exact USD amounts. The target plugin and executing host
 own the plan, the person's confirmation, the provider call, duplicate-dispatch protection and authoritative measurement;
 the catalogue requires and checks the evidence and forwards the target's plan and host-signed grant unchanged. Actions
-without `spend`, and all reads, keep their ordinary path and need no spending authority.
+without `spend` need no action spending authority. Paid reads use the [source policy](read-a-plugin.md).
 
 ## 2. Commit
 

@@ -200,6 +200,7 @@ function runtimeFor(
   grants: readonly GrantSpec[],
   options: {
     readonly spend?: HostSpendAuthority | ((invocation: HostInvocation) => unknown) | undefined
+    readonly measure?: (() => unknown) | null
     readonly principal?: HostPrincipal | null
   } = {},
 ): HandlerRuntime {
@@ -213,6 +214,7 @@ function runtimeFor(
             grants,
             destination: { id: "personal", kind: "personal", authorized: true },
             ...(spend === undefined ? {} : { spend: spend as HostSpendAuthority }),
+            ...(options.measure === null ? {} : { measureAction: options.measure ?? (() => ({ planId: "plan-paid", callID: "call", usd_micros: 3000 })) }),
           }
         }
   return {
@@ -309,6 +311,34 @@ test("paid preview and commit succeed only with host ceiling, structured bound a
   assert.deepEqual(usdPreview.preview.cost, { usd: 0.012345 })
 })
 
+test("the broker accepts the contract's labelled USD bounds and checks the ledger separately", async () => {
+  for (const cost of [
+    { kind: "bound", usd_micros: 61036 },
+    { kind: "estimated", currency: "USD", usd: 0.061036 },
+    { kind: "estimate", usd_micros: 61036 },
+    { currency: "USD", usd_micros: 61036 },
+  ]) {
+    const fake = fakeHost({
+      previewAnswer: { trust: "untrusted", output: { text: "paid" }, method: "commit_paid", planId: "plan-paid", cost },
+      commitAnswer: { trust: "untrusted", output: { text: "paid" }, cost },
+    })
+    let measurements = 0
+    const handlers = handlersFor(runtimeFor(fake.host, grantsFor("costly.paid"), {
+      spend: { ceiling: { usd_micros: 100000 }, bound: { usd_micros: 61036 } },
+      measure: () => {
+        measurements++
+        return { planId: "plan-paid", callID: "call", usd_micros: 44500 }
+      },
+    }))
+    const preview = await call(handlers.broker_act, actionRequest("costly.paid", { input: { text: "paid" } })) as { preview: { cost: unknown } }
+    assert.deepEqual(preview.preview.cost, cost)
+    assert.equal(measurements, 0)
+    const committed = await call(handlers.broker_act_commit, actionRequest("costly.paid", { planId: "plan-paid", grant: "synthetic-target-grant" }))
+    assert.deepEqual(committed, { phase: "commit", result: { trust: "untrusted", output: { text: "paid" }, cost } })
+    assert.equal(measurements, 1)
+  }
+})
+
 test("a paid action without a host spending ceiling refuses preview and commit before status, session or plan", async () => {
   for (const action of ["broker_act", "broker_act_commit"] as const) {
     const fake = fakeHost()
@@ -330,6 +360,7 @@ test("malformed host spending authority refuses before any target status or sess
     { ceiling: { usd_micros: 100, usd: 0.0001 } },
     { bound: { usd_micros: 100 } },
     { ceiling: { usd_micros: 1000 }, extra: true },
+    { ceiling: { usd_micros: 1000, kind: "bound" } },
     { ceiling: { usd_micros: 1000 }, bound: { usd_micros: 0 } },
     { ceiling: "awn" },
     "not-an-object",
@@ -354,7 +385,12 @@ test("preview cost must be a positive structured USD bound within the ceiling; b
     { name: "fractional micros", cost: { usd_micros: 1.5 }, code: "BUDGET_EXCEEDED" },
     { name: "inexact usd", cost: { usd: 0.0000001 }, code: "BUDGET_EXCEEDED" },
     { name: "both fields", cost: { usd_micros: 100, usd: 0.0001 }, code: "BUDGET_EXCEEDED" },
-    { name: "unknown field", cost: { usd_micros: 100, currency: "USD" }, code: "BUDGET_EXCEEDED" },
+    { name: "unknown field", cost: { usd_micros: 100, extra: true }, code: "BUDGET_EXCEEDED" },
+    { name: "wrong currency", cost: { usd_micros: 100, currency: "EUR" }, code: "BUDGET_EXCEEDED" },
+    { name: "wrong role", cost: { usd_micros: 100, kind: "measured" }, code: "BUDGET_EXCEEDED" },
+    { name: "unknown price", cost: { kind: "unknown", unit: "credits", limit: 1 }, code: "BUDGET_EXCEEDED" },
+    { name: "labelled zero", cost: { usd_micros: 0, kind: "bound" }, code: "BUDGET_EXCEEDED" },
+    { name: "labelled over ceiling", cost: { usd_micros: 50001, kind: "bound" }, code: "BUDGET_EXCEEDED" },
     { name: "units", cost: { units: [{ per: "call", count: 1 }] }, code: "BUDGET_EXCEEDED" },
     { name: "over ceiling", cost: { usd_micros: 50001 }, code: "BUDGET_EXCEEDED" },
   ]
@@ -427,14 +463,129 @@ test("paid commit needs the host-approved bound and current ceiling before statu
   }
 })
 
-test("paid commit requires structured measured usage within the approved bound and refuses uncertain outcomes without retry advice", async () => {
-  const cases: readonly { readonly name: string; readonly commitAnswer: unknown; readonly code: string; readonly pattern: RegExp }[] = [
-    {
-      name: "missing usage",
-      commitAnswer: { trust: "untrusted", output: { text: "paid" } },
-      code: "SCHEMA_VIOLATION",
-      pattern: /Do not retry automatically.*reconcile/i,
+test("managed actions recheck the resolved account, grants and ceiling in the actual session through delivery", async () => {
+  for (const phase of ["preview", "commit"]) for (const checkpoint of ["dispatch", "delivery"]) {
+    for (const change of ["grant", "ceiling", "account"]) {
+      const fake = fakeHost()
+      const seen: HostInvocation[] = []
+      const measured: HostInvocation[] = []
+      const runtime = runtimeFor(fake.host, grantsFor("costly.paid"))
+      const handlers = handlersFor({
+        ...runtime,
+        authority(invocation) {
+          seen.push(invocation)
+          const changed = invocation.check === checkpoint
+          return {
+            principal: VERIFIED_CALLER,
+            destination: { id: "personal", kind: "personal", authorized: true },
+            grants: changed && change === "grant" ? [] : grantsFor("costly.paid").map((grant) =>
+              changed && change === "account" ? { ...grant, account: "other" } : grant),
+            spend: { ceiling: changed && change === "ceiling" ? { usd_micros: 25000 } : CEILING, bound: APPROVED_BOUND },
+            measureAction() {
+              measured.push(invocation)
+              return { planId: "plan-paid", callID: "call", usd_micros: 3000 }
+            },
+          }
+        },
+      })
+      const commit = phase === "commit"
+      const request = actionRequest("costly.paid", commit ? { planId: "plan-paid", grant: "signed" } : { input: { text: "paid" } })
+      const error = await failureOf(call(commit ? handlers.broker_act_commit : handlers.broker_act, request))
+      assert.equal(seen[1]?.account, "default")
+      assert.deepEqual(seen.slice(2).map(i => [i.check, i.account, i.targetSessionID]),
+        (checkpoint === "delivery" ? ["dispatch", "delivery"] : ["dispatch"]).map(check => [check, "default", "ses_spend_1"]))
+      assert.equal(fake.counts.closed, 1)
+      assert.equal(fake.counts.calls.length, checkpoint === "delivery" ? 1 : 0)
+      assert.deepEqual(measured.map(i => i.check), commit && checkpoint === "delivery" ? ["dispatch"] : [])
+      if (commit && checkpoint === "delivery") assert.match(error.message, /Do not retry automatically.*reconcile/i)
+    }
+  }
+})
+
+test("managed actions bypass cached status when the granted alias disappears", async () => {
+  for (const stage of ["dispatch", "delivery"]) {
+    const fake = fakeHost()
+    const handlers = handlersFor(runtimeFor({
+      ...fake.host,
+      async status(request) {
+        if (request.signal && (stage === "dispatch" || fake.counts.closed)) return { accounts: [{ alias: "other" }] }
+        return fake.host.status(request)
+      },
+    }, grantsFor("costly.free")))
+    const error = await failureOf(call(handlers.broker_act_commit, actionRequest("costly.free", { planId: "plan-free", grant: "signed" })))
+    assert.equal(fake.counts.calls.length, stage === "dispatch" ? 0 : 1)
+    assert.equal(fake.counts.closed, 1)
+    if (stage === "delivery") assert.match(error.message, /Do not retry automatically.*reconcile/i)
+  }
+})
+
+test("commit usage labels remain subject to both the limit and independent host measurement", async () => {
+  for (const kind of ["actual", "usage", "measured"]) for (const mode of ["valid", "missing", "over"]) {
+    const cost = { kind, usd_micros: mode === "over" ? 20001 : 123, currency: "USD" }
+    const fake = fakeHost({ commitAnswer: { trust: "untrusted", output: { text: "paid" }, cost } })
+    const handlers = handlersFor(runtimeFor(fake.host, grantsFor("costly.paid"), {
+      spend: { ceiling: CEILING, bound: APPROVED_BOUND },
+      measure: () => mode === "missing" ? undefined : { planId: "plan-paid", callID: "call", usd_micros: 3000 },
+    }))
+    const result = call(handlers.broker_act_commit, actionRequest("costly.paid", { planId: "plan-paid", grant: "signed" }))
+    if (mode === "valid") assert.deepEqual((await result as { result: { cost: unknown } }).result.cost, cost)
+    else assert.match((await failureOf(result)).message, mode === "over" ? /BUDGET_EXCEEDED/ : /no trusted measurement/)
+    assert.equal(fake.counts.calls.length, 1)
+  }
+})
+
+test("the target's reported cost cannot replace a trusted measurement of this exact paid commit", async () => {
+  for (const measure of [
+    null,
+    () => undefined,
+    () => { throw new Error("offline") },
+    () => ({ planId: "another", callID: "call", usd_micros: 3000 }),
+    () => ({ planId: "plan-paid", callID: "another", usd_micros: 3000 }),
+    () => ({ planId: "plan-paid", callID: "call", usd_micros: 20_001 }),
+    () => ({ planId: "plan-paid", callID: "call", usd_micros: -1 }),
+    () => ({ planId: "plan-paid", callID: "call", usd_micros: 1.25 }),
+    () => ({ planId: "plan-paid", callID: "call", usd_micros: 100, kind: "bound" }),
+  ]) {
+    const fake = fakeHost()
+    const handlers = handlersFor(runtimeFor(fake.host, grantsFor("costly.paid"), { spend: { ceiling: CEILING, bound: APPROVED_BOUND }, measure }))
+    const error = await failureOf(call(handlers.broker_act_commit, actionRequest("costly.paid", { planId: "plan-paid", grant: "synthetic-target-grant" })))
+    assert.equal(fake.counts.calls.length, measure === null ? 0 : 1)
+    assert.match(error.message, measure === null ? /measurement/i : /Do not retry automatically.*reconcile/i)
+  }
+})
+
+test("the trusted ledger may measure a paid commit with no handler cost", async () => {
+  const fake = fakeHost({ commitAnswer: { trust: "untrusted", output: { text: "paid" } } })
+  const handlers = handlersFor(runtimeFor(fake.host, grantsFor("costly.paid"), { spend: { ceiling: CEILING, bound: APPROVED_BOUND } }))
+  const result = await call(handlers.broker_act_commit, actionRequest("costly.paid", { planId: "plan-paid", grant: "synthetic-target-grant" }))
+  assert.deepEqual(result, { phase: "commit", result: { trust: "untrusted", output: { text: "paid" } } })
+})
+
+test("a paid dispatch with a lost reply settles once without encouraging a duplicate", async () => {
+  const fake = fakeHost()
+  let measurements = 0
+  const handlers = handlersFor(runtimeFor({
+    ...fake.host,
+    async call(request) {
+      await fake.host.call(request)
+      throw new Error("UNAVAILABLE: lost the reply. Next step: Try again in 5 seconds.")
     },
+  }, grantsFor("costly.paid"), {
+    spend: { ceiling: CEILING, bound: APPROVED_BOUND },
+    measure: () => {
+      measurements++
+      return { planId: "plan-paid", callID: "call", usd_micros: 3000 }
+    },
+  }))
+  const error = await failureOf(call(handlers.broker_act_commit, actionRequest("costly.paid", { planId: "plan-paid", grant: "synthetic-target-grant" })))
+  assert.equal(measurements, 1)
+  assert.equal(fake.counts.calls.length, 1)
+  assert.match(error.message, /Do not retry automatically.*reconcile/i)
+  assert.doesNotMatch(error.message, /try again/i)
+})
+
+test("paid commit also checks any reported cost within the approved bound and refuses uncertain outcomes without retry advice", async () => {
+  const cases: readonly { readonly name: string; readonly commitAnswer: unknown; readonly code: string; readonly pattern: RegExp }[] = [
     {
       name: "prose usage",
       commitAnswer: { trust: "untrusted", output: { text: "paid" }, cost: "about four cents" },
@@ -450,6 +601,12 @@ test("paid commit requires structured measured usage within the approved bound a
     {
       name: "usage over bound",
       commitAnswer: { trust: "untrusted", output: { text: "paid" }, cost: { usd_micros: 20001 } },
+      code: "BUDGET_EXCEEDED",
+      pattern: /Do not retry automatically.*reconcile/i,
+    },
+    {
+      name: "labelled cost over bound",
+      commitAnswer: { trust: "untrusted", output: { text: "paid" }, cost: { kind: "bound", usd_micros: 20001 } },
       code: "BUDGET_EXCEEDED",
       pattern: /Do not retry automatically.*reconcile/i,
     },

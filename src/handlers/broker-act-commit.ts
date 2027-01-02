@@ -16,22 +16,48 @@
  * source the commit changed, and that is the nudge an app follows.
  *
  * A target action whose installed manifest `effects` include `spend` needs the trusted host's approved bound for this
- * plan and current ceiling before any target status, session or dispatch, and structured measured USD usage in the
- * commit answer within both. Missing, malformed or over-limit accounting after dispatch refuses as uncertain without
+ * plan and current ceiling before any target status, session or dispatch, and independent host measurement of that
+ * call within both. Missing, malformed or over-limit accounting after dispatch refuses as uncertain without
  * inviting a retry. Free actions keep their ordinary path.
  */
-import { act } from "@we-the-rebel-alliance/plugin-contract/act"
+import { act, type ActHost, type ActRequest } from "@we-the-rebel-alliance/plugin-contract/act"
+import { parseMeasuredAmountMicros } from "@we-the-rebel-alliance/plugin-contract/execution"
 import { SourceError } from "@we-the-rebel-alliance/plugin-contract/events"
 import { refusal, RegisterError, type MethodHandler } from "@we-the-rebel-alliance/plugin-contract/register"
 import { refuseFailure } from "../failure.ts"
-import { actGrant, optionActGrant, precheckActGrant, precheckOptionActGrant } from "../grants.ts"
+import { optionActGrant, precheckActGrant, precheckOptionActGrant } from "../grants.ts"
 import { invocationFrom } from "../host/authority.ts"
 import { resolveAuthority } from "../host/policy.ts"
 import { accountFor, declaredAction, resolveTarget } from "../host/target.ts"
 import { parseActCommit } from "../requests.ts"
-import { actionSpending, checkCommitUsage, refuseSpend, requireSpendAuthority, sameSpendAuthority } from "../spend.ts"
+import { actionSpending, checkCommitBound, refuseSpend, requireSpendAuthority, settleAction } from "../spend.ts"
 import { OBJECT, REQUEST, refuseInput } from "./shared.ts"
+import { managedAction } from "./broker-act-authority.ts"
 import type { HandlerRuntime } from "./index.ts"
+
+/** The pinned act reader accepts unlabelled USD but rejects measured labels on commit.
+ * Validate the report before passing the same amount through that reader and restore its
+ * label on success. Never retry a dispatch or use a target amount as the ledger proof. */
+async function commit(host: ActHost, request: ActRequest, spending: boolean) {
+  if (!spending) return act(host, request)
+  let report: unknown
+  const outcome = await act({
+    ...(host.status ? { status: host.status.bind(host) } : {}),
+    openSession: (query) => host.openSession(query),
+    async call(query) {
+      const answer = await host.call(query)
+      if (!answer || typeof answer !== "object" || Array.isArray(answer)) return answer
+      const cost = Object.getOwnPropertyDescriptor(answer, "cost")?.value
+      if (!cost || typeof cost !== "object" || !Object.hasOwn(cost, "kind")) return answer
+      const parsed = parseMeasuredAmountMicros(cost)
+      if (!parsed.ok) return answer
+      report = structuredClone(cost)
+      return { ...answer, cost: { usd_micros: parsed.micros } }
+    },
+  }, request)
+  if (!outcome.ok || outcome.phase !== "commit" || report === undefined) return outcome
+  return { ...outcome, result: { ...outcome.result, cost: report } }
+}
 
 /** `broker_act_commit`: the target's commit, under the person's consumer grant and the target's plan grant. */
 export function brokerActCommitHandler(runtime: HandlerRuntime): MethodHandler {
@@ -47,7 +73,7 @@ export function brokerActCommitHandler(runtime: HandlerRuntime): MethodHandler {
       if (!useAuthority) {
         const host = runtime.host(call)
         const target = await resolveTarget(host, request)
-        declaredAction(target, request.action)
+        const action = declaredAction(target, request.action)
         precheckOptionActGrant(runtime.grants ?? [], { consumer: request.consumer, action: request.action, manifestHash: target.hash }, runtime.clock())
         const account = await accountFor(host, target, request.account)
         const grant = optionActGrant(
@@ -55,7 +81,7 @@ export function brokerActCommitHandler(runtime: HandlerRuntime): MethodHandler {
           { consumer: request.consumer, action: request.action, account, manifestHash: target.hash },
           runtime.clock(),
         )
-        const outcome = await act(host, {
+        const outcome = await commit(host, {
           installed: target,
           action: request.action,
           grant,
@@ -64,7 +90,7 @@ export function brokerActCommitHandler(runtime: HandlerRuntime): MethodHandler {
           planId: request.planId,
           ...(request.grant === undefined ? {} : { grantToken: request.grant }),
           signal: call.signal,
-        })
+        }, actionSpending(action))
         if (!outcome.ok) refuseFailure(outcome.failure)
         if (outcome.phase !== "commit") {
           throw new SourceError({ code: "UNAVAILABLE", what: "the commit answered a preview", next: "Try again; if it keeps failing, report it to the plugin's maintainers." })
@@ -94,7 +120,7 @@ export function brokerActCommitHandler(runtime: HandlerRuntime): MethodHandler {
       )
       const grantToken = request.grant
       if (grantToken === undefined) {
-        // The contract's act module refuses a commit without its plan grant before any target or status call.
+        // The managed broker requires a signed grant even when the target also supports local session permissions.
         throw new RegisterError(
           refusal(
             "PERMISSION_DENIED",
@@ -105,59 +131,53 @@ export function brokerActCommitHandler(runtime: HandlerRuntime): MethodHandler {
       }
       // A paid commit needs the host-approved bound and current ceiling before status, session or dispatch.
       const initialSpend = spending ? requireSpendAuthority(authority.spend, "commit", request.action) : undefined
-      const account = await accountFor(host, target, request.account)
-      const current = await resolveAuthority(runtime.authority, invocation)
-      if (!current.ok) throw new RegisterError(refusal(current.code as Parameters<typeof refusal>[0], current.what, current.next))
-      if (
-        current.value.caller.principal !== caller.principal ||
-        current.value.caller.tenant !== caller.tenant ||
-        current.value.caller.me !== caller.me
-      ) {
-        throw new RegisterError(
-          refusal("PERMISSION_DENIED", "the verified caller changed during the action commit", "Preview the action again under the current verified caller identity."),
-        )
+      if (spending && !authority.measureAction) {
+        throw new RegisterError(refusal("BUDGET_EXCEEDED", "the host has no measurement for paid commits", "Connect the trusted host ledger before committing."))
       }
-      let currentSpend: ReturnType<typeof requireSpendAuthority> | undefined
-      if (spending) {
-        currentSpend = requireSpendAuthority(current.value.spend, "commit", request.action)
-        if (!sameSpendAuthority(initialSpend, currentSpend)) {
-          throw new RegisterError(
-            refusal("PERMISSION_DENIED", "the host spending authority changed during the action commit", "Preview and confirm the action again under the current host spending bound and ceiling."),
-          )
-        }
-      }
-      // The person's grant is looked up by verified caller, consumer and account; the request can never supply one.
-      const grant = actGrant(
-        current.value.grants,
-        {
-          consumer: request.consumer,
-          principal: caller.principal,
-          tenant: caller.tenant,
-          action: request.action,
-          account,
-          manifestHash: target.hash,
-        },
-        runtime.clock(),
-      )
-      const outcome = await act(host, {
-        installed: target,
-        action: request.action,
-        grant,
-        consumer: request.consumer,
-        phase: "commit",
-        planId: request.planId,
-        // The target's own register verifies this token; the catalogue passes it through and keeps no copy.
-        grantToken,
-        signal: call.signal,
+      const guard = await managedAction(runtime, host, target, invocation, caller, request.action, "commit", initialSpend, call.signal)
+      const bound = initialSpend?.boundUsdMicros ?? 0
+      const ceiling = initialSpend?.ceilingUsdMicros ?? 0
+      const uncertain = (code: string) => new SourceError({
+        code,
+        what: `the result of the commit for ${request.action} could not be verified`,
+        next: "Do not retry automatically; reconcile the outcome and measured usage with the provider.",
       })
+      let outcome: Awaited<ReturnType<typeof act>>
+      try {
+        outcome = await commit(guard.host, {
+          installed: target,
+          action: request.action,
+          grant: guard.grant,
+          consumer: request.consumer,
+          phase: "commit",
+          planId: request.planId,
+          // The target's own register verifies this token; the catalogue passes it through and keeps no copy.
+          grantToken,
+          signal: call.signal,
+        }, spending)
+      } catch (error) {
+        if (guard.dispatched) throw uncertain("UNAVAILABLE")
+        throw error
+      } finally {
+        if (guard.measure) await settleAction(guard.measure, call.id, request.planId, request.action, bound, ceiling)
+      }
+      try {
+        await guard.deliver()
+      } catch (error) {
+        if (guard.dispatched) throw uncertain(error instanceof RegisterError ? error.refusal.code : "PERMISSION_DENIED")
+        throw error
+      }
+      if (!spending && !outcome.ok && outcome.failure.code === "GRANT_INVALID") refuseFailure(outcome.failure)
+      if (guard.dispatched && (!outcome.ok || outcome.phase !== "commit")) {
+        throw uncertain(outcome.ok ? "UNAVAILABLE" : outcome.failure.code)
+      }
       if (!outcome.ok) refuseFailure(outcome.failure)
       if (outcome.phase !== "commit") {
         throw new SourceError({ code: "UNAVAILABLE", what: "the commit answered a preview", next: "Try again; if it keeps failing, report it to the plugin's maintainers." })
       }
-      if (spending) {
-        const bound = currentSpend?.boundUsdMicros ?? 0
-        const ceiling = currentSpend?.ceilingUsdMicros ?? 0
-        const checked = checkCommitUsage(outcome.result.cost, bound, ceiling, request.action)
+      // A reported bound or usage can never stand in for a measurement from the host ledger.
+      if (spending && outcome.result.cost !== undefined) {
+        const checked = checkCommitBound(outcome.result.cost, bound, ceiling, request.action)
         if (!checked.ok) refuseSpend(checked.problem)
       }
       return { phase: "commit", result: outcome.result }

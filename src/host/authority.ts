@@ -11,7 +11,8 @@
  * provider is absent and the handlers use the person's `options.grants`.
  */
 import type { HostPrincipal } from "@we-the-rebel-alliance/plugin-contract/credentials"
-import type { ReadCursorRecord, ReadPolicyCheckpoint, ReadPolicyDestination } from "@we-the-rebel-alliance/plugin-contract/read-policy"
+import type { Price } from "@we-the-rebel-alliance/plugin-contract/manifest"
+import type { ReadAuthenticatedUsage, ReadCostAuthority, ReadCursorRecord, ReadPolicyCheckpoint, ReadPolicyDestination } from "@we-the-rebel-alliance/plugin-contract/read-policy"
 import type { HostSpendAuthority } from "../spend.ts"
 
 /** The actual invocation metadata the trusted host resolver receives; caller JSON identity is never included. */
@@ -24,6 +25,15 @@ export interface HostInvocation {
   readonly traceparent: string
   readonly tracestate?: string
   readonly check?: ReadPolicyCheckpoint
+  /** Correlation only. The consumer supplies this id and cannot attest to usage. */
+  readonly brokerInvocationId?: string
+  /** The target policy's own paid dispatch, and its session once opened. */
+  readonly invocationId?: string
+  readonly targetSessionID?: string
+  /** Present when the host must supply a measurement for that exact dispatch. */
+  readonly usageInvocationId?: string
+  /** Requested snapshot values for the host to compare with its own grants. These are untrusted data. */
+  readonly requestedParams?: Readonly<Record<string, unknown>>
   readonly consumer: string
   readonly package: string
   readonly source?: string
@@ -69,10 +79,19 @@ export interface HostAuthorityGrant {
   readonly feedParameters?: Readonly<Record<string, unknown>>
   /** Optional host-verified capabilities for authority-bound params. */
   readonly authorities?: readonly string[]
+  /** Independently approved exact parameter values, in addition to the required capabilities. */
+  readonly authorisedParams?: Readonly<Record<string, unknown>>
+  /** Current source owner and spending evidence, checked by the contract at each read checkpoint. */
+  readonly readOwnerId?: string
+  readonly readCost?: ReadCostAuthority
+  readonly readUsage?: ReadAuthenticatedUsage
+  readonly readUnitPrices?: { readonly invocationId: string; readonly units: readonly Price[] }
   /** Durable cursor storage for events pagination; required for events reads. */
   readonly cursors?: HostCursorStore
   /** Host-owned spending ceiling and, on a paid commit, the approved bound for the plan. */
   readonly spend?: HostSpendAuthority | undefined
+  /** Private ledger lookup for this invocation. Resolve after the target call, including an uncertain response. */
+  readonly measureAction?: () => unknown
 }
 
 /** The trusted host resolver called per actual invocation. */

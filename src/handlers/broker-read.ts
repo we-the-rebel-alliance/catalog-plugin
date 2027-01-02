@@ -54,6 +54,7 @@ import {
   revisionFor,
   selectionFor,
   type GrantSpec,
+  type OptionScope,
 } from "../grants.ts"
 import { invocationFrom, type HostCursorKey } from "../host/authority.ts"
 import type { CallHost } from "../host/broker.ts"
@@ -222,7 +223,7 @@ async function readWithOptionGrants(runtime: HandlerRuntime, request: LegacyBrok
   const explicit = hasExplicitReadGrant(grants, request.consumer, request.source)
   let account: string
   let grant: ReturnType<typeof optionReadGrant>["grant"]
-  let effectiveScope: Readonly<Record<string, readonly string[]>> | undefined
+  let effectiveScope: OptionScope | undefined
   if (explicit || runtime.autoGrants === undefined || !runtime.autoGrants.config.enabled) {
     // Refuse a missing, wrong-manifest, disabled or expired grant before touching status or a session.
     precheckOptionReadGrant(grants, { consumer: request.consumer, source: request.source, manifestHash: target.hash }, runtime.clock())
@@ -237,6 +238,7 @@ async function readWithOptionGrants(runtime: HandlerRuntime, request: LegacyBrok
         ...(request.scope === undefined ? {} : { scope: request.scope }),
       },
       runtime.clock(),
+      source.scope,
     )
     grant = resolved.grant
     effectiveScope = resolved.effectiveScope
@@ -297,6 +299,17 @@ async function readWithOptionGrants(runtime: HandlerRuntime, request: LegacyBrok
   }
   try {
     const context = { now: runtime.clock(), timeZone: runtime.timeZone }
+    const compiled = effectiveScope === undefined ? undefined : compileReadPolicySource(source)
+    if (compiled && !compiled.ok) return { offered: true, ok: false, ...failureAnswer(compiled.failure) }
+    if (effectiveScope !== undefined && compiled) {
+      const scope = compiled.value.scope
+      // A stock caller can select individual optional filters. Validate every selected key and its actual type.
+      const filters = effectiveScope
+      const selected = scope && { ...scope, keys: scope.keys.filter(({ key }) => Object.hasOwn(filters, key)) }
+      const checked = resolveSelection(selected, { kind: "restricted", values: effectiveScope }, undefined)
+      if (!checked.ok) return { offered: true, ok: false, ...failureAnswer(checked.failure) }
+      if (checked.value.kind === "restricted") effectiveScope = checked.value.values as OptionScope
+    }
     let resolvedSince: string | undefined
     let resolvedParams: Record<string, unknown> = {}
     if (source.kind === "events") {
@@ -323,6 +336,12 @@ async function readWithOptionGrants(runtime: HandlerRuntime, request: LegacyBrok
         const params = resolveParams(source.params, request.params, context)
         if (!params.ok) return refused("SCHEMA_VIOLATION", params.problems.join("; "), "Pass only the params the source declares.")
         resolvedParams = params.value
+        const bound = Object.entries(compiled?.value.params ?? {}).filter(([, param]) => param.binding.kind === "scope")
+        if (bound.length > 0 && effectiveScope !== undefined && compiled) {
+          const values = Object.fromEntries(bound.filter(([key]) => Object.hasOwn(resolvedParams, key)).map(([key]) => [key, resolvedParams[key]]))
+          const checked = resolveReadPolicyParams({ ...compiled.value, params: Object.fromEntries(bound) }, { kind: "restricted", values: effectiveScope }, values, context)
+          if (!checked.ok) return { offered: true, ok: false, ...failureAnswer(checked.failure) }
+        }
       }
     }
     const fixed = structuredClone((source.input ?? {}) as Record<string, unknown>)
@@ -517,6 +536,12 @@ export function brokerReadHandler(runtime: HandlerRuntime): MethodHandler {
     input: REQUEST,
     output: OBJECT,
     async run(input, call) {
+      let paidDispatch = false
+      function failed(answer: ReturnType<typeof errorAnswer>) {
+        if (!paidDispatch) return { offered: true as const, ok: false as const, ...answer }
+        const next = "Reconcile the paid read, provider usage and cursor before another dispatch."
+        return { offered: true as const, ok: false as const, code: answer.code, message: `${answer.code}: the paid read failed after dispatch. Next step: ${next}`, next }
+      }
       try {
         const request = input.request
         const useAuthority = runtime.hasAuthority === undefined ? true : runtime.hasAuthority()
@@ -554,7 +579,17 @@ export function brokerReadHandler(runtime: HandlerRuntime): MethodHandler {
         const timedHost = withTimedStatus(host, target, source.id, request.account, budget, () => call.signal, () => {
           abandoned = true
         })
-        const hostPolicy = catalogReadPolicy({ target, authority: runtime.authority, invocation, clock: runtime.clock })
+        const paid = source.cost.class !== "free"
+        if (paid !== (request.invocationId !== undefined)) {
+          return refused("SCHEMA_VIOLATION", "only a paid read needs an invocation id", "Use the request from the source reader.")
+        }
+        let targetSessionID: string | undefined
+        let dispatchId: string | undefined
+        const hostPolicy = catalogReadPolicy({
+          target, authority: runtime.authority, clock: runtime.clock,
+          invocation: request.invocationId === undefined ? invocation : { ...invocation, brokerInvocationId: request.invocationId },
+          targetSession: () => targetSessionID,
+        })
         const compiled = compileReadPolicySource(source)
         if (!compiled.ok) return { offered: true, ok: false, ...failureAnswer(compiled.failure) }
 
@@ -630,12 +665,15 @@ export function brokerReadHandler(runtime: HandlerRuntime): MethodHandler {
         } else {
           // Typed `$me` condition: validate every non-`$me` param against the declared source before any status lookup.
           const filteredValues = Object.fromEntries(Object.entries(meInfo.values).filter(([name]) => !meNames.includes(name)))
+          const parameterGrant = await resolveAuthority(runtime.authority, { ...invocation, requestedParams: structuredClone(filteredValues) })
+          if (!parameterGrant.ok) return refused(parameterGrant.code as Parameters<typeof refusal>[0], parameterGrant.what, parameterGrant.next)
           const nonMe = resolveReadPolicyParams(
             withoutMeParams(compiled.value, meNames),
             resolvedSelection.value,
             filteredValues,
             { now: contextNow, timeZone: runtime.timeZone },
-            authority.authorities,
+            parameterGrant.value.authorities,
+            parameterGrant.value.authorisedParams,
           )
           if (!nonMe.ok) return { offered: true, ok: false, ...failureAnswer(nonMe.failure) }
           const owner = await verifiedOwner(timedHost, target, request.account)
@@ -652,6 +690,15 @@ export function brokerReadHandler(runtime: HandlerRuntime): MethodHandler {
         }
         if (!begun.ok) return { offered: true, ok: false, ...failureAnswer(begun.failure) }
         const plan: ReadPolicyPlan = begun.value
+        if (request.sourceInput !== undefined && canonicalJson(request.sourceInput) !== canonicalJson(plan.sourceInput)) {
+          return refused("PERMISSION_DENIED", "the request does not match the fixed source input", "Read the current installed manifest.")
+        }
+        if (plan.ownerId !== undefined) {
+          if (pinnedOwnerId !== undefined && pinnedOwnerId !== plan.ownerId) {
+            return refused("ACCOUNT_MISMATCH", "the verified owner differs from the read authority", "Check the account and its current owner.")
+          }
+          pinnedOwnerId = plan.ownerId
+        }
         const cursorScope = pinnedOwnerId === undefined ? request : { ...request, ownerId: pinnedOwnerId }
 
         // The caller's supplied cache partition key must be the plan's key, never another binding or request.
@@ -732,7 +779,19 @@ export function brokerReadHandler(runtime: HandlerRuntime): MethodHandler {
         let rawAnswer: unknown
         let hasRawAnswer = false
         const readHost: ReadHost = {
-          policy: hostPolicy,
+          // read() preflights again. Compare the whole partition before dispatch, including any change in
+          // bounds, destination or owner. The host sees the target session on the final dispatch check.
+          policy: {
+            authority: {
+              ...hostPolicy.authority,
+              async resolve(query) {
+                if (query.check === "dispatch" && query.cacheKey !== plan.cacheKey) {
+                  return { ok: false, code: "PERMISSION_DENIED", what: "the target read no longer matches the original authority", next: "Obtain a fresh read plan." }
+                }
+                return hostPolicy.authority.resolve(query)
+              },
+            },
+          },
           async openSession(sessionRequest) {
             const session = await raceWithReadTimeout(
               () => host.openSession({ ...sessionRequest, metadata: { ephemeral: true } }),
@@ -750,6 +809,7 @@ export function brokerReadHandler(runtime: HandlerRuntime): MethodHandler {
                 onLateResolve: (lateSession) => fireAndForgetClose(lateSession),
               },
             )
+            targetSessionID = session.sessionID
             return {
               sessionID: session.sessionID,
               async close() {
@@ -762,6 +822,9 @@ export function brokerReadHandler(runtime: HandlerRuntime): MethodHandler {
           },
           status: timedHost.status,
           async call(callRequest) {
+            dispatchId = callRequest.invocationId
+            if (paid && !dispatchId) throw new RegisterError(refusal("PERMISSION_DENIED", "missing paid read invocation", "Check the read policy."))
+            paidDispatch = paid
             const callerSignal = callRequest.signal ?? call.signal
             const answer = await raceWithReadTimeout(
               (signal) => host.call({ ...callRequest, signal }),
@@ -810,56 +873,58 @@ export function brokerReadHandler(runtime: HandlerRuntime): MethodHandler {
           signal: call.signal,
         }
         const outcome = await read(readHost, readRequest)
-        if (!outcome.ok) return { offered: true, ok: false, ...failureAnswer(outcome.failure) }
+        if (!outcome.ok) return failed(failureAnswer(outcome.failure))
         const rawOwner = returnedOwnerId(hasRawAnswer ? rawAnswer : undefined)
         if (pinnedOwnerId !== undefined) {
           if (rawOwner.state === "invalid" || (rawOwner.state === "valid" && rawOwner.id !== pinnedOwnerId)) {
-            return refused(
+            return failed(refused(
               "ACCOUNT_MISMATCH",
               rawOwner.state === "invalid"
                 ? `${target.package} account ${request.account} answered with an invalid owner`
                 : `${target.package} account ${request.account} answered for a different owner`,
               "Re-read the source afresh for the current signed-in owner.",
-            )
+            ))
           }
         } else if (rawOwner.state === "invalid") {
-          return refused(
+          return failed(refused(
             "SCHEMA_VIOLATION",
             `${source.id}'s answer carries an invalid owner`,
             "Report it to the plugin's maintainers.",
-          )
+          ))
         }
         if (outcome.kind === "events") {
           const nextCursor = outcome.page.cursor
-          if (typeof nextCursor === "string" && nextCursor.length > 0) {
-            const next =
-              plan.expiresAt === undefined
-                ? createCursorRecord(plan, nextCursor)
-                : createCursorRecord(plan, nextCursor, plan.expiresAt)
-            if (!next.ok) return { offered: true, ok: false, ...failureAnswer(next.failure) }
+          // Return the partial page, but issue no continuation past an item the source cannot retry on its own.
+          const held = outcome.page.failed?.some((entry) => !plain(entry) || entry.kept !== true)
+          if (!held && typeof nextCursor === "string" && nextCursor.length > 0) {
+            // The outer preflight never dispatched. Only the id minted for the matching target read can
+            // have authenticated usage. A caller-supplied correlation id is never a measurement key.
+            const dispatched = dispatchId === undefined ? plan : { ...plan, invocationId: dispatchId }
+            const next = createCursorRecord(dispatched, nextCursor, dispatched.expiresAt)
+            if (!next.ok) return failed(failureAnswer(next.failure))
             const committed = await verifyCursorCommit({
               authority: hostPolicy.authority,
-              plan,
+              plan: dispatched,
               prior: priorRecord ?? null,
               expectedPriorCursor: request.cursor ?? null,
               next: next.value,
             })
-            if (!committed.ok) return { offered: true, ok: false, ...failureAnswer(committed.failure) }
+            if (!committed.ok) return failed(failureAnswer(committed.failure))
             const store = cursorStore
             if (store === undefined) {
-              return refused("UNAVAILABLE", "the trusted host cursor store is unavailable for the next cursor", "Restart the source from the beginning; install a durable host cursor store.")
+              return failed(refused("UNAVAILABLE", "the trusted host cursor store is unavailable for the next cursor", "Restart the source from the beginning; install a durable host cursor store."))
             }
             try {
               await store.set(cursorKey(caller, cursorScope, nextCursor), committed.value)
             } catch {
-              return refused("UNAVAILABLE", "the trusted host cursor store could not save the next cursor", "Try again later, or restart the source from the beginning.")
+              return failed(refused("UNAVAILABLE", "the trusted host cursor store could not save the next cursor", "Try again later, or restart the source from the beginning."))
             }
           }
           return { offered: true, ok: true, value: outcome.page }
         }
         return { offered: true, ok: true, value: outcome.snapshot }
       } catch (error) {
-        return { offered: true, ok: false, ...errorAnswer(error, "Try again later; if it keeps failing, check the plugin's status.") }
+        return failed(errorAnswer(error))
       }
     },
   }
