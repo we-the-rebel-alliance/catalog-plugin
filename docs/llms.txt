@@ -31,7 +31,7 @@
 - [Configuration](configuration/): access levels, broker read timeout, automatic read grants and explicit consumer grants.
 - [Accounts](accounts/): the catalogue declares no accounts, provider sign-in or endpoint; an account on a broker request names the target plugin's alias.
 - [Errors](reference/errors/): the contract's error codes, redacted refusals and the catalogue's own refusal shapes.
-- [Automations](automations/): no event sources or stored cursors; polling `rpc.catalog.changed` and re-reading `catalog.list`.
+- [Automations](automations/): no event sources or stored cursors; subscribing to `rpc.catalog.changed` and re-reading `catalog.list`.
 
 ## Development
 
