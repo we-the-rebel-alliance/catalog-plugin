@@ -311,6 +311,34 @@ test("paid preview and commit succeed only with host ceiling, structured bound a
   assert.deepEqual(usdPreview.preview.cost, { usd: 0.012345 })
 })
 
+test("the broker accepts the contract's labelled USD bounds and checks the ledger separately", async () => {
+  for (const cost of [
+    { kind: "bound", usd_micros: 61036 },
+    { kind: "estimated", currency: "USD", usd: 0.061036 },
+    { kind: "estimate", usd_micros: 61036 },
+    { currency: "USD", usd_micros: 61036 },
+  ]) {
+    const fake = fakeHost({
+      previewAnswer: { trust: "untrusted", output: { text: "paid" }, method: "commit_paid", planId: "plan-paid", cost },
+      commitAnswer: { trust: "untrusted", output: { text: "paid" }, cost },
+    })
+    let measurements = 0
+    const handlers = handlersFor(runtimeFor(fake.host, grantsFor("costly.paid"), {
+      spend: { ceiling: { usd_micros: 100000 }, bound: { usd_micros: 61036 } },
+      measure: () => {
+        measurements++
+        return { planId: "plan-paid", callID: "call", usd_micros: 44500 }
+      },
+    }))
+    const preview = await call(handlers.broker_act, actionRequest("costly.paid", { input: { text: "paid" } })) as { preview: { cost: unknown } }
+    assert.deepEqual(preview.preview.cost, cost)
+    assert.equal(measurements, 0)
+    const committed = await call(handlers.broker_act_commit, actionRequest("costly.paid", { planId: "plan-paid", grant: "synthetic-target-grant" }))
+    assert.deepEqual(committed, { phase: "commit", result: { trust: "untrusted", output: { text: "paid" }, cost } })
+    assert.equal(measurements, 1)
+  }
+})
+
 test("a paid action without a host spending ceiling refuses preview and commit before status, session or plan", async () => {
   for (const action of ["broker_act", "broker_act_commit"] as const) {
     const fake = fakeHost()
@@ -332,6 +360,7 @@ test("malformed host spending authority refuses before any target status or sess
     { ceiling: { usd_micros: 100, usd: 0.0001 } },
     { bound: { usd_micros: 100 } },
     { ceiling: { usd_micros: 1000 }, extra: true },
+    { ceiling: { usd_micros: 1000, kind: "bound" } },
     { ceiling: { usd_micros: 1000 }, bound: { usd_micros: 0 } },
     { ceiling: "awn" },
     "not-an-object",
@@ -356,7 +385,12 @@ test("preview cost must be a positive structured USD bound within the ceiling; b
     { name: "fractional micros", cost: { usd_micros: 1.5 }, code: "BUDGET_EXCEEDED" },
     { name: "inexact usd", cost: { usd: 0.0000001 }, code: "BUDGET_EXCEEDED" },
     { name: "both fields", cost: { usd_micros: 100, usd: 0.0001 }, code: "BUDGET_EXCEEDED" },
-    { name: "unknown field", cost: { usd_micros: 100, currency: "USD" }, code: "BUDGET_EXCEEDED" },
+    { name: "unknown field", cost: { usd_micros: 100, extra: true }, code: "BUDGET_EXCEEDED" },
+    { name: "wrong currency", cost: { usd_micros: 100, currency: "EUR" }, code: "BUDGET_EXCEEDED" },
+    { name: "wrong role", cost: { usd_micros: 100, kind: "measured" }, code: "BUDGET_EXCEEDED" },
+    { name: "unknown price", cost: { kind: "unknown", unit: "credits", limit: 1 }, code: "BUDGET_EXCEEDED" },
+    { name: "labelled zero", cost: { usd_micros: 0, kind: "bound" }, code: "BUDGET_EXCEEDED" },
+    { name: "labelled over ceiling", cost: { usd_micros: 50001, kind: "bound" }, code: "BUDGET_EXCEEDED" },
     { name: "units", cost: { units: [{ per: "call", count: 1 }] }, code: "BUDGET_EXCEEDED" },
     { name: "over ceiling", cost: { usd_micros: 50001 }, code: "BUDGET_EXCEEDED" },
   ]
@@ -438,6 +472,8 @@ test("the target's reported cost cannot replace a trusted measurement of this ex
     () => ({ planId: "plan-paid", callID: "another", usd_micros: 3000 }),
     () => ({ planId: "plan-paid", callID: "call", usd_micros: 20_001 }),
     () => ({ planId: "plan-paid", callID: "call", usd_micros: -1 }),
+    () => ({ planId: "plan-paid", callID: "call", usd_micros: 1.25 }),
+    () => ({ planId: "plan-paid", callID: "call", usd_micros: 100, kind: "bound" }),
   ]) {
     const fake = fakeHost()
     const handlers = handlersFor(runtimeFor(fake.host, grantsFor("costly.paid"), { spend: { ceiling: CEILING, bound: APPROVED_BOUND }, measure }))
@@ -494,6 +530,12 @@ test("paid commit also checks any reported cost within the approved bound and re
     {
       name: "usage over bound",
       commitAnswer: { trust: "untrusted", output: { text: "paid" }, cost: { usd_micros: 20001 } },
+      code: "BUDGET_EXCEEDED",
+      pattern: /Do not retry automatically.*reconcile/i,
+    },
+    {
+      name: "labelled cost over bound",
+      commitAnswer: { trust: "untrusted", output: { text: "paid" }, cost: { kind: "bound", usd_micros: 20001 } },
       code: "BUDGET_EXCEEDED",
       pattern: /Do not retry automatically.*reconcile/i,
     },

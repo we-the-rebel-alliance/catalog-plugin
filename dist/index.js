@@ -32778,13 +32778,13 @@ function checkPreviewBound(cost2, ceilingUsdMicros, actionId) {
       }
     };
   }
-  const parsed = parseCostAmount(cost2, "preview.cost");
+  const parsed = parseCostBoundMicros(cost2);
   if (!parsed.ok) {
     return {
       ok: false,
       problem: {
         code: "BUDGET_EXCEEDED",
-        what: `${actionId} declares effects spend but its preview cost is not an enforceable bound: ${parsed.problem}`,
+        what: `${actionId} declares effects spend but its preview cost is not an enforceable bound: ${parsed.what}`,
         next: "Do not commit it; have the target plugin return a positive cost bound as { usd_micros } or exact { usd } in preview.cost."
       }
     };
@@ -32811,49 +32811,42 @@ function checkPreviewBound(cost2, ceilingUsdMicros, actionId) {
   }
   return { ok: true, value: parsed.micros };
 }
-function checkCommitUsage(cost2, boundUsdMicros, ceilingUsdMicros, actionId) {
-  if (cost2 === void 0) {
-    return {
-      ok: false,
-      problem: {
-        code: "SCHEMA_VIOLATION",
-        what: `${actionId} declares effects spend but its commit supplied no structured measured usage`,
-        next: "Do not retry automatically; reconcile the target's measured usage with the provider before starting a new paid action commit."
-      }
-    };
-  }
-  const parsed = parseCostAmount(cost2, "amount");
+function checkCommitBound(cost2, boundUsdMicros, ceilingUsdMicros, actionId) {
+  const parsed = parseCostBoundMicros(cost2);
   if (!parsed.ok) {
     return {
       ok: false,
       problem: {
         code: "SCHEMA_VIOLATION",
-        what: `${actionId} has an invalid USD amount: ${parsed.problem}`,
+        what: `${actionId} has an invalid USD bound: ${parsed.what}`,
         next: "Do not retry automatically; reconcile the target's measured usage with the provider before starting a new paid action commit."
       }
     };
   }
-  if (parsed.micros > boundUsdMicros) {
+  return checkLimits(parsed.micros, boundUsdMicros, ceilingUsdMicros);
+}
+function checkLimits(micros, boundUsdMicros, ceilingUsdMicros) {
+  if (micros > boundUsdMicros) {
     return {
       ok: false,
       problem: {
         code: "BUDGET_EXCEEDED",
-        what: `the amount ${parsed.micros} micros exceeds the authorised bound ${boundUsdMicros} micros`,
+        what: `the amount ${micros} micros exceeds the authorised bound ${boundUsdMicros} micros`,
         next: "Do not retry automatically; reconcile the target's measured usage or raise the authorised bound before starting a new paid action commit."
       }
     };
   }
-  if (parsed.micros > ceilingUsdMicros) {
+  if (micros > ceilingUsdMicros) {
     return {
       ok: false,
       problem: {
         code: "BUDGET_EXCEEDED",
-        what: `the amount ${parsed.micros} micros exceeds the current host ceiling ${ceilingUsdMicros} micros`,
+        what: `the amount ${micros} micros exceeds the current host ceiling ${ceilingUsdMicros} micros`,
         next: "Do not retry automatically; reconcile the target's measured usage or raise the current ceiling before starting a new paid action commit."
       }
     };
   }
-  return { ok: true, value: parsed.micros };
+  return { ok: true, value: micros };
 }
 async function settleAction(measure, callID, planId, actionId, bound, ceiling) {
   let proof;
@@ -32862,14 +32855,14 @@ async function settleAction(measure, callID, planId, actionId, bound, ceiling) {
   } catch {
     proof = void 0;
   }
-  if (!plain12(proof) || Object.keys(proof).length !== 3 || proof.callID !== callID || proof.planId !== planId || !Object.hasOwn(proof, "usd_micros")) {
+  if (!plain12(proof) || Object.keys(proof).length !== 3 || proof.callID !== callID || proof.planId !== planId || !Object.hasOwn(proof, "usd_micros") || typeof proof.usd_micros !== "number" || !Number.isSafeInteger(proof.usd_micros) || proof.usd_micros < 0) {
     refuseSpend({
       code: "SCHEMA_VIOLATION",
       what: `${actionId} has no trusted measurement for this call and plan`,
       next: "Do not retry automatically; reconcile the target's measured usage with the provider."
     });
   }
-  const checked2 = checkCommitUsage({ usd_micros: proof.usd_micros }, bound, ceiling, actionId);
+  const checked2 = checkLimits(proof.usd_micros, bound, ceiling);
   if (!checked2.ok) refuseSpend(checked2.problem);
 }
 function refuseSpend(problem) {
@@ -34470,6 +34463,16 @@ function optionGrantsOf(options) {
     };
   });
 }
+function scopeIdentity(scope2, declaration) {
+  const normalised = { ...scope2 };
+  for (const rule of declaration?.keys ?? []) {
+    if (typeof rule !== "string" && rule.kind !== "set") continue;
+    const key = typeof rule === "string" ? rule : rule.key;
+    const value = scope2[key];
+    if (Array.isArray(value)) normalised[key] = [...new Set(value)].sort();
+  }
+  return canonicalJson(normalised);
+}
 function scopeCovers(grant, scope2, declaration) {
   if (grant.scope === void 0) return true;
   for (const [key, values] of Object.entries(scope2 ?? {})) {
@@ -34478,9 +34481,12 @@ function scopeCovers(grant, scope2, declaration) {
     const rule = declaration?.keys.find((entry) => (typeof entry === "string" ? entry : entry.key) === key);
     if (typeof values === "string" || typeof granted === "string") {
       if (granted !== values) return false;
-    } else if (typeof rule === "object" && (rule.kind !== "set" || !rule.independent || rule.dynamic)) {
+    } else if (typeof rule === "object" && rule.kind !== "set") {
       if (canonicalJson(granted) !== canonicalJson(values)) return false;
-    } else if (values.some((value) => !granted.includes(value))) return false;
+    } else {
+      if (values.some((value) => !granted.includes(value))) return false;
+      if (typeof rule === "object" && (!rule.independent || rule.dynamic) && granted.some((value) => !values.includes(value))) return false;
+    }
   }
   return true;
 }
@@ -34525,7 +34531,7 @@ function optionReadGrant(grants, request, now, declaration) {
   const whole = matching.some((grant) => grant.scope === void 0);
   const selected = whole ? void 0 : matching[0]?.scope;
   const values = { ...selected, ...request.scope };
-  if (!whole && matching.some((grant) => canonicalJson({ ...grant.scope, ...request.scope }) !== canonicalJson(values))) {
+  if (!whole && matching.some((grant) => scopeIdentity({ ...grant.scope, ...request.scope }, declaration) !== scopeIdentity(values, declaration))) {
     throw new RegisterError(refusal("PERMISSION_DENIED", "several granted selections match this read", "Specify the intended scope."));
   }
   const scope2 = selected === void 0 ? void 0 : Object.fromEntries(
@@ -35674,7 +35680,7 @@ function brokerActCommitHandler(runtime) {
         throw new SourceError({ code: "UNAVAILABLE", what: "the commit answered a preview", next: "Try again; if it keeps failing, report it to the plugin's maintainers." });
       }
       if (spending && outcome.result.cost !== void 0) {
-        const checked2 = checkCommitUsage(outcome.result.cost, bound, ceiling, request.action);
+        const checked2 = checkCommitBound(outcome.result.cost, bound, ceiling, request.action);
         if (!checked2.ok) refuseSpend(checked2.problem);
       }
       return { phase: "commit", result: outcome.result };

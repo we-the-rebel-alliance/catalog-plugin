@@ -8,6 +8,7 @@
  * never invents a price, ceiling or usage. Absent, unconvertible, over-limit or changed evidence refuses before the paid
  * call, or is reported as uncertain without inviting a retry after dispatch.
  */
+import { parseCostBoundMicros } from "@we-the-rebel-alliance/plugin-contract/execution"
 import type { ActionItem } from "@we-the-rebel-alliance/plugin-contract/manifest"
 import { refusal, RegisterError } from "@we-the-rebel-alliance/plugin-contract/register"
 
@@ -204,13 +205,13 @@ export function checkPreviewBound(cost: unknown, ceilingUsdMicros: number, actio
       },
     }
   }
-  const parsed = parseCostAmount(cost, "preview.cost")
+  const parsed = parseCostBoundMicros(cost)
   if (!parsed.ok) {
     return {
       ok: false,
       problem: {
         code: "BUDGET_EXCEEDED",
-        what: `${actionId} declares effects spend but its preview cost is not an enforceable bound: ${parsed.problem}`,
+        what: `${actionId} declares effects spend but its preview cost is not an enforceable bound: ${parsed.what}`,
         next: "Do not commit it; have the target plugin return a positive cost bound as { usd_micros } or exact { usd } in preview.cost.",
       },
     }
@@ -238,50 +239,44 @@ export function checkPreviewBound(cost: unknown, ceilingUsdMicros: number, actio
   return { ok: true, value: parsed.micros }
 }
 
-/** Check the host's measured amount or the target's optional cost report against both limits. */
-export function checkCommitUsage(cost: unknown, boundUsdMicros: number, ceilingUsdMicros: number, actionId: string): SpendCheck<number> {
-  if (cost === undefined) {
-    return {
-      ok: false,
-      problem: {
-        code: "SCHEMA_VIOLATION",
-        what: `${actionId} declares effects spend but its commit supplied no structured measured usage`,
-        next: "Do not retry automatically; reconcile the target's measured usage with the provider before starting a new paid action commit.",
-      },
-    }
-  }
-  const parsed = parseCostAmount(cost, "amount")
+/** An optional target cost is an upper bound. Only the host ledger supplies a measurement. */
+export function checkCommitBound(cost: unknown, boundUsdMicros: number, ceilingUsdMicros: number, actionId: string): SpendCheck<number> {
+  const parsed = parseCostBoundMicros(cost)
   if (!parsed.ok) {
     return {
       ok: false,
       problem: {
         code: "SCHEMA_VIOLATION",
-        what: `${actionId} has an invalid USD amount: ${parsed.problem}`,
+        what: `${actionId} has an invalid USD bound: ${parsed.what}`,
         next: "Do not retry automatically; reconcile the target's measured usage with the provider before starting a new paid action commit.",
       },
     }
   }
-  if (parsed.micros > boundUsdMicros) {
+  return checkLimits(parsed.micros, boundUsdMicros, ceilingUsdMicros)
+}
+
+function checkLimits(micros: number, boundUsdMicros: number, ceilingUsdMicros: number): SpendCheck<number> {
+  if (micros > boundUsdMicros) {
     return {
       ok: false,
       problem: {
         code: "BUDGET_EXCEEDED",
-        what: `the amount ${parsed.micros} micros exceeds the authorised bound ${boundUsdMicros} micros`,
+        what: `the amount ${micros} micros exceeds the authorised bound ${boundUsdMicros} micros`,
         next: "Do not retry automatically; reconcile the target's measured usage or raise the authorised bound before starting a new paid action commit.",
       },
     }
   }
-  if (parsed.micros > ceilingUsdMicros) {
+  if (micros > ceilingUsdMicros) {
     return {
       ok: false,
       problem: {
         code: "BUDGET_EXCEEDED",
-        what: `the amount ${parsed.micros} micros exceeds the current host ceiling ${ceilingUsdMicros} micros`,
+        what: `the amount ${micros} micros exceeds the current host ceiling ${ceilingUsdMicros} micros`,
         next: "Do not retry automatically; reconcile the target's measured usage or raise the current ceiling before starting a new paid action commit.",
       },
     }
   }
-  return { ok: true, value: parsed.micros }
+  return { ok: true, value: micros }
 }
 
 /** A host resolution is scoped to the verified caller, account and action. Check its proof against both identifiers. */
@@ -299,14 +294,15 @@ export async function settleAction(
   } catch {
     proof = undefined
   }
-  if (!plain(proof) || Object.keys(proof).length !== 3 || proof.callID !== callID || proof.planId !== planId || !Object.hasOwn(proof, "usd_micros")) {
+  if (!plain(proof) || Object.keys(proof).length !== 3 || proof.callID !== callID || proof.planId !== planId ||
+    !Object.hasOwn(proof, "usd_micros") || typeof proof.usd_micros !== "number" || !Number.isSafeInteger(proof.usd_micros) || proof.usd_micros < 0) {
     refuseSpend({
       code: "SCHEMA_VIOLATION",
       what: `${actionId} has no trusted measurement for this call and plan`,
       next: "Do not retry automatically; reconcile the target's measured usage with the provider.",
     })
   }
-  const checked = checkCommitUsage({ usd_micros: proof.usd_micros }, bound, ceiling, actionId)
+  const checked = checkLimits(proof.usd_micros, bound, ceiling)
   if (!checked.ok) refuseSpend(checked.problem)
 }
 

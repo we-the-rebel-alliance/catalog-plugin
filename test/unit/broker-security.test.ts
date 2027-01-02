@@ -407,6 +407,22 @@ test("a full restricted selection reads, and declared required/optional snapshot
   assert.equal(Object.hasOwn(optionalCall.input, "owner"), false)
 })
 
+test("managed picks validate the complete target snapshot but return only selected data", async () => {
+  const grants = grantsFor(snap)
+  const request = await sealedRequest(brokerRequest(snap, "grn_active", { params: { window: "-1h" }, pick: ["window"] }), grants)
+  for (const items of [["private"], [123]]) {
+    const { host } = fakeHost(snap, { answer: () => ({
+      trust: "untrusted", asOf: "2026-12-22T11:00:00.000Z", data: { items, window: "selected" },
+    }) })
+    const handlers = handlersFor(runtimeFor(host, grants))
+    const answer = brokerAnswerOf(await handlers.broker_read?.run({ request }, makeCall()))
+    if (typeof items[0] === "string") {
+      assert.ok(answer.ok, answer.ok ? "" : answer.message)
+      assert.deepEqual(answer.value, { trust: "untrusted", asOf: "2026-12-22T11:00:00.000Z", data: { window: "selected" } })
+    } else assert.equal(answer.ok ? "ok" : answer.code, "SCHEMA_VIOLATION")
+  }
+})
+
 test("required, unknown and empty snapshot params are refused before status or session", async () => {
   const whole = grantsFor(snap, { grantId: "grn_whole" })
   for (const [name, params, code] of [

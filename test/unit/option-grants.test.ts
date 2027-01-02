@@ -226,6 +226,20 @@ test("optionReadGrant refuses missing source, other consumer, other manifest, ot
   assert.equal(errorCode(() => precheckOptionReadGrant(grants, { consumer: "expired-app", source: "harbour.notes", manifestHash: HASH_A }, NOW)), "PERMISSION_DENIED")
 })
 
+test("equivalent sets have one meaning for matching and inheritance, even when narrowing is forbidden", () => {
+  const base = { consumer: "decisions", source: "harbour.notes", account: "work", manifestHash: HASH_A }
+  const grant = { ...base, scope: { spaces: ["a", "b"] } }
+  const reversed = { ...base, scope: { spaces: ["b", "a"] } }
+  for (const dynamic of [true, false]) {
+    const declaration = { keys: [{ key: "spaces", kind: "set" as const, dynamic, independent: false, describe: "Spaces." }], describe: "Spaces." }
+    assert.deepEqual(optionReadGrant([grant], reversed, NOW, declaration).effectiveScope, reversed.scope)
+    assert.deepEqual(optionReadGrant([grant, reversed], base, NOW, declaration).effectiveScope, grant.scope)
+    for (const spaces of [["a"], ["b", "c"], ["a", "b", "c"]]) {
+      assert.equal(errorCode(() => optionReadGrant([grant], { ...base, scope: { spaces } }, NOW, declaration)), "PERMISSION_DENIED")
+    }
+  }
+})
+
 test("stock grants preserve exact query strings, scalar order and opaque arrays through dispatch", async () => {
   const keys = [
     { key: "query", kind: "opaque" as const, describe: "The complete query." },

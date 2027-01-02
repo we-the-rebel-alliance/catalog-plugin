@@ -29,7 +29,7 @@ import { invocationFrom } from "../host/authority.ts"
 import { resolveAuthority } from "../host/policy.ts"
 import { accountFor, declaredAction, resolveTarget } from "../host/target.ts"
 import { parseActCommit } from "../requests.ts"
-import { actionSpending, checkCommitUsage, refuseSpend, requireSpendAuthority, sameSpendAuthority, settleAction } from "../spend.ts"
+import { actionSpending, checkCommitBound, refuseSpend, requireSpendAuthority, sameSpendAuthority, settleAction } from "../spend.ts"
 import { OBJECT, REQUEST, refuseInput } from "./shared.ts"
 import type { HandlerRuntime } from "./index.ts"
 
@@ -182,7 +182,7 @@ export function brokerActCommitHandler(runtime: HandlerRuntime): MethodHandler {
       }
       // A reported cost is a bound. It can never stand in for a measurement from the host ledger.
       if (spending && outcome.result.cost !== undefined) {
-        const checked = checkCommitUsage(outcome.result.cost, bound, ceiling, request.action)
+        const checked = checkCommitBound(outcome.result.cost, bound, ceiling, request.action)
         if (!checked.ok) refuseSpend(checked.problem)
       }
       return { phase: "commit", result: outcome.result }

@@ -31,7 +31,7 @@ before any target status, session, plan or dispatch. Paid commits also need a pr
 | `action` | one of the two | The target's action, such as `acme.note`, for a preview and a commit. |
 | `account` | yes | One alias the target's own `status.accounts` lists. A plugin with no accounts has `default`. |
 | `scope` | one of the two | The confirmed read scope as a non-empty map of keys to non-empty lists, such as `{ "spaces": ["space-research"] }`. |
-| `selection` | one of the two | The discriminated read selection: `{ "kind": "whole" }` or `{ "kind": "restricted", "values": { … } }`. Empty or partial values are refused. |
+| `selection` | one of the two | The discriminated read selection: `{ "kind": "whole" }` or `{ "kind": "restricted", "values": { … } }`. Preserve every granted filter and its declared type. |
 | `manifestHash` | yes | The installed target's `sha256:…` value from `tools.catalog.list`. |
 | `grantId` | no | The active grant identity; a stable digest of the grant record is derived when omitted. |
 | `revision` | no | The grant revision, a non-negative integer, default 1. |
@@ -92,7 +92,9 @@ or from memory. The hash is the one the installed copy reports.
 4. The grant must exist, match the installed hash, be enabled and unexpired; a stale `grantId`, disabled or expired
    grant is refused before the target's status or any session. The request's discriminated `selection` must keep every
    granted restriction and stay within any independent dimension; empty objects, empty lists, unknown keys and dropped
-   keys are refused. Omission inherits the grant, never widens it. The supplied `cacheKey` must equal the plan's key, and
+   keys are refused. Only a grant covering every declared filter allows implicit inheritance. The pinned contract
+   requires that coverage. With a contract that accepts fewer filters, the caller must explicitly repeat the exact
+   selection on every request under such a grant. The supplied `cacheKey` must equal the plan's key, and
    an events cursor uses the contract's stored cursor record and `verifyCursorCommit`: it keeps its actual prior
    binding, carries expiry bound to the grant, persists only in the trusted host cursor store, and missing state or a
    changed binding refuses with an explicit restart.

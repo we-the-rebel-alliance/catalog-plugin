@@ -67,18 +67,33 @@ No key outside the request is allowed. A typo, or a principal, agent, actor, gra
 not a silently ignored field. The call needs the private trusted host authority provider and a verified host principal
 and tenant; a missing provider or unverified caller is `PERMISSION_DENIED` before any target status or session. `source`
 must be a source the target's own installed manifest declares in its namespace; a foreign or stale source is refused
-before any grant lookup or session. Empty, dropped, wider, legacy `scope` or partial selections and missing required
-params are refused before any target status or session.
+before any grant lookup or session. Empty or wider selections, dropped grant keys, legacy `scope` and missing
+required params are refused before any target status or session. The pinned contract requires a grant covering
+every declared filter. With a contract that supports a grant for just some filters, repeat its exact `selection`
+on every read and continuation. Never fill in the other filters on the caller's behalf.
 
 ## The answer
 
 The answer is the contract's `BrokerAnswer`:
 
 ```json
-{ "offered": true, "ok": true, "value": { "items": [], "cursor": null } }
+{
+  "offered": true,
+  "ok": true,
+  "value": {
+    "source": "notes",
+    "account": "work",
+    "owner": { "id": "acme:example" },
+    "events": [],
+    "cursor": "opaque-cursor",
+    "more": false,
+    "trust": "untrusted"
+  }
+}
 ```
 
-The `value` is the target's page or snapshot, untransformed. A refusal keeps the contract's shape:
+The `value` is the target's page or snapshot. For a snapshot with `pick`, the broker validates the full
+answer and returns only the selected fields in `data`. A refusal keeps the contract's shape:
 
 ```json
 { "offered": true, "ok": false, "code": "PERMISSION_DENIED", "message": "…", "next": "…" }
@@ -100,7 +115,7 @@ behind it. The refusal's `message` and `next` are redacted.
   manifest metadata or caller JSON; a missing, malformed or unavailable provider refuses closed.
 - The consumer's grant must be bound to the verified principal and tenant and name the source, the resolved account, the
   installed hash and the active `grantId`, and the request selection, params and cache key must stay inside the current
-  plan. Missing, stale, disabled, expired, wider, empty or partial grants and selections are refused before the target's
+  plan. Missing, stale, disabled, expired, wider, empty or incomplete grant matches are refused before the target's
   status or any session; changed or revoked authority refuses. Feed parameters are included consistently in authority
   evidence, binding and cache hashes. A declared snapshot `$me` uses typed source conditions: non-`$me` params are
   validated before status, and `$me` resolves only the verified caller's host context (or an affirmative

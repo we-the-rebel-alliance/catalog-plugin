@@ -401,6 +401,18 @@ export function optionGrantsOf(options: Readonly<Record<string, unknown>>): read
   })
 }
 
+/** Compare sets by membership. Opaque lists and scalar filters keep their exact values. */
+function scopeIdentity(scope: OptionScope, declaration: SourceItem["scope"]): string {
+  const normalised = { ...scope }
+  for (const rule of declaration?.keys ?? []) {
+    if (typeof rule !== "string" && rule.kind !== "set") continue
+    const key = typeof rule === "string" ? rule : rule.key
+    const value = scope[key]
+    if (Array.isArray(value)) normalised[key] = [...new Set<string>(value)].sort()
+  }
+  return canonicalJson(normalised)
+}
+
 /** True when every requested scope value is in the grant's scope; an absent grant scope is the whole source. */
 function scopeCovers(grant: OptionGrantSpec, scope: OptionScope | undefined, declaration: SourceItem["scope"]): boolean {
   if (grant.scope === undefined) return true
@@ -410,9 +422,12 @@ function scopeCovers(grant: OptionGrantSpec, scope: OptionScope | undefined, dec
     const rule = declaration?.keys.find((entry) => (typeof entry === "string" ? entry : entry.key) === key)
     if (typeof values === "string" || typeof granted === "string") {
       if (granted !== values) return false
-    } else if (typeof rule === "object" && (rule.kind !== "set" || !rule.independent || rule.dynamic)) {
+    } else if (typeof rule === "object" && rule.kind !== "set") {
       if (canonicalJson(granted) !== canonicalJson(values)) return false
-    } else if (values.some((value) => !granted.includes(value))) return false
+    } else {
+      if (values.some((value) => !granted.includes(value))) return false
+      if (typeof rule === "object" && (!rule.independent || rule.dynamic) && granted.some((value) => !values.includes(value))) return false
+    }
   }
   return true
 }
@@ -477,7 +492,7 @@ export function optionReadGrant(
   const whole = matching.some((grant) => grant.scope === undefined)
   const selected = whole ? undefined : matching[0]?.scope
   const values = { ...selected, ...request.scope }
-  if (!whole && matching.some((grant) => canonicalJson({ ...grant.scope, ...request.scope }) !== canonicalJson(values))) {
+  if (!whole && matching.some((grant) => scopeIdentity({ ...grant.scope, ...request.scope }, declaration) !== scopeIdentity(values, declaration))) {
     throw new RegisterError(refusal("PERMISSION_DENIED", "several granted selections match this read", "Specify the intended scope."))
   }
   // The account and operation fence uses the contract's list form. The target receives the original typed values.

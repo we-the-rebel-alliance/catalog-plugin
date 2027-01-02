@@ -54,8 +54,10 @@ host-owned spending authority and structured target evidence:
 - the trusted host authority provider returns a finite `spend.ceiling` as `{ "usd_micros": n }` or `{ "usd": n }`
   convertible exactly to whole USD micros. Without it both preview and commit refuse as `BUDGET_EXCEEDED` before any
   target status, session or plan;
-- the target preview answers a positive structured `cost` bound in the same amount shape, no greater than the current
-  ceiling. A missing, prose, zero, malformed or over-ceiling bound refuses as `BUDGET_EXCEEDED` and is never committed;
+- the target preview answers a positive structured `cost` bound no greater than the current ceiling. Target bounds
+  can include `currency: "USD"` and `kind: "bound"`, `"estimate"` or `"estimated"` as the contract permits.
+  For example, `{ "usd_micros": 61036, "kind": "bound" }` is valid. A missing, unknown, zero, malformed or
+  over-ceiling bound refuses as `BUDGET_EXCEEDED` and is never committed;
 - on the commit invocation the host authority provider returns the current `spend.ceiling` and the host-approved
   `spend.bound` for the plan, positive and no greater than the ceiling. The provider sees `invocation.phase` and
   `invocation.planId`. A missing, changed or over-ceiling authority refuses before any target status, session or
@@ -63,6 +65,8 @@ host-owned spending authority and structured target evidence:
 - the trusted host supplies a private `measureAction()` callback for the verified caller, account and action. After
   dispatch it returns `{ callID, planId, usd_micros }` from the host ledger for the exact call and target plan.
   The catalogue checks the measured amount and any optional target `result.cost` bound against both limits.
+  Only target bounds accept the optional labels. The host supplies plain amounts for its own limits and the
+  exact three fields above for the measurement.
   A target report alone cannot prove usage. Missing or malformed measurement after dispatch refuses as
   `SCHEMA_VIOLATION`; over-limit usage refuses as `BUDGET_EXCEEDED`. Both say not to retry automatically and to
   reconcile the measured usage with the target and provider before a new paid commit.
