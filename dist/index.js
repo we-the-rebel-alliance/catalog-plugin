@@ -36600,7 +36600,8 @@ function brokerReadHandler(runtime) {
         }
         if (outcome.kind === "events") {
           const nextCursor = outcome.page.cursor;
-          if (typeof nextCursor === "string" && nextCursor.length > 0) {
+          const held = outcome.page.failed?.some((entry) => !plain20(entry) || entry.kept !== true);
+          if (!held && typeof nextCursor === "string" && nextCursor.length > 0) {
             const next = plan.expiresAt === void 0 ? createCursorRecord(plan, nextCursor) : createCursorRecord(plan, nextCursor, plan.expiresAt);
             if (!next.ok) return { offered: true, ok: false, ...failureAnswer(next.failure) };
             const committed = await verifyCursorCommit({

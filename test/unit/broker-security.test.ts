@@ -916,6 +916,28 @@ test("a trusted host cursor store is required and cursor expiry is bound to the 
   assert.deepEqual(noStoreHost.counts, { status: 0, sessions: 0, calls: [], closed: 0 })
 })
 
+test("the broker issues a continuation only when the cursor retains every failed event", async () => {
+  const current = grantsFor(harbour, { grantId: "grn_harbour" })
+  const kept = { external_id: "retry", code: "UNAVAILABLE", kept: true }
+  const missing = { external_id: "missing", code: "RATE_LIMITED" }
+  for (const failed of [[missing], [kept, missing], [kept]]) {
+    const store = memoryCursorStore()
+    const { host, counts } = fakeHost(harbour, {
+      answer: () => ({ ...(harbourPage as Record<string, unknown>), events: [], cursor: "next", failed, more: false }),
+    })
+    const handlers = handlersFor(runtimeFor(host, current, { cursors: store }))
+    const base = brokerRequest(harbour, "grn_harbour", { limit: 1 })
+    const load = async (request: typeof base) => brokerAnswerOf(await handlers.broker_read?.run({ request: await sealedRequest(request, current) }, makeCall()))
+    const first = await load(base)
+    assert.equal(first.ok, true, first.ok ? "" : first.message)
+    const mayAdvance = !failed.includes(missing)
+    assert.equal(store.records.size, mayAdvance ? 1 : 0)
+    const resumed = await load({ ...base, cursor: "next" })
+    assert.equal(resumed.ok ? "ok" : resumed.code, mayAdvance ? "ok" : "CURSOR_INVALID")
+    assert.equal(counts.calls.length, mayAdvance ? 2 : 1)
+  }
+})
+
 test("a cursor keeps its actual prior binding; changed cursors and changed bindings refuse", async () => {
   let current = grantsFor(harbour, { grantId: "grn_harbour" })
   const { host, counts } = fakeHost(harbour, {

@@ -831,7 +831,9 @@ export function brokerReadHandler(runtime: HandlerRuntime): MethodHandler {
         }
         if (outcome.kind === "events") {
           const nextCursor = outcome.page.cursor
-          if (typeof nextCursor === "string" && nextCursor.length > 0) {
+          // Return the partial page, but issue no continuation past an item the source cannot retry on its own.
+          const held = outcome.page.failed?.some((entry) => !plain(entry) || entry.kept !== true)
+          if (!held && typeof nextCursor === "string" && nextCursor.length > 0) {
             const next =
               plan.expiresAt === undefined
                 ? createCursorRecord(plan, nextCursor)
