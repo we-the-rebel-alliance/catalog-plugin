@@ -2,9 +2,9 @@ name: CI
 
 # The organisation's reusable workflows, called at `master`, plus the one check the branch rule requires. `plugin` runs
 # the code gate (`npm ci`, lint, typecheck, the committed bundle, `npm test`, `plugin-kit check` and the generated docs
-# check), the site build, actionlint and the OpenCode 2.6.7 install smoke test. `docs` builds the site, `actionlint`
-# lints every workflow, `repo-check` runs the organisation's repository standards, and `brand` is this repository's own
-# guard. Every job asks for the org's public runner, `boxd-public`.
+# check), the site build (`plugin / docs` proves the OpenMono faces and asks no font host), actionlint and the OpenCode
+# 2.6.7 install smoke test. `actionlint` lints every workflow, `repo-check` runs the organisation's repository standards,
+# and `brand` is this repository's own guard. Every job asks for the org's public runner, `boxd-public`.
 #
 # The calling job is `plugin`, never `ci`: a called workflow reports its checks as `<caller> / <callee>` (`plugin / ci`),
 # and the organisation's ruleset requires a check named exactly `ci`. The top-level `ci` job below is that check: it runs
@@ -35,12 +35,6 @@ jobs:
       install: true
       opencode-version: "2.6.7"
 
-  docs:
-    name: docs
-    uses: we-the-rebel-alliance/.github/.github/workflows/reusable-docs.yml@master
-    with:
-      runner: boxd-public
-
   actionlint:
     name: actionlint
     uses: we-the-rebel-alliance/.github/.github/workflows/reusable-actionlint.yml@master
@@ -70,7 +64,7 @@ jobs:
   ci:
     name: ci
     if: always()
-    needs: [plugin, docs, actionlint, repo-check, brand]
+    needs: [plugin, actionlint, repo-check, brand]
     runs-on: boxd-public
     timeout-minutes: 5
     steps:
