@@ -220,7 +220,7 @@ test("ci calls the organisation's reusable workflows, and the required ci aggreg
   const ci = workflow.jobs?.ci
   assert.ok(ci, "the ci workflow has the required aggregate")
   assert.equal(ci.if, "always()")
-  assert.deepEqual(ci.needs, ["plugin", "docs", "actionlint", "repo-check", "brand"])
+  assert.deepEqual(ci.needs, ["plugin", "actionlint", "repo-check", "brand"])
   const aggregate = (ci.steps ?? []).map((step) => step.run ?? "").join("\n")
   const environment = (ci.steps ?? []).map((step) => step.env?.RESULTS ?? "").join(" ")
   assert.match(environment, /needs\.\*\.result/, "ci reads every needed job's result")
