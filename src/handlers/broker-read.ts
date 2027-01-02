@@ -304,9 +304,11 @@ async function readWithOptionGrants(runtime: HandlerRuntime, request: LegacyBrok
     if (effectiveScope !== undefined && compiled) {
       const scope = compiled.value.scope
       // A stock caller can select individual optional filters. Validate every selected key and its actual type.
-      const selected = scope && { ...scope, keys: scope.keys.filter(({ key }) => Object.hasOwn(effectiveScope, key)) }
+      const filters = effectiveScope
+      const selected = scope && { ...scope, keys: scope.keys.filter(({ key }) => Object.hasOwn(filters, key)) }
       const checked = resolveSelection(selected, { kind: "restricted", values: effectiveScope }, undefined)
       if (!checked.ok) return { offered: true, ok: false, ...failureAnswer(checked.failure) }
+      if (checked.value.kind === "restricted") effectiveScope = checked.value.values as OptionScope
     }
     let resolvedSince: string | undefined
     let resolvedParams: Record<string, unknown> = {}
@@ -534,6 +536,12 @@ export function brokerReadHandler(runtime: HandlerRuntime): MethodHandler {
     input: REQUEST,
     output: OBJECT,
     async run(input, call) {
+      let paidDispatch = false
+      function failed(answer: ReturnType<typeof errorAnswer>) {
+        if (!paidDispatch) return { offered: true as const, ok: false as const, ...answer }
+        const next = "Reconcile the paid read, provider usage and cursor before another dispatch."
+        return { offered: true as const, ok: false as const, code: answer.code, message: `${answer.code}: the paid read failed after dispatch. Next step: ${next}`, next }
+      }
       try {
         const request = input.request
         const useAuthority = runtime.hasAuthority === undefined ? true : runtime.hasAuthority()
@@ -816,6 +824,7 @@ export function brokerReadHandler(runtime: HandlerRuntime): MethodHandler {
           async call(callRequest) {
             dispatchId = callRequest.invocationId
             if (paid && !dispatchId) throw new RegisterError(refusal("PERMISSION_DENIED", "missing paid read invocation", "Check the read policy."))
+            paidDispatch = paid
             const callerSignal = callRequest.signal ?? call.signal
             const answer = await raceWithReadTimeout(
               (signal) => host.call({ ...callRequest, signal }),
@@ -864,24 +873,24 @@ export function brokerReadHandler(runtime: HandlerRuntime): MethodHandler {
           signal: call.signal,
         }
         const outcome = await read(readHost, readRequest)
-        if (!outcome.ok) return { offered: true, ok: false, ...failureAnswer(outcome.failure) }
+        if (!outcome.ok) return failed(failureAnswer(outcome.failure))
         const rawOwner = returnedOwnerId(hasRawAnswer ? rawAnswer : undefined)
         if (pinnedOwnerId !== undefined) {
           if (rawOwner.state === "invalid" || (rawOwner.state === "valid" && rawOwner.id !== pinnedOwnerId)) {
-            return refused(
+            return failed(refused(
               "ACCOUNT_MISMATCH",
               rawOwner.state === "invalid"
                 ? `${target.package} account ${request.account} answered with an invalid owner`
                 : `${target.package} account ${request.account} answered for a different owner`,
               "Re-read the source afresh for the current signed-in owner.",
-            )
+            ))
           }
         } else if (rawOwner.state === "invalid") {
-          return refused(
+          return failed(refused(
             "SCHEMA_VIOLATION",
             `${source.id}'s answer carries an invalid owner`,
             "Report it to the plugin's maintainers.",
-          )
+          ))
         }
         if (outcome.kind === "events") {
           const nextCursor = outcome.page.cursor
@@ -892,7 +901,7 @@ export function brokerReadHandler(runtime: HandlerRuntime): MethodHandler {
             // have authenticated usage. A caller-supplied correlation id is never a measurement key.
             const dispatched = dispatchId === undefined ? plan : { ...plan, invocationId: dispatchId }
             const next = createCursorRecord(dispatched, nextCursor, dispatched.expiresAt)
-            if (!next.ok) return { offered: true, ok: false, ...failureAnswer(next.failure) }
+            if (!next.ok) return failed(failureAnswer(next.failure))
             const committed = await verifyCursorCommit({
               authority: hostPolicy.authority,
               plan: dispatched,
@@ -900,23 +909,22 @@ export function brokerReadHandler(runtime: HandlerRuntime): MethodHandler {
               expectedPriorCursor: request.cursor ?? null,
               next: next.value,
             })
-            if (!committed.ok) return { offered: true, ok: false, ...failureAnswer(committed.failure) }
+            if (!committed.ok) return failed(failureAnswer(committed.failure))
             const store = cursorStore
             if (store === undefined) {
-              return refused("UNAVAILABLE", "the trusted host cursor store is unavailable for the next cursor", "Restart the source from the beginning; install a durable host cursor store.")
+              return failed(refused("UNAVAILABLE", "the trusted host cursor store is unavailable for the next cursor", "Restart the source from the beginning; install a durable host cursor store."))
             }
             try {
               await store.set(cursorKey(caller, cursorScope, nextCursor), committed.value)
             } catch {
-              return refused("UNAVAILABLE", "the trusted host cursor store could not save the next cursor",
-                paid ? "Reconcile the paid read and its cursor before another dispatch." : "Try again later, or restart the source from the beginning.")
+              return failed(refused("UNAVAILABLE", "the trusted host cursor store could not save the next cursor", "Try again later, or restart the source from the beginning."))
             }
           }
           return { offered: true, ok: true, value: outcome.page }
         }
         return { offered: true, ok: true, value: outcome.snapshot }
       } catch (error) {
-        return { offered: true, ok: false, ...errorAnswer(error, "Try again later; if it keeps failing, check the plugin's status.") }
+        return failed(errorAnswer(error))
       }
     },
   }

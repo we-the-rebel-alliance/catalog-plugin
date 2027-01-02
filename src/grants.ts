@@ -415,9 +415,14 @@ function scopeIdentity(scope: OptionScope, declaration: SourceItem["scope"]): st
 
 /** True when every requested scope value is in the grant's scope; an absent grant scope is the whole source. */
 function scopeCovers(grant: OptionGrantSpec, scope: OptionScope | undefined, declaration: SourceItem["scope"]): boolean {
-  if (grant.scope === undefined) return true
+  const confirmed = grant.scope
+  if (confirmed === undefined) return true
+  // A partial consent cannot imply defaults for the missing dimensions.
+  if (declaration && declaration.keys.some((rule) => !Object.hasOwn(confirmed, typeof rule === "string" ? rule : rule.key))) {
+    return scope !== undefined && scopeIdentity(scope, declaration) === scopeIdentity(confirmed, declaration)
+  }
   for (const [key, values] of Object.entries(scope ?? {})) {
-    const granted = grant.scope[key]
+    const granted = confirmed[key]
     if (granted === undefined) return false
     const rule = declaration?.keys.find((entry) => (typeof entry === "string" ? entry : entry.key) === key)
     if (typeof values === "string" || typeof granted === "string") {
@@ -426,7 +431,7 @@ function scopeCovers(grant: OptionGrantSpec, scope: OptionScope | undefined, dec
       if (canonicalJson(granted) !== canonicalJson(values)) return false
     } else {
       if (values.some((value) => !granted.includes(value))) return false
-      if (typeof rule === "object" && (!rule.independent || rule.dynamic) && granted.some((value) => !values.includes(value))) return false
+      if ((typeof rule !== "object" || rule.independent !== true || rule.dynamic) && granted.some((value) => !values.includes(value))) return false
     }
   }
   return true

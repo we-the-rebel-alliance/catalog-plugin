@@ -141,8 +141,10 @@ failed after starting.
 
 With a host authority, the commit of an action whose effects include `spend` is dispatched only after the provider
 supplies the current ceiling and the host-approved bound for that plan, with the bound positive and no greater than the
-ceiling. The target's commit answer must carry structured measured USD usage in `result.cost`, as `{ "usd_micros": n }`
-or `{ "usd": n }` convertible exactly to whole micros, no greater than the approved bound and current ceiling. Missing or
+ceiling. The host ledger must independently return `{ callID, planId, usd_micros }` for this dispatch. The
+target's optional `result.cost` cannot replace that measurement. Both amounts must fit the approved bound and
+current ceiling. The catalogue rechecks the caller, account, grant and limits for the target session before
+dispatch and at delivery. Missing or
 unconvertible usage refuses as `SCHEMA_VIOLATION`; usage over the bound or ceiling refuses as `BUDGET_EXCEEDED`. Those
 post-dispatch refusals say not to retry automatically and to reconcile with the provider, because the outcome may be
 uncertain. The target plugin and executing host own the plan, confirmation, provider call, replay protection and

@@ -64,12 +64,17 @@ host-owned spending authority and structured target evidence:
   dispatch;
 - the trusted host supplies a private `measureAction()` callback for the verified caller, account and action. After
   dispatch it returns `{ callID, planId, usd_micros }` from the host ledger for the exact call and target plan.
-  The catalogue checks the measured amount and any optional target `result.cost` bound against both limits.
-  Only target bounds accept the optional labels. The host supplies plain amounts for its own limits and the
+  The catalogue checks the measured amount and any optional target `result.cost` against both limits.
+  The target can report a bound or, with a contract that supports it, label a commit amount `measured`, `actual`
+  or `usage`. The host supplies plain amounts for its own limits and the
   exact three fields above for the measurement.
   A target report alone cannot prove usage. Missing or malformed measurement after dispatch refuses as
   `SCHEMA_VIOLATION`; over-limit usage refuses as `BUDGET_EXCEEDED`. Both say not to retry automatically and to
   reconcile the measured usage with the target and provider before a new paid commit.
+
+Managed previews and commits resolve the account before the second grant check. The host sees the target session
+at dispatch and delivery. A change of caller, account, grant coverage or spending limits stops the call or
+withholds the result. If the commit was dispatched, reconcile it before taking further action.
 
 The catalogue declares no price of its own and converts only exact USD amounts. The target plugin and executing host
 own the plan, the person's confirmation, the provider call, duplicate-dispatch protection and authoritative measurement;

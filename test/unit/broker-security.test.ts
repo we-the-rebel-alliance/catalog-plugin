@@ -772,6 +772,36 @@ test("the broker checks exact host-approved parameter values alongside the capab
   }
 })
 
+test("shared read policy isolates concurrent prices and releases unused quotes", async () => {
+  const { authority } = catalogReadPolicy({
+    target: harbour,
+    invocation: { sessionID: "test", callID: "consumer", messageID: "message", agent: "build", door: "rpc", traceparent: "", consumer: "viewer-a", package: harbour.package },
+    clock: () => NOW,
+    authority: ({ usageInvocationId: id }) => ({
+      principal: VERIFIED_CALLER, grants: grantsFor(harbour),
+      destination: { id: "personal", kind: "personal", authorized: true },
+      ...(id === undefined ? {} : {
+        readUsage: { invocationId: id, usd_micros: 1000 },
+        readUnitPrices: { invocationId: id === "wrong" ? "foreign" : id, units: [{ per: "call", usd: 0.001 }] },
+      }),
+    }),
+  })
+  const results = await Promise.all(["a", "b", "unused", "wrong"].map((usageInvocationId) => authority.resolve({
+    check: "delivery", plugin: harbour.manifest.plugin.name, package: harbour.package, version: harbour.version, manifestHash: harbour.hash,
+    consumer: "viewer-a", account: "work", source: "harbour.notes", grantId: "grn_active", usageInvocationId,
+  })))
+  assert.ok(results.every((result) => result.ok))
+  // 0.8.3 does not declare the newer optional hook.
+  const { unitPrices } = authority as typeof authority & { unitPrices(id: string): { invocationId: string } | undefined }
+  for (const id of ["a", "b"]) {
+    assert.equal(unitPrices(id)?.invocationId, id)
+    assert.equal(unitPrices(id), undefined)
+  }
+  assert.equal(unitPrices("foreign"), undefined)
+  await new Promise<void>((resolve) => setImmediate(resolve))
+  assert.equal(unitPrices("unused"), undefined)
+})
+
 test("the broker settles paid pages and verifies the cursor against the actual target dispatch", async () => {
   const cost = { class: "metered" as const, units: [{ per: "call", usd: 0.001 }] }
   const paidManifest = { ...harbour.manifest, sources: harbour.manifest.sources.map((source) => ({ ...source, cost })) }
@@ -779,7 +809,7 @@ test("the broker settles paid pages and verifies the cursor against the actual t
   const grants = grantsFor(target)
   const readCost = { bound: { usd_micros: 2_000 }, ceiling: { usd_micros: 3_000 } }
   const destination = { id: "personal", kind: "personal" as const, authorized: true }
-  for (const mode of ["ok", "missing bound", "changed bound", "missing usage", "wrong dispatch", "over limit", "wrong cursor proof", "foreign input"]) {
+  for (const mode of ["ok", "missing bound", "changed bound", "missing usage", "wrong dispatch", "over limit", "wrong cursor proof", "foreign input", "owner mismatch", "thrown"]) {
     const cursors = memoryCursorStore()
     let stored = 0
     let outer: string | undefined
@@ -789,6 +819,7 @@ test("the broker settles paid pages and verifies the cursor against the actual t
     const catalogue = fakeHost(target, {
       answer(request) {
         dispatched = request.invocationId as string
+        if (mode === "thrown") throw Object.assign(new Error("Try again later"), { retryAfterSec: 5 })
         return { ...(harbourPage as object), cost: { units: [{ per: "call", count: 1 }] } }
       },
     })
@@ -801,6 +832,7 @@ test("the broker settles paid pages and verifies the cursor against the actual t
         principal: VERIFIED_CALLER,
         grants,
         destination,
+        ...(mode === "owner mismatch" ? { readOwnerId: "different-owner" } : {}),
         cursors: {
           get: (key) => cursors.get(key),
           set(key, record) {
@@ -818,6 +850,7 @@ test("the broker settles paid pages and verifies the cursor against the actual t
       target,
       authority: (query) => ({
         principal: VERIFIED_CALLER, grants, destination, readCost,
+        ...(mode === "owner mismatch" ? { readOwnerId: "different-owner" } : {}),
         ...(query.usageInvocationId === undefined ? {} : { readUsage: { invocationId: query.usageInvocationId, usd_micros: 1_000 } }),
       }),
       invocation: { sessionID: "test", callID: "consumer", messageID: "message", agent: "build", door: "rpc", traceparent: "", consumer: "viewer-a", package: target.package },
@@ -845,6 +878,12 @@ test("the broker settles paid pages and verifies the cursor against the actual t
     assert.equal(stored, mode === "ok" ? 1 : 0, mode)
     assert.equal(catalogue.counts.calls.length, ["missing bound", "changed bound", "foreign input"].includes(mode) ? 0 : 1, mode)
     if (dispatched) {
+      if (brokerResult && !brokerResult.ok) {
+        assert.match(brokerResult.next ?? "", /reconcile/i)
+        assert.doesNotMatch(brokerResult.message, /try again|re-read|retry/i)
+        assert.equal(brokerResult.retryAfterSec, undefined)
+        if (mode === "owner mismatch") assert.equal(brokerResult.code, "ACCOUNT_MISMATCH")
+      }
       assert.notEqual(dispatched, outer)
       assert.equal(booked, dispatched)
     }

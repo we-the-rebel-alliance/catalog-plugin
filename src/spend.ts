@@ -8,7 +8,7 @@
  * never invents a price, ceiling or usage. Absent, unconvertible, over-limit or changed evidence refuses before the paid
  * call, or is reported as uncertain without inviting a retry after dispatch.
  */
-import { parseCostBoundMicros } from "@we-the-rebel-alliance/plugin-contract/execution"
+import { parseCostBoundMicros, parseMeasuredAmountMicros } from "@we-the-rebel-alliance/plugin-contract/execution"
 import type { ActionItem } from "@we-the-rebel-alliance/plugin-contract/manifest"
 import { refusal, RegisterError } from "@we-the-rebel-alliance/plugin-contract/register"
 
@@ -239,15 +239,16 @@ export function checkPreviewBound(cost: unknown, ceilingUsdMicros: number, actio
   return { ok: true, value: parsed.micros }
 }
 
-/** An optional target cost is an upper bound. Only the host ledger supplies a measurement. */
+/** A target may report a bound or usage. Only the host ledger supplies a measurement. */
 export function checkCommitBound(cost: unknown, boundUsdMicros: number, ceilingUsdMicros: number, actionId: string): SpendCheck<number> {
-  const parsed = parseCostBoundMicros(cost)
+  const bound = parseCostBoundMicros(cost)
+  const parsed = bound.ok ? bound : parseMeasuredAmountMicros(cost)
   if (!parsed.ok) {
     return {
       ok: false,
       problem: {
         code: "SCHEMA_VIOLATION",
-        what: `${actionId} has an invalid USD bound: ${parsed.what}`,
+        what: `${actionId} has an invalid USD cost report: ${parsed.what}`,
         next: "Do not retry automatically; reconcile the target's measured usage with the provider before starting a new paid action commit.",
       },
     }

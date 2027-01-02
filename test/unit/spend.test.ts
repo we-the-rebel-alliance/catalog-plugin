@@ -463,6 +463,77 @@ test("paid commit needs the host-approved bound and current ceiling before statu
   }
 })
 
+test("managed actions recheck the resolved account, grants and ceiling in the actual session through delivery", async () => {
+  for (const phase of ["preview", "commit"]) for (const checkpoint of ["dispatch", "delivery"]) {
+    for (const change of ["grant", "ceiling", "account"]) {
+      const fake = fakeHost()
+      const seen: HostInvocation[] = []
+      const measured: HostInvocation[] = []
+      const runtime = runtimeFor(fake.host, grantsFor("costly.paid"))
+      const handlers = handlersFor({
+        ...runtime,
+        authority(invocation) {
+          seen.push(invocation)
+          const changed = invocation.check === checkpoint
+          return {
+            principal: VERIFIED_CALLER,
+            destination: { id: "personal", kind: "personal", authorized: true },
+            grants: changed && change === "grant" ? [] : grantsFor("costly.paid").map((grant) =>
+              changed && change === "account" ? { ...grant, account: "other" } : grant),
+            spend: { ceiling: changed && change === "ceiling" ? { usd_micros: 25000 } : CEILING, bound: APPROVED_BOUND },
+            measureAction() {
+              measured.push(invocation)
+              return { planId: "plan-paid", callID: "call", usd_micros: 3000 }
+            },
+          }
+        },
+      })
+      const commit = phase === "commit"
+      const request = actionRequest("costly.paid", commit ? { planId: "plan-paid", grant: "signed" } : { input: { text: "paid" } })
+      const error = await failureOf(call(commit ? handlers.broker_act_commit : handlers.broker_act, request))
+      assert.equal(seen[1]?.account, "default")
+      assert.deepEqual(seen.slice(2).map(i => [i.check, i.account, i.targetSessionID]),
+        (checkpoint === "delivery" ? ["dispatch", "delivery"] : ["dispatch"]).map(check => [check, "default", "ses_spend_1"]))
+      assert.equal(fake.counts.closed, 1)
+      assert.equal(fake.counts.calls.length, checkpoint === "delivery" ? 1 : 0)
+      assert.deepEqual(measured.map(i => i.check), commit && checkpoint === "delivery" ? ["dispatch"] : [])
+      if (commit && checkpoint === "delivery") assert.match(error.message, /Do not retry automatically.*reconcile/i)
+    }
+  }
+})
+
+test("managed actions bypass cached status when the granted alias disappears", async () => {
+  for (const stage of ["dispatch", "delivery"]) {
+    const fake = fakeHost()
+    const handlers = handlersFor(runtimeFor({
+      ...fake.host,
+      async status(request) {
+        if (request.signal && (stage === "dispatch" || fake.counts.closed)) return { accounts: [{ alias: "other" }] }
+        return fake.host.status(request)
+      },
+    }, grantsFor("costly.free")))
+    const error = await failureOf(call(handlers.broker_act_commit, actionRequest("costly.free", { planId: "plan-free", grant: "signed" })))
+    assert.equal(fake.counts.calls.length, stage === "dispatch" ? 0 : 1)
+    assert.equal(fake.counts.closed, 1)
+    if (stage === "delivery") assert.match(error.message, /Do not retry automatically.*reconcile/i)
+  }
+})
+
+test("commit usage labels remain subject to both the limit and independent host measurement", async () => {
+  for (const kind of ["actual", "usage", "measured"]) for (const mode of ["valid", "missing", "over"]) {
+    const cost = { kind, usd_micros: mode === "over" ? 20001 : 123, currency: "USD" }
+    const fake = fakeHost({ commitAnswer: { trust: "untrusted", output: { text: "paid" }, cost } })
+    const handlers = handlersFor(runtimeFor(fake.host, grantsFor("costly.paid"), {
+      spend: { ceiling: CEILING, bound: APPROVED_BOUND },
+      measure: () => mode === "missing" ? undefined : { planId: "plan-paid", callID: "call", usd_micros: 3000 },
+    }))
+    const result = call(handlers.broker_act_commit, actionRequest("costly.paid", { planId: "plan-paid", grant: "signed" }))
+    if (mode === "valid") assert.deepEqual((await result as { result: { cost: unknown } }).result.cost, cost)
+    else assert.match((await failureOf(result)).message, mode === "over" ? /BUDGET_EXCEEDED/ : /no trusted measurement/)
+    assert.equal(fake.counts.calls.length, 1)
+  }
+})
+
 test("the target's reported cost cannot replace a trusted measurement of this exact paid commit", async () => {
   for (const measure of [
     null,

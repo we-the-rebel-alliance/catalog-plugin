@@ -108,9 +108,10 @@ or from memory. The hash is the one the installed copy reports.
    commit enforce the same grant binding, enabled state and expiry before any target status or session.
 
 On stock OpenCode, `options.grants` accepts exact strings and non-empty lists of strings in `scope`.
-One grant without a scope covers the whole source. A restricted request inherits any omitted keys from
-one matching grant. When several different restrictions match, supply enough keys to identify the intended
-selection. The broker never combines filters from two grants.
+One grant without a scope covers the whole source. A restricted request may inherit omitted keys from
+one matching grant covering every declared filter. For a grant with fewer keys, supply exactly those keys
+and values. A bare string key requires the same set. Only an explicitly independent static set allows
+a subset under a complete grant. The broker never combines filters from two grants.
 
 ## Refusals
 

@@ -214,7 +214,8 @@ test("optionReadGrant refuses missing source, other consumer, other manifest, ot
   assert.equal(errorCode(() => optionReadGrant(grants, { consumer: "decisions", source: "harbour.notes", account: "work", manifestHash: HASH_A, scope: { spaces: ["s3"] } }, NOW)), "PERMISSION_DENIED")
   assert.equal(errorCode(() => optionReadGrant(grants, { consumer: "decisions", source: "harbour.notes", account: "work", manifestHash: HASH_A, scope: { extra: ["x"] } }, NOW)), "PERMISSION_DENIED")
   // Narrowing one key preserves the other granted restriction.
-  const narrowed = optionReadGrant(grants, { consumer: "decisions", source: "harbour.notes", account: "work", manifestHash: HASH_A, scope: { spaces: ["s1"] } }, NOW)
+  const narrowed = optionReadGrant(grants, { consumer: "decisions", source: "harbour.notes", account: "work", manifestHash: HASH_A, scope: { spaces: ["s1"] } }, NOW,
+    { keys: [{ key: "spaces", kind: "set", independent: true, describe: "Spaces." }, "channels"], describe: "Filters." })
   assert.deepEqual(narrowed.effectiveScope, { spaces: ["s1"], channels: ["c1"] })
   // An empty scope object never drops the granted restriction.
   const emptyScope = optionReadGrant(grants, { consumer: "decisions", source: "harbour.notes", account: "work", manifestHash: HASH_A, scope: {} }, NOW)
@@ -224,6 +225,16 @@ test("optionReadGrant refuses missing source, other consumer, other manifest, ot
   assert.equal(errorCode(() => precheckOptionReadGrant(grants, { consumer: "decisions", source: "harbour.notes", manifestHash: HASH_B }, NOW)), "PERMISSION_DENIED")
   assert.equal(errorCode(() => precheckOptionReadGrant(grants, { consumer: "disabled-app", source: "harbour.notes", manifestHash: HASH_A }, NOW)), "SOURCE_DISABLED")
   assert.equal(errorCode(() => precheckOptionReadGrant(grants, { consumer: "expired-app", source: "harbour.notes", manifestHash: HASH_A }, NOW)), "PERMISSION_DENIED")
+})
+
+test("incomplete grants require explicit exact consent even for independent sets", () => {
+  const base = { consumer: "decisions", source: "harbour.notes", account: "work", manifestHash: HASH_A }
+  const grant = { ...base, scope: { spaces: ["a", "b"] } }
+  const declaration = { keys: [{ key: "spaces", kind: "set" as const, independent: true, describe: "Spaces." }, "channels"], describe: "Filters." }
+  for (const request of [base, { ...base, scope: {} }, { ...base, scope: { spaces: ["a"] } }]) {
+    assert.equal(errorCode(() => optionReadGrant([grant], request, NOW, declaration)), "PERMISSION_DENIED")
+  }
+  assert.deepEqual(optionReadGrant([grant], grant, NOW, declaration).effectiveScope, grant.scope)
 })
 
 test("equivalent sets have one meaning for matching and inheritance, even when narrowing is forbidden", () => {
@@ -238,6 +249,20 @@ test("equivalent sets have one meaning for matching and inheritance, even when n
       assert.equal(errorCode(() => optionReadGrant([grant], { ...base, scope: { spaces } }, NOW, declaration)), "PERMISSION_DENIED")
     }
   }
+})
+
+test("stock set cardinality and dispatch use the same unique members", async () => {
+  const keys = [{ key: "spaces", kind: "set" as const, independent: true, cardinality: { min: 2, max: 2 }, describe: "Two spaces." }]
+  const sources = harbour.manifest.sources.map((s) => ({ ...s, scope: { keys, describe: "Spaces." } }))
+  const f = fakeHost({ ...harbour, manifest: { ...harbour.manifest, sources } })
+  const grants = optionGrantsOf({ grants: [{ consumer: "decisions", source: "harbour.notes", account: "work", manifestHash: harbour.hash, scope: { spaces: ["a", "b"] } }] })
+  const broker = handlersFor(runtimeFor(f.host, grants)).broker_read
+  assert.ok(broker)
+  for (const spaces of [["a", "a"], ["b", "a", "b"]]) {
+    const answer = await broker.run({ request: harbourReadRequest({ scope: { spaces } }) }, makeCall()) as { ok: boolean }
+    assert.equal(answer.ok, spaces.includes("b"))
+  }
+  assert.deepEqual(f.counts.calls.map((call) => call.scope), [{ spaces: ["a", "b"] }])
 })
 
 test("stock grants preserve exact query strings, scalar order and opaque arrays through dispatch", async () => {
@@ -359,16 +384,16 @@ test("broker_read serves base requests via options.grants and refuses every unau
     ],
   })
 
-  // Allowed read with narrowed scope and cursor passes through cleanly.
+  // Bare keys require exact set membership and dispatch sorted unique values.
   const okHost = fakeHost(harbour)
   const okAnswer = (await handlersFor(runtimeFor(okHost.host, grants)).broker_read?.run(
-    { request: harbourReadRequest({ scope: { spaces: ["s1"] }, cursor: "cur_1" }) },
+    { request: harbourReadRequest({ scope: { spaces: ["s2", "s1", "s2"] }, cursor: "cur_1" }) },
     makeCall(),
   )) as { readonly offered: boolean; readonly ok: boolean; readonly value?: unknown }
   assert.equal(okAnswer.offered, true)
   assert.equal(okAnswer.ok, true, JSON.stringify(okAnswer))
   assert.equal(okHost.counts.calls.length, 1)
-  assert.deepEqual(okHost.counts.calls[0]?.scope, { spaces: ["s1"] })
+  assert.deepEqual(okHost.counts.calls[0]?.scope, { spaces: ["s1", "s2"] })
   assert.equal(okHost.counts.calls[0]?.cursor, "cur_1")
   assert.equal(okHost.counts.closed, okHost.counts.sessions)
 
@@ -395,6 +420,7 @@ test("broker_read serves base requests via options.grants and refuses every unau
   // Account and scope refusals stop before any session opens.
   for (const [label, request] of [
     ["other account", harbourReadRequest({ account: "personal" })],
+    ["bare subset", harbourReadRequest({ scope: { spaces: ["s1"] } })],
     ["widened scope", harbourReadRequest({ scope: { spaces: ["s3"] } })],
   ] as const) {
     const f = fakeHost(harbour)

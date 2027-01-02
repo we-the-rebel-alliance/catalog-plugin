@@ -234,10 +234,14 @@ export function catalogReadPolicy(options: {
   const { target, authority: hostAuthority, invocation, clock } = options
   const packageHash = packageHashOf(target)
   const consent = consentHash(target.manifest)
-  let quote: HostAuthorityGrant["readUnitPrices"]
+  const quotes = new Map<string, NonNullable<HostAuthorityGrant["readUnitPrices"]>>()
   const authority = {
     now: (): Date => new Date(clock()),
-    unitPrices: (id: string) => quote?.invocationId === id ? quote : undefined,
+    unitPrices(id: string) {
+      const quote = quotes.get(id)
+      quotes.delete(id)
+      return quote
+    },
     async resolve(query: ReadAuthorityQuery): Promise<ReadAuthorityResult> {
       if (
         query.plugin !== target.manifest.plugin.name ||
@@ -257,7 +261,6 @@ export function catalogReadPolicy(options: {
         ...(session === undefined ? {} : { targetSessionID: session }),
       })
       if (!resolved.ok) return resolved
-      if (query.usageInvocationId !== undefined) quote = structuredClone(resolved.value.readUnitPrices)
       const { caller, grants, destination, feedParameters, authorities } = resolved.value
       if (query.destinationId !== undefined && query.destinationId !== destination.id) {
         return { ok: false, code: "PERMISSION_DENIED", what: "the read authority is for another destination", next: "Read in the authorised destination." }
@@ -339,6 +342,20 @@ export function catalogReadPolicy(options: {
         ...(resolved.value.readCost === undefined ? {} : { cost: resolved.value.readCost }),
         ...(query.usageInvocationId === undefined || resolved.value.readUsage === undefined ? {} : { usage: resolved.value.readUsage }),
         ...(grant.expiresAt === undefined ? {} : { expiresAt: grant.expiresAt }),
+      }
+      const id = query.usageInvocationId
+      if (id !== undefined) {
+        quotes.delete(id)
+        const prices = resolved.value.readUnitPrices
+        if (prices?.invocationId === id && evidence.usage?.invocationId === id) {
+          const quote = structuredClone(prices)
+          quotes.set(id, quote)
+          // Settlement consumes the quote synchronously after resolution. Discard unused
+          // quotes (including on older contracts without unitPrices) on the next turn.
+          setImmediate(() => {
+            if (quotes.get(id) === quote) quotes.delete(id)
+          }).unref()
+        }
       }
       return { ok: true, evidence }
     },
