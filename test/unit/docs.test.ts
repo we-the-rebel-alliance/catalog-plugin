@@ -133,6 +133,25 @@ test("the docs site is Material, pinned and complete", () => {
   assert.deepEqual(docPages().filter((page) => !listed.has(page)), [], "every docs page is in the nav")
 })
 
+test("llms.txt covers every built route and every link resolves", () => {
+  const text = read("docs/llms.txt")
+  assert.ok(text.startsWith("# Catalogue\n"), "docs/llms.txt names the Catalogue")
+  const links = [...text.matchAll(/\]\(([^)\s]+)\)/g)].map((match) => match[1] ?? "")
+  const config = parse(read("mkdocs.yml"), { logLevel: "error" }) as { nav?: unknown }
+  for (const page of navPages(config.nav)) {
+    const route = page === "index.md" ? "./" : page.replace(/\.md$/, "/")
+    assert.ok(links.includes(route), `docs/llms.txt links the built route ${route}`)
+  }
+  const resolves = (link: string): boolean => {
+    if (/^[a-z][a-z0-9+.-]*:/i.test(link)) return true
+    const path = link.split("#", 1)[0] ?? ""
+    if (path === "./") return existsSync(join(root, "docs", "index.md"))
+    const source = path.replace(/^\.\//, "").replace(/\/$/, "")
+    return existsSync(join(root, "docs", `${source}.md`)) || existsSync(join(root, "docs", source, "index.md"))
+  }
+  for (const link of links) assert.ok(resolves(link), `docs/llms.txt link ${link} resolves to a docs page`)
+})
+
 test("the site carries OpenMono and Inter itself, and asks no font host", () => {
   const config = parse(read("mkdocs.yml"), { logLevel: "error" }) as { theme?: { font?: unknown } }
   assert.equal(config.theme?.font, false, "the theme's own font loader is off")
@@ -214,8 +233,18 @@ test("ci calls the organisation's reusable workflows, and the required ci aggreg
 
   const repository = workflow.jobs?.["repo-check"]
   assert.ok(repository, "the ci workflow runs the organisation's repository check")
-  assert.equal(repository.uses, "we-the-rebel-alliance/.github/.github/workflows/reusable-repository-check.yml@master")
-  assert.deepEqual(repository.with, { runner: "boxd-public", kind: "plugin" })
+  assert.equal(
+    repository.uses,
+    "we-the-rebel-alliance/.github/.github/workflows/reusable-repository-check-v2.yml@1d5cdcc4ce63e6419b3a53ed2f0ce13aa1f173d1",
+    "the repository check uses the pinned v2 workflow",
+  )
+  assert.deepEqual(repository.with, {
+    runner: "boxd-public",
+    kind: "plugin",
+    scripts_ref: "1d5cdcc4ce63e6419b3a53ed2f0ce13aa1f173d1",
+    check_site_assets: true,
+    check_llms: true,
+  })
 
   const ci = workflow.jobs?.ci
   assert.ok(ci, "the ci workflow has the required aggregate")

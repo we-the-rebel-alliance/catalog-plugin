@@ -1,0 +1,42 @@
+# Catalogue
+
+> One trusted door for apps that cannot read the disk: an OpenCode plugin on `plugin-contract` v0.8.3 that lists installed plugins with validated manifests and status, brokers a consumer's fenced source read, previews an action and commits its plan under a host-signed grant.
+
+## Core repository files
+
+- [AGENTS.md](https://github.com/we-the-rebel-alliance/catalog-plugin/blob/master/AGENTS.md): repository rules, layout, suites and verification commands for agents.
+- [README.md](https://github.com/we-the-rebel-alliance/catalog-plugin/blob/master/README.md): contract summary, installation, capabilities, errors and documentation index.
+- [CONTRIBUTING.md](https://github.com/we-the-rebel-alliance/catalog-plugin/blob/master/CONTRIBUTING.md): prerequisites, change rules and pull request checks.
+- [Agent skill](https://github.com/we-the-rebel-alliance/catalog-plugin/blob/master/skills/catalog/SKILL.md): the `catalog` skill registered in OpenCode.
+- [LICENSE](https://github.com/we-the-rebel-alliance/catalog-plugin/blob/master/LICENSE): MIT licence text.
+- [NOTICE](https://github.com/we-the-rebel-alliance/catalog-plugin/blob/master/NOTICE): bundled packages and third-party notices.
+
+## Getting started
+
+- [Overview](./): what the Catalogue does, who it serves and where to start.
+- [Installation](getting-started/installation/): OpenCode 2.6.7 requirements and installing the released plugin.
+- [Quick start](getting-started/quickstart/): list the installed set, authorise through the trusted host, read a plugin and preview an action.
+
+## Guides
+
+- [Grant a consumer](guides/grant-a-consumer/): grant fields, adding an entry in `options.grants` and the trusted host authority provider.
+- [Read a plugin](guides/read-a-plugin/): the `broker_read` request, selection and scope rules, cached answers and the `BrokerAnswer` refusal shape.
+- [Commit an action](guides/commit-an-action/): preview with `broker_act`, commit with `broker_act_commit`, plan ids, access levels and paid-action bounds.
+- [Watch the installed set](guides/watch-the-installed-set/): the `rpc.catalog.changed` event, its `catalog.list` capability and what it does not say.
+
+## Reference
+
+- [Contract](reference/contract/): product boundaries, published release artefacts and consumed dependencies.
+- [Capabilities](capabilities/): the five manifest methods, empty sources and actions, `rpc.catalog.changed` and per-method behaviour.
+- [Configuration](configuration/): access levels, broker read timeout, automatic read grants and explicit consumer grants.
+- [Accounts](accounts/): the catalogue declares no accounts, provider sign-in or endpoint; an account on a broker request names the target plugin's alias.
+- [Errors](reference/errors/): the contract's error codes, redacted refusals and the catalogue's own refusal shapes.
+- [Automations](automations/): no event sources or stored cursors; polling `rpc.catalog.changed` and re-reading `catalog.list`.
+
+## Development
+
+- [Architecture](development/architecture/): source layers, the full call path, the OpenCode `ReadHost` adapter, host authority, policy checks and installed-set watching.
+- [Security](development/security/): what leaves the machine, credentials, grants and confirmation, untrusted data, redaction and reporting.
+- [Testing](development/testing/): Node 24 unit, host and pack suites, the docs test and the local site build.
+- [CI](development/ci/): the reusable plugin workflow, repository check, brand guard, aggregate `ci` and docs publishing.
+- [Release](development/release/): version preparation, annotated tag, pinned release workflow, published assets and tag installation.

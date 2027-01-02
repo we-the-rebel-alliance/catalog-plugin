@@ -2,9 +2,10 @@
 
 Every job runs on the organisation's own runners. This repository is public, so its jobs use `boxd-public`. The CI,
 docs and release workflows are thin callers of the organisation's reusable workflows in
-[`we-the-rebel-alliance/.github`](https://github.com/we-the-rebel-alliance/.github); the CI and docs workflows follow
-its reviewed `master`, and the release workflow is pinned to the commit this repository reviewed. The plugin caller
-passes OpenCode 2.6.7. They run the same steps locally: `npm ci --ignore-scripts && npm run check`.
+[`we-the-rebel-alliance/.github`](https://github.com/we-the-rebel-alliance/.github); the plugin, actionlint and docs
+calls follow its reviewed `master`, and the repository check and release workflow are pinned to the commits this
+repository reviewed. The plugin caller passes OpenCode 2.6.7. They run the same steps locally:
+`npm ci --ignore-scripts && npm run check`.
 
 ## `ci.yml`
 
@@ -15,9 +16,9 @@ rule requires.
 |---|---|
 | `plugin` | Calls `reusable-plugin-ci.yml` with `install: true` and `opencode-version: "2.6.7"`. Its `check` job runs `npm ci --ignore-scripts`, lint, typecheck, the bundle and the committed-bundle diff, `npm test`, `npm run test:pack`, `plugin-kit check` and `plugin-kit docs --check`; its `docs` job builds the site; its `actionlint` job lints every workflow; its `install` job installs the pushed commit with OpenCode 2.6.7 in an isolated `HOME`. |
 | `actionlint` | Calls `reusable-actionlint.yml`: every workflow, with the organisation's runner labels. |
-| `repo-check` | Calls `reusable-repository-check.yml` with `kind: plugin`: the organisation's repository standards. |
+| `repo-check` | Calls `reusable-repository-check-v2.yml` at its pinned commit with `scripts_ref`, `kind: plugin`, `check_site_assets: true` and `check_llms: true`: the organisation's repository standards, self-hosted site asset verification and `llms.txt` publication. |
 | `brand` | `node scripts/brand-guard.ts`: no runtime file names a product brand outside its empty allowlist. |
-| `ci` | The required aggregate. It runs with `if: always()` and fails unless `plugin`, `docs`, `actionlint`, `repo-check` and `brand` all succeeded. |
+| `ci` | The required aggregate. It runs with `if: always()` and fails unless `plugin`, `actionlint`, `repo-check` and `brand` all succeeded. |
 
 The calling job is `plugin`, never `ci`: a called workflow reports its checks as `<caller> / <callee>` (`plugin / check`,
 `plugin / ci`). The top-level `ci` job is the check the organisation's ruleset requires, and it needs every other job in
