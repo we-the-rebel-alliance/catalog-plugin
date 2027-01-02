@@ -235,13 +235,13 @@ test("ci calls the organisation's reusable workflows, and the required ci aggreg
   assert.ok(repository, "the ci workflow runs the organisation's repository check")
   assert.equal(
     repository.uses,
-    "we-the-rebel-alliance/.github/.github/workflows/reusable-repository-check-v2.yml@1d5cdcc4ce63e6419b3a53ed2f0ce13aa1f173d1",
+    "we-the-rebel-alliance/.github/.github/workflows/reusable-repository-check-v2.yml@9574e8f84a89706c8837fd6efa4919635d5bcb3a",
     "the repository check uses the pinned v2 workflow",
   )
   assert.deepEqual(repository.with, {
     runner: "boxd-public",
     kind: "plugin",
-    scripts_ref: "1d5cdcc4ce63e6419b3a53ed2f0ce13aa1f173d1",
+    scripts_ref: "9574e8f84a89706c8837fd6efa4919635d5bcb3a",
     check_site_assets: true,
     check_llms: true,
   })
