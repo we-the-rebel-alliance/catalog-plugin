@@ -8,9 +8,23 @@ the actual invocation. The catalogue never
 reads the target's private files itself: it calls the target's declared method in a session fenced by the person's
 grant.
 
+## Stock OpenCode
+
+With `options.grants`, pass `consumer`, `package`, `version`, `manifestHash`, `source` and the target
+`account` when needed. Omit the managed `grantId`, `selection`, `sourceInput`, `invocationId` and `cacheKey`.
+For example, `scope: { query: "label:work", order: "newest" }` passes two exact strings to a source that
+declares those filters. A set of identifiers uses a list. A query keeps its whitespace and an opaque list
+keeps its order. Snapshot parameters bound to an inherited filter must match it.
+
+Start a historical feed with `since`. Save the returned cursor with the accepted data, then send only the
+cursor on subsequent calls. Poll again from the last cursor after `more: false`. If any failed item lacks
+`kept: true`, retain the previous cursor. This route uses local source consent and target permissions.
+It supplies no managed usage proof or durable cursor store.
+
 ## The request
 
-Put the contract's `BrokerRequest` inside `request`:
+With a trusted host, put the contract's `BrokerRequest` inside `request`. This example is the RPC envelope.
+An HTTP client sends the envelope as the value of the outer `input` field.
 
 ```json
 {
@@ -26,8 +40,7 @@ Put the contract's `BrokerRequest` inside `request`:
       "grantId": "grn_notes_read",
       "selection": { "kind": "restricted", "values": { "spaces": ["space-research"] } },
       "cacheKey": "sha256:…",
-      "cursor": "<optional cursor>",
-      "since": "<optional instant>",
+      "since": "2026-12-01T00:00:00.000Z",
       "limit": 20
     }
   }
@@ -45,6 +58,8 @@ Put the contract's `BrokerRequest` inside `request`:
 | `grantId` | yes | The active grant identity; a stale or unknown id is `PERMISSION_DENIED`. |
 | `selection` | yes | The canonical `{ "kind": "whole" }` or `{ "kind": "restricted", "values": … }` selection; it must stay inside the grant and keep every restriction. |
 | `cacheKey` | yes | The `sha256:…` cache partition key the current plan derives; a mismatched key or cached answer refuses. |
+| `invocationId` | paid reads | The consumer's correlation id. The catalogue creates a separate target invocation for each dispatch. |
+| `sourceInput` | when supplied | The fixed selector from the installed manifest, such as `{ "source": "notes" }`. |
 | `params`, `pick` | snapshot only | Declared snapshot parameters (including resolved `$me` and relative values) and selected output paths. |
 | `cursor`, `since`, `limit`, `thumbnails` | events only | The events read inputs; `since` is a resolved instant. A cursor uses the contract's stored record and `verifyCursorCommit`, carries expiry bound to the grant, and persists only in the trusted host cursor store; missing or changed state is `CURSOR_INVALID` with an explicit restart. |
 
@@ -94,6 +109,28 @@ behind it. The refusal's `message` and `next` are redacted.
   operations are allowed for the granted account. The catalogue adds no operation and substitutes no account.
 - The target plugin's own `access` setting is final on top of this. A method the target turned off is refused with
   `PERMISSION_DENIED`, a read included, even though the fence allows it.
+
+## Snapshot parameters with a trusted host
+
+The host sees the requested values in `requestedParams`. For each parameter bound to an authority, it must
+independently approve the exact value in `authorisedParams` and supply the matching capability in `authorities`.
+Compare the values with the current grant. Never echo requested values as proof. A changed or missing approval
+refuses the read. The fixed `sourceInput`, when sent, must match the installed manifest.
+
+## Metered sources with a trusted host
+
+The private provider returns `readCost: { bound, ceiling }` for a paid source. Both amounts must convert to
+whole USD micros. The provider can also bind `readOwnerId` to the verified account owner. A change to the
+partition between preflight and target dispatch stops the read. The consumer's `brokerInvocationId` is for
+correlation only. The final dispatch check supplies the target `invocationId` and `targetSessionID` to the host.
+They stay outside the target method input.
+
+At delivery and cursor verification the host supplies `readUsage: { invocationId, usd_micros }` for the
+requested `usageInvocationId`. Only the target dispatch has a measurement. A missing proof, wrong invocation
+or exceeded limit prevents cursor storage. If a target reports only counts without declared prices, a contract
+with `unitPrices` support also needs trusted `readUnitPrices: { invocationId, units: [{ per, usd }] }`.
+Earlier contract builds refuse those count-only reports. Reconcile any uncertain paid call before another
+dispatch. The stock option grant route uses its own source consent rules.
 
 ## Next
 

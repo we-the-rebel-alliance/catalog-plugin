@@ -17,7 +17,8 @@ not read authority from options, permission rules, manifest metadata or caller J
 amount (`{ "usd_micros": n }` or `{ "usd": n }` convertible exactly to whole micros). On a commit invocation the provider
 also returns `bound`, the host-approved positive bound for `invocation.planId`, no greater than the current ceiling; the
 invocation names `phase` as `preview` or `commit`. Missing, malformed, changed or zero authority for a paid action refuses
-before any target status, session, plan or dispatch. Free actions and reads need no `spend` field.
+before any target status, session, plan or dispatch. Paid commits also need a private
+[`measureAction()` ledger lookup](commit-an-action.md#paid-actions). Free actions and reads need no `spend` field.
 
 ## The fields
 
@@ -104,7 +105,10 @@ or from memory. The hash is the one the installed copy reports.
 7. The call runs in a session whose rules are exactly the grant's. A denial writes nothing. For actions, both preview and
    commit enforce the same grant binding, enabled state and expiry before any target status or session.
 
-Several grants for one consumer and source are merged for the fence. One grant with no scope covers the whole source.
+On stock OpenCode, `options.grants` accepts exact strings and non-empty lists of strings in `scope`.
+One grant without a scope covers the whole source. A restricted request inherits any omitted keys from
+one matching grant. When several different restrictions match, supply enough keys to identify the intended
+selection. The broker never combines filters from two grants.
 
 ## Refusals
 
@@ -118,7 +122,7 @@ Several grants for one consumer and source are merged for the fence. One grant w
 | The grant expired for a read or action | `PERMISSION_DENIED` |
 | The grant is malformed | `OPTIONS_INVALID` at setup |
 | A paid action has no host spending authority, preview bound or approved commit bound within the ceiling | `BUDGET_EXCEEDED` |
-| A paid action's preview or commit answer lacks structured USD cost evidence | `BUDGET_EXCEEDED` or `SCHEMA_VIOLATION` |
+| A managed paid action lacks a preview bound or independent commit measurement | `BUDGET_EXCEEDED` or `SCHEMA_VIOLATION` |
 
 A changed target manifest changes its hash, so the person grants it again. That is deliberate: a new manifest is new
 code, and consent for the old declaration does not carry over.

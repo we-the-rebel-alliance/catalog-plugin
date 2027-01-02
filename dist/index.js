@@ -32822,13 +32822,13 @@ function checkCommitUsage(cost2, boundUsdMicros, ceilingUsdMicros, actionId) {
       }
     };
   }
-  const parsed = parseCostAmount(cost2, "commit.cost");
+  const parsed = parseCostAmount(cost2, "amount");
   if (!parsed.ok) {
     return {
       ok: false,
       problem: {
         code: "SCHEMA_VIOLATION",
-        what: `${actionId} declares effects spend but its commit usage is not structured measured USD: ${parsed.problem}`,
+        what: `${actionId} has an invalid USD amount: ${parsed.problem}`,
         next: "Do not retry automatically; reconcile the target's measured usage with the provider before starting a new paid action commit."
       }
     };
@@ -32838,7 +32838,7 @@ function checkCommitUsage(cost2, boundUsdMicros, ceilingUsdMicros, actionId) {
       ok: false,
       problem: {
         code: "BUDGET_EXCEEDED",
-        what: `the measured usage ${parsed.micros} micros exceeds the authorised bound ${boundUsdMicros} micros`,
+        what: `the amount ${parsed.micros} micros exceeds the authorised bound ${boundUsdMicros} micros`,
         next: "Do not retry automatically; reconcile the target's measured usage or raise the authorised bound before starting a new paid action commit."
       }
     };
@@ -32848,12 +32848,29 @@ function checkCommitUsage(cost2, boundUsdMicros, ceilingUsdMicros, actionId) {
       ok: false,
       problem: {
         code: "BUDGET_EXCEEDED",
-        what: `the measured usage ${parsed.micros} micros exceeds the current host ceiling ${ceilingUsdMicros} micros`,
+        what: `the amount ${parsed.micros} micros exceeds the current host ceiling ${ceilingUsdMicros} micros`,
         next: "Do not retry automatically; reconcile the target's measured usage or raise the current ceiling before starting a new paid action commit."
       }
     };
   }
   return { ok: true, value: parsed.micros };
+}
+async function settleAction(measure, callID, planId, actionId, bound, ceiling) {
+  let proof;
+  try {
+    proof = structuredClone(await measure());
+  } catch {
+    proof = void 0;
+  }
+  if (!plain12(proof) || Object.keys(proof).length !== 3 || proof.callID !== callID || proof.planId !== planId || !Object.hasOwn(proof, "usd_micros")) {
+    refuseSpend({
+      code: "SCHEMA_VIOLATION",
+      what: `${actionId} has no trusted measurement for this call and plan`,
+      next: "Do not retry automatically; reconcile the target's measured usage with the provider."
+    });
+  }
+  const checked2 = checkCommitUsage({ usd_micros: proof.usd_micros }, bound, ceiling, actionId);
+  if (!checked2.ok) refuseSpend(checked2.problem);
 }
 function refuseSpend(problem) {
   throw new RegisterError(refusal(problem.code, problem.what, problem.next));
@@ -34409,8 +34426,13 @@ function optionScopeOf(value, where) {
   if (!plain15(value)) throw grantsOptionError(`${where} must be an object`);
   const scope2 = {};
   for (const [key, values] of Object.entries(value)) {
+    if (!/^[a-z][a-z0-9_]{0,31}$/.test(key) || key === "constructor" || key === "prototype") throw grantsOptionError(`${where} has an invalid key`);
+    if (typeof values === "string" && values.trim() !== "") {
+      scope2[key] = values;
+      continue;
+    }
     if (!Array.isArray(values) || values.length === 0 || values.some((entry) => typeof entry !== "string" || entry.trim() === "")) {
-      throw grantsOptionError(`${where}.${key} must be a non-empty list of non-empty strings`);
+      throw grantsOptionError(`${where}.${key} must be a non-empty string or list of non-empty strings`);
     }
     scope2[key] = [...values];
   }
@@ -34448,11 +34470,17 @@ function optionGrantsOf(options) {
     };
   });
 }
-function scopeCovers(grant, scope2) {
+function scopeCovers(grant, scope2, declaration) {
   if (grant.scope === void 0) return true;
   for (const [key, values] of Object.entries(scope2 ?? {})) {
     const granted = grant.scope[key];
-    if (granted === void 0 || values.some((value) => !granted.includes(value))) return false;
+    if (granted === void 0) return false;
+    const rule = declaration?.keys.find((entry) => (typeof entry === "string" ? entry : entry.key) === key);
+    if (typeof values === "string" || typeof granted === "string") {
+      if (granted !== values) return false;
+    } else if (typeof rule === "object" && (rule.kind !== "set" || !rule.independent || rule.dynamic)) {
+      if (canonicalJson(granted) !== canonicalJson(values)) return false;
+    } else if (values.some((value) => !granted.includes(value))) return false;
   }
   return true;
 }
@@ -34471,7 +34499,7 @@ function precheckOptionReadGrant(grants, request, now) {
   }
   if (!enabled.some((grant) => !isExpired(grant, now))) throw expiredRefusal(request.consumer, request.source);
 }
-function optionReadGrant(grants, request, now) {
+function optionReadGrant(grants, request, now, declaration) {
   const named = grants.filter((grant) => grant.consumer === request.consumer && grant.source === request.source);
   if (named.length === 0) {
     throw new RegisterError(refusal("PERMISSION_DENIED", `no grant for ${request.consumer} on ${request.source}`, "Ask the person to grant this consumer the source, then read again."));
@@ -34490,38 +34518,22 @@ function optionReadGrant(grants, request, now) {
   }
   const active = enabled.filter((grant) => !isExpired(grant, now));
   if (active.length === 0) throw expiredRefusal(request.consumer, request.source);
-  if (!active.some((grant) => scopeCovers(grant, request.scope))) {
+  const matching = active.filter((grant) => scopeCovers(grant, request.scope, declaration));
+  if (!matching.length) {
     throw new RegisterError(refusal("PERMISSION_DENIED", `the read asks for more of ${request.source} than ${request.consumer} was granted`, "Read within the granted scope, or ask the person to widen it."));
   }
-  const whole = active.some((grant) => grant.scope === void 0);
-  let scope2;
-  if (!whole) {
-    const merged = {};
-    for (const grant of active) {
-      for (const [key, values] of Object.entries(grant.scope ?? {})) {
-        let held = merged[key];
-        if (held === void 0) {
-          held = /* @__PURE__ */ new Set();
-          merged[key] = held;
-        }
-        for (const value of values) held.add(value);
-      }
-    }
-    scope2 = Object.fromEntries(Object.entries(merged).map(([key, values]) => [key, [...values]]));
+  const whole = matching.some((grant) => grant.scope === void 0);
+  const selected = whole ? void 0 : matching[0]?.scope;
+  const values = { ...selected, ...request.scope };
+  if (!whole && matching.some((grant) => canonicalJson({ ...grant.scope, ...request.scope }) !== canonicalJson(values))) {
+    throw new RegisterError(refusal("PERMISSION_DENIED", "several granted selections match this read", "Specify the intended scope."));
   }
-  const requestScope = request.scope !== void 0 && Object.keys(request.scope).length > 0 ? request.scope : void 0;
-  let effectiveScope;
-  if (scope2 === void 0) {
-    effectiveScope = requestScope === void 0 ? void 0 : Object.fromEntries(Object.entries(requestScope).map(([key, values]) => [key, [...values]]));
-  } else {
-    effectiveScope = Object.fromEntries(Object.entries(scope2).map(([key, values]) => [key, [...values]]));
-    if (requestScope !== void 0) {
-      for (const [key, values] of Object.entries(requestScope)) effectiveScope[key] = [...values];
-    }
-  }
+  const scope2 = selected === void 0 ? void 0 : Object.fromEntries(
+    Object.entries(selected).map(([key, value]) => [key, typeof value === "string" ? [value] : [...value]])
+  );
   return {
     grant: { consumer: request.consumer, source: request.source, account: request.account, ...scope2 === void 0 ? {} : { scope: scope2 }, manifestHash: request.manifestHash },
-    ...effectiveScope === void 0 ? {} : { effectiveScope }
+    ...Object.keys(values).length === 0 ? {} : { effectiveScope: structuredClone(values) }
   };
 }
 function precheckOptionActGrant(grants, request, now) {
@@ -34807,6 +34819,9 @@ async function resolveAuthority(source2, invocation) {
     authorities = [...raw.authorities];
   }
   let cursors;
+  if (raw.authorisedParams !== void 0 && !isPlainRecord(raw.authorisedParams)) {
+    return invalidAuthority("its approved parameters must be keyed by name");
+  }
   if (raw.cursors !== void 0) {
     if (!isPlainRecord(raw.cursors) || typeof raw.cursors.get !== "function" || typeof raw.cursors.set !== "function") {
       return invalidAuthority("its cursor store has no get and set methods");
@@ -34828,7 +34843,13 @@ async function resolveAuthority(source2, invocation) {
       feedParameters,
       authorities,
       ...cursors === void 0 ? {} : { cursors },
-      ...spend === void 0 ? {} : { spend }
+      ...spend === void 0 ? {} : { spend },
+      ...typeof raw.measureAction === "function" ? { measureAction: raw.measureAction.bind(raw) } : {},
+      ...raw.authorisedParams === void 0 ? {} : { authorisedParams: structuredClone(raw.authorisedParams) },
+      ...raw.readCost === void 0 ? {} : { readCost: raw.readCost },
+      ...raw.readUsage === void 0 ? {} : { readUsage: raw.readUsage },
+      ...raw.readOwnerId === void 0 ? {} : { readOwnerId: raw.readOwnerId },
+      ...raw.readUnitPrices === void 0 ? {} : { readUnitPrices: raw.readUnitPrices }
     }
   };
 }
@@ -34836,14 +34857,25 @@ function catalogReadPolicy(options) {
   const { target, authority: hostAuthority, invocation, clock } = options;
   const packageHash = packageHashOf(target);
   const consent = consentHash(target.manifest);
+  let quote;
   const authority = {
     now: () => new Date(clock()),
+    unitPrices: (id) => quote?.invocationId === id ? quote : void 0,
     async resolve(query) {
       if (query.plugin !== target.manifest.plugin.name || query.package !== target.package || query.version !== target.version || query.manifestHash !== target.hash) {
         return { ok: false, code: "PERMISSION_DENIED", what: "the read authority is for another installed package", next: "Re-read the installed manifest." };
       }
-      const resolved = await resolveAuthority(hostAuthority, { ...invocation, check: query.check });
+      const session = options.targetSession?.();
+      const resolved = await resolveAuthority(hostAuthority, {
+        ...invocation,
+        check: query.check,
+        ...query.invocationId === void 0 ? {} : { invocationId: query.invocationId },
+        ...query.usageInvocationId === void 0 ? {} : { usageInvocationId: query.usageInvocationId },
+        ...query.params === void 0 ? {} : { requestedParams: structuredClone(query.params) },
+        ...session === void 0 ? {} : { targetSessionID: session }
+      });
       if (!resolved.ok) return resolved;
+      if (query.usageInvocationId !== void 0) quote = structuredClone(resolved.value.readUnitPrices);
       const { caller, grants, destination, feedParameters, authorities } = resolved.value;
       if (query.destinationId !== void 0 && query.destinationId !== destination.id) {
         return { ok: false, code: "PERMISSION_DENIED", what: "the read authority is for another destination", next: "Read in the authorised destination." };
@@ -34918,6 +34950,10 @@ function catalogReadPolicy(options) {
         selection,
         feedParameters,
         authorities,
+        ...resolved.value.readOwnerId === void 0 ? {} : { ownerId: resolved.value.readOwnerId },
+        ...resolved.value.authorisedParams === void 0 ? {} : { authorisedParams: resolved.value.authorisedParams },
+        ...resolved.value.readCost === void 0 ? {} : { cost: resolved.value.readCost },
+        ...query.usageInvocationId === void 0 || resolved.value.readUsage === void 0 ? {} : { usage: resolved.value.readUsage },
         ...grant.expiresAt === void 0 ? {} : { expiresAt: grant.expiresAt }
       };
       return { ok: true, evidence };
@@ -35372,6 +35408,7 @@ function isLegacyBrokerRequest(request) {
     if (!plain19(request.scope)) return false;
     for (const [key, values] of Object.entries(request.scope)) {
       if (key.trim() === "" || key === "__proto__" || key === "constructor" || key === "prototype") return false;
+      if (typeof values === "string" && values.trim() !== "") continue;
       if (!Array.isArray(values) || values.length === 0 || values.some((entry) => typeof entry !== "string" || entry.trim() === "")) return false;
     }
   }
@@ -35566,8 +35603,11 @@ function brokerActCommitHandler(runtime) {
         );
       }
       const initialSpend = spending ? requireSpendAuthority(authority.spend, "commit", request.action) : void 0;
+      if (spending && !authority.measureAction) {
+        throw new RegisterError(refusal("BUDGET_EXCEEDED", "the host has no measurement for paid commits", "Connect the trusted host ledger before committing."));
+      }
       const account = await accountFor(host2, target, request.account);
-      const current = await resolveAuthority(runtime.authority, invocation);
+      const current = await resolveAuthority(runtime.authority, { ...invocation, account });
       if (!current.ok) throw new RegisterError(refusal(current.code, current.what, current.next));
       if (current.value.caller.principal !== caller.principal || current.value.caller.tenant !== caller.tenant || current.value.caller.me !== caller.me) {
         throw new RegisterError(
@@ -35577,7 +35617,7 @@ function brokerActCommitHandler(runtime) {
       let currentSpend;
       if (spending) {
         currentSpend = requireSpendAuthority(current.value.spend, "commit", request.action);
-        if (!sameSpendAuthority(initialSpend, currentSpend)) {
+        if (!current.value.measureAction || !sameSpendAuthority(initialSpend, currentSpend)) {
           throw new RegisterError(
             refusal("PERMISSION_DENIED", "the host spending authority changed during the action commit", "Preview and confirm the action again under the current host spending bound and ceiling.")
           );
@@ -35595,24 +35635,45 @@ function brokerActCommitHandler(runtime) {
         },
         runtime.clock()
       );
-      const outcome = await act(host2, {
-        installed: target,
-        action: request.action,
-        grant,
-        consumer: request.consumer,
-        phase: "commit",
-        planId: request.planId,
-        // The target's own register verifies this token; the catalogue passes it through and keeps no copy.
-        grantToken,
-        signal: call.signal
-      });
+      const bound = currentSpend?.boundUsdMicros ?? 0;
+      const ceiling = currentSpend?.ceilingUsdMicros ?? 0;
+      const measure = current.value.measureAction;
+      let dispatched = false;
+      const targetHost = spending ? {
+        ...host2,
+        call: (request2) => {
+          dispatched = true;
+          return host2.call(request2);
+        }
+      } : host2;
+      let outcome;
+      try {
+        outcome = await act(targetHost, {
+          installed: target,
+          action: request.action,
+          grant,
+          consumer: request.consumer,
+          phase: "commit",
+          planId: request.planId,
+          // The target's own register verifies this token; the catalogue passes it through and keeps no copy.
+          grantToken,
+          signal: call.signal
+        });
+      } finally {
+        if (dispatched && measure) await settleAction(measure, call.id, request.planId, request.action, bound, ceiling);
+      }
+      if (dispatched && (!outcome.ok || outcome.phase !== "commit")) {
+        throw new SourceError({
+          code: outcome.ok ? "UNAVAILABLE" : outcome.failure.code,
+          what: `the result of the paid commit for ${request.action} could not be verified`,
+          next: "Do not retry automatically; reconcile the outcome and measured usage with the provider."
+        });
+      }
       if (!outcome.ok) refuseFailure(outcome.failure);
       if (outcome.phase !== "commit") {
         throw new SourceError({ code: "UNAVAILABLE", what: "the commit answered a preview", next: "Try again; if it keeps failing, report it to the plugin's maintainers." });
       }
-      if (spending) {
-        const bound = currentSpend?.boundUsdMicros ?? 0;
-        const ceiling = currentSpend?.ceilingUsdMicros ?? 0;
+      if (spending && outcome.result.cost !== void 0) {
         const checked2 = checkCommitUsage(outcome.result.cost, bound, ceiling, request.action);
         if (!checked2.ok) refuseSpend(checked2.problem);
       }
@@ -36053,7 +36114,8 @@ async function readWithOptionGrants(runtime, request, call) {
         manifestHash: target.hash,
         ...request.scope === void 0 ? {} : { scope: request.scope }
       },
-      runtime.clock()
+      runtime.clock(),
+      source2.scope
     );
     grant = resolved.grant;
     effectiveScope = resolved.effectiveScope;
@@ -36113,6 +36175,14 @@ async function readWithOptionGrants(runtime, request, call) {
   }
   try {
     const context = { now: runtime.clock(), timeZone: runtime.timeZone };
+    const compiled = effectiveScope === void 0 ? void 0 : compileReadPolicySource(source2);
+    if (compiled && !compiled.ok) return { offered: true, ok: false, ...failureAnswer(compiled.failure) };
+    if (effectiveScope !== void 0 && compiled) {
+      const scope2 = compiled.value.scope;
+      const selected = scope2 && { ...scope2, keys: scope2.keys.filter(({ key }) => Object.hasOwn(effectiveScope, key)) };
+      const checked2 = resolveSelection(selected, { kind: "restricted", values: effectiveScope }, void 0);
+      if (!checked2.ok) return { offered: true, ok: false, ...failureAnswer(checked2.failure) };
+    }
     let resolvedSince;
     let resolvedParams = {};
     if (source2.kind === "events") {
@@ -36139,6 +36209,12 @@ async function readWithOptionGrants(runtime, request, call) {
         const params = resolveParams(source2.params, request.params, context);
         if (!params.ok) return refused2("SCHEMA_VIOLATION", params.problems.join("; "), "Pass only the params the source declares.");
         resolvedParams = params.value;
+        const bound = Object.entries(compiled?.value.params ?? {}).filter(([, param]) => param.binding.kind === "scope");
+        if (bound.length > 0 && effectiveScope !== void 0 && compiled) {
+          const values = Object.fromEntries(bound.filter(([key]) => Object.hasOwn(resolvedParams, key)).map(([key]) => [key, resolvedParams[key]]));
+          const checked2 = resolveReadPolicyParams({ ...compiled.value, params: Object.fromEntries(bound) }, { kind: "restricted", values: effectiveScope }, values, context);
+          if (!checked2.ok) return { offered: true, ok: false, ...failureAnswer(checked2.failure) };
+        }
       }
     }
     const fixed = structuredClone(source2.input ?? {});
@@ -36353,7 +36429,19 @@ function brokerReadHandler(runtime) {
         const timedHost = withTimedStatus(host2, target, source2.id, request.account, budget, () => call.signal, () => {
           abandoned = true;
         });
-        const hostPolicy = catalogReadPolicy({ target, authority: runtime.authority, invocation, clock: runtime.clock });
+        const paid = source2.cost.class !== "free";
+        if (paid !== (request.invocationId !== void 0)) {
+          return refused2("SCHEMA_VIOLATION", "only a paid read needs an invocation id", "Use the request from the source reader.");
+        }
+        let targetSessionID;
+        let dispatchId;
+        const hostPolicy = catalogReadPolicy({
+          target,
+          authority: runtime.authority,
+          clock: runtime.clock,
+          invocation: request.invocationId === void 0 ? invocation : { ...invocation, brokerInvocationId: request.invocationId },
+          targetSession: () => targetSessionID
+        });
         const compiled = compileReadPolicySource(source2);
         if (!compiled.ok) return { offered: true, ok: false, ...failureAnswer(compiled.failure) };
         let grant;
@@ -36419,12 +36507,15 @@ function brokerReadHandler(runtime) {
           begun = await preflight(me);
         } else {
           const filteredValues = Object.fromEntries(Object.entries(meInfo.values).filter(([name]) => !meNames.includes(name)));
+          const parameterGrant = await resolveAuthority(runtime.authority, { ...invocation, requestedParams: structuredClone(filteredValues) });
+          if (!parameterGrant.ok) return refused2(parameterGrant.code, parameterGrant.what, parameterGrant.next);
           const nonMe = resolveReadPolicyParams(
             withoutMeParams(compiled.value, meNames),
             resolvedSelection.value,
             filteredValues,
             { now: contextNow, timeZone: runtime.timeZone },
-            authority.authorities
+            parameterGrant.value.authorities,
+            parameterGrant.value.authorisedParams
           );
           if (!nonMe.ok) return { offered: true, ok: false, ...failureAnswer(nonMe.failure) };
           const owner = await verifiedOwner(timedHost, target, request.account);
@@ -36441,6 +36532,15 @@ function brokerReadHandler(runtime) {
         }
         if (!begun.ok) return { offered: true, ok: false, ...failureAnswer(begun.failure) };
         const plan = begun.value;
+        if (request.sourceInput !== void 0 && canonicalJson(request.sourceInput) !== canonicalJson(plan.sourceInput)) {
+          return refused2("PERMISSION_DENIED", "the request does not match the fixed source input", "Read the current installed manifest.");
+        }
+        if (plan.ownerId !== void 0) {
+          if (pinnedOwnerId !== void 0 && pinnedOwnerId !== plan.ownerId) {
+            return refused2("ACCOUNT_MISMATCH", "the verified owner differs from the read authority", "Check the account and its current owner.");
+          }
+          pinnedOwnerId = plan.ownerId;
+        }
         const cursorScope = pinnedOwnerId === void 0 ? request : { ...request, ownerId: pinnedOwnerId };
         if (request.cacheKey !== plan.cacheKey) {
           return refused2("PERMISSION_DENIED", "the supplied cache key belongs to another binding, request or viewer", "Read again within the current binding and request.");
@@ -36503,7 +36603,19 @@ function brokerReadHandler(runtime) {
         let rawAnswer;
         let hasRawAnswer = false;
         const readHost = {
-          policy: hostPolicy,
+          // read() preflights again. Compare the whole partition before dispatch, including any change in
+          // bounds, destination or owner. The host sees the target session on the final dispatch check.
+          policy: {
+            authority: {
+              ...hostPolicy.authority,
+              async resolve(query) {
+                if (query.check === "dispatch" && query.cacheKey !== plan.cacheKey) {
+                  return { ok: false, code: "PERMISSION_DENIED", what: "the target read no longer matches the original authority", next: "Obtain a fresh read plan." };
+                }
+                return hostPolicy.authority.resolve(query);
+              }
+            }
+          },
           async openSession(sessionRequest) {
             const session = await raceWithReadTimeout(
               () => host2.openSession({ ...sessionRequest, metadata: { ephemeral: true } }),
@@ -36521,6 +36633,7 @@ function brokerReadHandler(runtime) {
                 onLateResolve: (lateSession) => fireAndForgetClose(lateSession)
               }
             );
+            targetSessionID = session.sessionID;
             return {
               sessionID: session.sessionID,
               async close() {
@@ -36533,6 +36646,8 @@ function brokerReadHandler(runtime) {
           },
           status: timedHost.status,
           async call(callRequest) {
+            dispatchId = callRequest.invocationId;
+            if (paid && !dispatchId) throw new RegisterError(refusal("PERMISSION_DENIED", "missing paid read invocation", "Check the read policy."));
             const callerSignal = callRequest.signal ?? call.signal;
             const answer = await raceWithReadTimeout(
               (signal) => host2.call({ ...callRequest, signal }),
@@ -36602,11 +36717,12 @@ function brokerReadHandler(runtime) {
           const nextCursor = outcome.page.cursor;
           const held = outcome.page.failed?.some((entry) => !plain20(entry) || entry.kept !== true);
           if (!held && typeof nextCursor === "string" && nextCursor.length > 0) {
-            const next = plan.expiresAt === void 0 ? createCursorRecord(plan, nextCursor) : createCursorRecord(plan, nextCursor, plan.expiresAt);
+            const dispatched = dispatchId === void 0 ? plan : { ...plan, invocationId: dispatchId };
+            const next = createCursorRecord(dispatched, nextCursor, dispatched.expiresAt);
             if (!next.ok) return { offered: true, ok: false, ...failureAnswer(next.failure) };
             const committed = await verifyCursorCommit({
               authority: hostPolicy.authority,
-              plan,
+              plan: dispatched,
               prior: priorRecord ?? null,
               expectedPriorCursor: request.cursor ?? null,
               next: next.value
@@ -36619,7 +36735,11 @@ function brokerReadHandler(runtime) {
             try {
               await store.set(cursorKey(caller, cursorScope, nextCursor), committed.value);
             } catch {
-              return refused2("UNAVAILABLE", "the trusted host cursor store could not save the next cursor", "Try again later, or restart the source from the beginning.");
+              return refused2(
+                "UNAVAILABLE",
+                "the trusted host cursor store could not save the next cursor",
+                paid ? "Reconcile the paid read and its cursor before another dispatch." : "Try again later, or restart the source from the beginning."
+              );
             }
           }
           return { offered: true, ok: true, value: outcome.page };

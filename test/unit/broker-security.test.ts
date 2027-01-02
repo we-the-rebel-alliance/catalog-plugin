@@ -700,6 +700,141 @@ test("sourceReader uses the broker for an allowed read and checks its answer wit
   assert.equal(catalogue.counts.closed, 1)
 })
 
+test("the broker checks exact host-approved parameter values alongside the capability", async () => {
+  const parsed = checkManifest({
+    ...snapshotCapabilities,
+    sources: [{
+      ...snapshotCapabilities.sources[0],
+      params: { repo: { type: "string", required: true, binding: { kind: "authority", capability: "snap.items.repo" }, describe: "Repository name." } },
+    }],
+  })
+  if (!parsed.ok) throw new Error(parsed.problems.join("; "))
+  const target = { ...snap, manifest: parsed.value, hash: manifestHash(parsed.value) }
+  const grants = grantsFor(target)
+  const permission = {
+    principal: VERIFIED_CALLER, grants,
+    destination: { id: "personal", kind: "personal" as const, authorized: true },
+    authorities: ["snap.items.repo"],
+    authorisedParams: { repo: "approved" },
+  }
+  for (const mode of ["ok", "missing proof", "other repo", "missing capability", "revoked"]) {
+    const catalogue = fakeHost(target, {
+      answer(request) {
+        assert.deepEqual(request.input, { repo: "approved" })
+        return { trust: "untrusted", asOf: "2026-12-22T11:00:00.000Z", data: { items: ["item-a"] } }
+      },
+    })
+    let saw = false
+    const authority: HostAuthoritySource = (query) => {
+      if (query.requestedParams?.repo === "approved") saw = true
+      return {
+        ...permission,
+        ...(mode === "missing capability" ? { authorities: [] } : {}),
+        ...(mode === "missing proof" || (mode === "revoked" && query.check === "dispatch") ? { authorisedParams: {} } : {}),
+        ...(mode === "other repo" ? { authorisedParams: { repo: "other" } } : {}),
+      }
+    }
+    const policy = catalogReadPolicy({
+      target, clock: () => NOW, authority: () => permission,
+      invocation: { sessionID: "test", callID: "consumer", messageID: "message", agent: "build", door: "rpc", traceparent: "", consumer: "viewer-a", package: target.package },
+    })
+    const broker = handlersFor(runtimeFor(catalogue.host, grants, { authority })).broker_read
+    assert.ok(broker)
+    const reader = sourceReader({
+      host: { ...catalogue.host, policy },
+      broker: async (request) => brokerAnswerOf(await broker.run({ request }, makeCall())),
+    })
+    const result = await reader.read({
+      installed: target, source: "snap.items", consumer: "viewer-a", params: { repo: "approved" },
+      grant: { consumer: "viewer-a", source: "snap.items", account: "default", manifestHash: target.hash },
+      policy: { grantId: "grn_active", selection: { kind: "whole" } },
+      context: { now: NOW, timeZone: "UTC" },
+    })
+    assert.equal(result.ok, mode === "ok", `${mode}: ${JSON.stringify(result)}`)
+    assert.ok(saw)
+    assert.equal(catalogue.counts.calls.length, mode === "ok" ? 1 : 0, mode)
+  }
+})
+
+test("the broker settles paid pages and verifies the cursor against the actual target dispatch", async () => {
+  const cost = { class: "metered" as const, units: [{ per: "call", usd: 0.001 }] }
+  const paidManifest = { ...harbour.manifest, sources: harbour.manifest.sources.map((source) => ({ ...source, cost })) }
+  const target = { ...harbour, manifest: paidManifest, hash: manifestHash(paidManifest) }
+  const grants = grantsFor(target)
+  const readCost = { bound: { usd_micros: 2_000 }, ceiling: { usd_micros: 3_000 } }
+  const destination = { id: "personal", kind: "personal" as const, authorized: true }
+  for (const mode of ["ok", "missing bound", "changed bound", "missing usage", "wrong dispatch", "over limit", "wrong cursor proof", "foreign input"]) {
+    const cursors = memoryCursorStore()
+    let stored = 0
+    let outer: string | undefined
+    let dispatched: string | undefined
+    let booked: string | undefined
+    let preflights = 0
+    const catalogue = fakeHost(target, {
+      answer(request) {
+        dispatched = request.invocationId as string
+        return { ...(harbourPage as object), cost: { units: [{ per: "call", count: 1 }] } }
+      },
+    })
+    const authority: HostAuthoritySource = (query) => {
+      if (query.check === "preflight") preflights++
+      if (query.check === "dispatch" && query.targetSessionID === "ses_fake_1" && query.brokerInvocationId === outer) booked = query.invocationId
+      const wrong = mode === "wrong dispatch" || (mode === "wrong cursor proof" && query.check === "cursor")
+      const measured = query.usageInvocationId !== undefined && dispatched !== undefined && query.usageInvocationId === dispatched
+      return {
+        principal: VERIFIED_CALLER,
+        grants,
+        destination,
+        cursors: {
+          get: (key) => cursors.get(key),
+          set(key, record) {
+            stored++
+            return cursors.set(key, record)
+          },
+        },
+        ...(mode === "missing bound" ? {} : { readCost: mode === "changed bound" && preflights > 1 ? { ...readCost, bound: { usd_micros: 1_500 } } : readCost }),
+        ...(measured && mode !== "missing usage" ? { readUsage: { invocationId: wrong ? "unrelated" : query.usageInvocationId, usd_micros: mode === "over limit" ? 2_001 : 1_000 } } : {}),
+      }
+    }
+    const handler = handlersFor(runtimeFor(catalogue.host, grants, { authority })).broker_read
+    assert.ok(handler)
+    const consumerPolicy = catalogReadPolicy({
+      target,
+      authority: (query) => ({
+        principal: VERIFIED_CALLER, grants, destination, readCost,
+        ...(query.usageInvocationId === undefined ? {} : { readUsage: { invocationId: query.usageInvocationId, usd_micros: 1_000 } }),
+      }),
+      invocation: { sessionID: "test", callID: "consumer", messageID: "message", agent: "build", door: "rpc", traceparent: "", consumer: "viewer-a", package: target.package },
+      clock: () => NOW,
+    })
+    let brokerResult: OfferedAnswer | undefined
+    const reader = sourceReader({
+      host: { ...catalogue.host, policy: consumerPolicy },
+      broker: async (request) => {
+        outer = request.invocationId
+        const forwarded = mode === "foreign input" ? { ...request, sourceInput: { source: "other" } } : request
+        brokerResult = brokerAnswerOf(await handler.run({ request: forwarded }, makeCall()))
+        return brokerResult
+      },
+    })
+    const result = await reader.read({
+      installed: target, source: "harbour.notes", consumer: "viewer-a",
+      grant: { consumer: "viewer-a", source: "harbour.notes", account: "work", manifestHash: target.hash },
+      policy: { grantId: "grn_active", selection: { kind: "whole" } },
+      context: { now: NOW, timeZone: "UTC" },
+    })
+    assert.ok(outer, mode)
+    assert.equal(brokerResult?.ok, mode === "ok", `${mode}: ${JSON.stringify(brokerResult)}`)
+    assert.equal(result.ok, mode === "ok", mode)
+    assert.equal(stored, mode === "ok" ? 1 : 0, mode)
+    assert.equal(catalogue.counts.calls.length, ["missing bound", "changed bound", "foreign input"].includes(mode) ? 0 : 1, mode)
+    if (dispatched) {
+      assert.notEqual(dispatched, outer)
+      assert.equal(booked, dispatched)
+    }
+  }
+})
+
 test("a cached broker answer must echo the matching cache key and fresh authority", async () => {
   const policy = testPolicyHost({ consentHash: consentHash(harbour.manifest) })
   const request = (grantId: string) => ({

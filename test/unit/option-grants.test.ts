@@ -226,6 +226,68 @@ test("optionReadGrant refuses missing source, other consumer, other manifest, ot
   assert.equal(errorCode(() => precheckOptionReadGrant(grants, { consumer: "expired-app", source: "harbour.notes", manifestHash: HASH_A }, NOW)), "PERMISSION_DENIED")
 })
 
+test("stock grants preserve exact query strings, scalar order and opaque arrays through dispatch", async () => {
+  const keys = [
+    { key: "query", kind: "opaque" as const, describe: "The complete query." },
+    { key: "order", kind: "scalar" as const, describe: "The read order." },
+    { key: "paths", kind: "opaque" as const, describe: "The complete ordered list.", cardinality: { min: 1, max: 4 } },
+  ]
+  const sources = harbour.manifest.sources.map((s) => ({ ...s, scope: { keys, describe: "Exact filters." } }))
+  const target = { ...harbour, manifest: { ...harbour.manifest, sources } }
+  const base = { consumer: "decisions", source: "harbour.notes", account: "work", manifestHash: harbour.hash }
+  const scope = { query: "  label:work OR from:agent  ", order: "newest", paths: ["b", "a"] }
+  const grants = optionGrantsOf({ grants: [{ ...base, scope }, { ...base, scope: { ...scope, query: "other", order: "oldest" } }] })
+  for (const [requested, ok] of [
+    [{ query: scope.query }, true],
+    [scope, true],
+    [{ ...scope, query: scope.query.trim() }, false],
+    [{ query: scope.query, order: "oldest" }, false],
+    [{ ...scope, paths: ["a"] }, false],
+    [{ ...scope, paths: ["a", "b"] }, false],
+    [{ ...scope, order: ["newest"] }, false],
+    [{}, false],
+  ] as const) {
+    const f = fakeHost(target)
+    const answer = await handlersFor(runtimeFor(f.host, grants)).broker_read?.run(
+      { request: harbourReadRequest({ scope: requested }) }, makeCall(),
+    ) as { ok: boolean }
+    assert.equal(answer.ok, ok, JSON.stringify(answer))
+    assert.equal(f.counts.calls.length, ok ? 1 : 0)
+    if (ok) assert.deepEqual(f.counts.calls[0]?.scope, scope)
+  }
+  const f = fakeHost(target)
+  const whole = optionGrantsOf({ grants: [base] })
+  for (const invalid of [{ order: ["newest"] }, { paths: "a" }, { wrong: "a" }]) {
+    const result = await handlersFor(runtimeFor(f.host, whole)).broker_read?.run(
+      { request: harbourReadRequest({ scope: invalid }) }, makeCall(),
+    ) as { ok: boolean }
+    assert.equal(result.ok, false)
+  }
+  assert.equal(f.counts.sessions, 0)
+})
+
+test("stock snapshots check scope-bound parameters against the inherited scalar", async () => {
+  const source = {
+    id: "harbour.item", kind: "snapshot" as const, method: "read_note", private: true, category: "document" as const,
+    operations: ["harbour.notes.get"], cost: { class: "free" as const }, output: "x-harbour/item" as const,
+    outputSchema: { type: "object", properties: { text: { type: "string" } }, additionalProperties: false },
+    scope: { keys: [{ key: "file", kind: "scalar" as const, describe: "File id." }], describe: "One file." },
+    params: { fileId: { type: "string" as const, binding: { kind: "scope" as const, key: "file" }, required: true, describe: "File id." } },
+  }
+  const target = { ...harbour, manifest: { ...harbour.manifest, sources: [source] } }
+  const grant = { consumer: "decisions", source: source.id, account: "work", manifestHash: harbour.hash }
+  const grants = optionGrantsOf({ grants: [{ ...grant, scope: { file: "granted" } }] })
+  const f = fakeHost(target, ["work"], () => ({ trust: "untrusted", account: "work", asOf: "2026-12-27T00:00:00.000Z", data: { text: "ok" } }))
+  const broker = handlersFor(runtimeFor(f.host, grants)).broker_read
+  assert.ok(broker)
+  for (const fileId of ["other", "granted"]) {
+    const request = { ...grant, package: target.package, version: target.version, params: { fileId } }
+    const result = await broker.run({ request }, makeCall()) as { ok: boolean }
+    assert.equal(result.ok, fileId === "granted", JSON.stringify(result))
+  }
+  assert.deepEqual(f.counts.calls, [{ account: "work", scope: { file: "granted" }, fileId: "granted" }])
+})
+
 test("optionActGrant refuses missing method, other consumer, other manifest, other account, disabled and expired grants", () => {
   const grants = optionGrantsOf({
     grants: [

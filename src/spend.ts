@@ -4,7 +4,7 @@
  * A target action declares its combined `effects` in its installed manifest. When those effects include `spend`, the
  * catalogue refuses to broker it unless the trusted host supplies a finite current ceiling and, for a commit, the
  * approved bound for that plan; the target's preview answers a positive structured USD bound within that ceiling; and
- * the target's commit answers structured measured usage within the bound and ceiling. The catalogue has no provider and
+ * the trusted host measures that exact commit within the bound and ceiling. The catalogue has no provider and
  * never invents a price, ceiling or usage. Absent, unconvertible, over-limit or changed evidence refuses before the paid
  * call, or is reported as uncertain without inviting a retry after dispatch.
  */
@@ -238,7 +238,7 @@ export function checkPreviewBound(cost: unknown, ceilingUsdMicros: number, actio
   return { ok: true, value: parsed.micros }
 }
 
-/** Check a spend action's commit answer carries measured usage within the approved bound and current ceiling. */
+/** Check the host's measured amount or the target's optional cost report against both limits. */
 export function checkCommitUsage(cost: unknown, boundUsdMicros: number, ceilingUsdMicros: number, actionId: string): SpendCheck<number> {
   if (cost === undefined) {
     return {
@@ -250,13 +250,13 @@ export function checkCommitUsage(cost: unknown, boundUsdMicros: number, ceilingU
       },
     }
   }
-  const parsed = parseCostAmount(cost, "commit.cost")
+  const parsed = parseCostAmount(cost, "amount")
   if (!parsed.ok) {
     return {
       ok: false,
       problem: {
         code: "SCHEMA_VIOLATION",
-        what: `${actionId} declares effects spend but its commit usage is not structured measured USD: ${parsed.problem}`,
+        what: `${actionId} has an invalid USD amount: ${parsed.problem}`,
         next: "Do not retry automatically; reconcile the target's measured usage with the provider before starting a new paid action commit.",
       },
     }
@@ -266,7 +266,7 @@ export function checkCommitUsage(cost: unknown, boundUsdMicros: number, ceilingU
       ok: false,
       problem: {
         code: "BUDGET_EXCEEDED",
-        what: `the measured usage ${parsed.micros} micros exceeds the authorised bound ${boundUsdMicros} micros`,
+        what: `the amount ${parsed.micros} micros exceeds the authorised bound ${boundUsdMicros} micros`,
         next: "Do not retry automatically; reconcile the target's measured usage or raise the authorised bound before starting a new paid action commit.",
       },
     }
@@ -276,12 +276,38 @@ export function checkCommitUsage(cost: unknown, boundUsdMicros: number, ceilingU
       ok: false,
       problem: {
         code: "BUDGET_EXCEEDED",
-        what: `the measured usage ${parsed.micros} micros exceeds the current host ceiling ${ceilingUsdMicros} micros`,
+        what: `the amount ${parsed.micros} micros exceeds the current host ceiling ${ceilingUsdMicros} micros`,
         next: "Do not retry automatically; reconcile the target's measured usage or raise the current ceiling before starting a new paid action commit.",
       },
     }
   }
   return { ok: true, value: parsed.micros }
+}
+
+/** A host resolution is scoped to the verified caller, account and action. Check its proof against both identifiers. */
+export async function settleAction(
+  measure: () => unknown,
+  callID: string,
+  planId: string,
+  actionId: string,
+  bound: number,
+  ceiling: number,
+): Promise<void> {
+  let proof: unknown
+  try {
+    proof = structuredClone(await measure())
+  } catch {
+    proof = undefined
+  }
+  if (!plain(proof) || Object.keys(proof).length !== 3 || proof.callID !== callID || proof.planId !== planId || !Object.hasOwn(proof, "usd_micros")) {
+    refuseSpend({
+      code: "SCHEMA_VIOLATION",
+      what: `${actionId} has no trusted measurement for this call and plan`,
+      next: "Do not retry automatically; reconcile the target's measured usage with the provider.",
+    })
+  }
+  const checked = checkCommitUsage({ usd_micros: proof.usd_micros }, bound, ceiling, actionId)
+  if (!checked.ok) refuseSpend(checked.problem)
 }
 
 /** Throw a validated spending refusal in the contract's form. */

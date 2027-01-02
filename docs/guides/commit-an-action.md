@@ -5,7 +5,8 @@ one: it previews the target's action, then commits the plan the target minted, a
 
 ## 1. Preview
 
-The preview writes nothing. Put the request inside `request`:
+The preview writes nothing. Put the request inside `request`. These examples show RPC envelopes. HTTP
+clients send each envelope as the value of the outer `input` field and read the outer response's `output`.
 
 ```json
 {
@@ -59,15 +60,17 @@ host-owned spending authority and structured target evidence:
   `spend.bound` for the plan, positive and no greater than the ceiling. The provider sees `invocation.phase` and
   `invocation.planId`. A missing, changed or over-ceiling authority refuses before any target status, session or
   dispatch;
-- the target commit answer carries structured measured usage in `result.cost`, as `{ "usd_micros": n }` or exact
-  `{ "usd": n }`, no greater than the approved bound and current ceiling. Missing or malformed usage refuses as
+- the trusted host supplies a private `measureAction()` callback for the verified caller, account and action. After
+  dispatch it returns `{ callID, planId, usd_micros }` from the host ledger for the exact call and target plan.
+  The catalogue checks the measured amount and any optional target `result.cost` bound against both limits.
+  A target report alone cannot prove usage. Missing or malformed measurement after dispatch refuses as
   `SCHEMA_VIOLATION`; over-limit usage refuses as `BUDGET_EXCEEDED`. Both say not to retry automatically and to
   reconcile the measured usage with the target and provider before a new paid commit.
 
 The catalogue declares no price of its own and converts only exact USD amounts. The target plugin and executing host
 own the plan, the person's confirmation, the provider call, duplicate-dispatch protection and authoritative measurement;
 the catalogue requires and checks the evidence and forwards the target's plan and host-signed grant unchanged. Actions
-without `spend`, and all reads, keep their ordinary path and need no spending authority.
+without `spend` need no action spending authority. Paid reads use the [source policy](read-a-plugin.md).
 
 ## 2. Commit
 

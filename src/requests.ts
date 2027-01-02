@@ -12,6 +12,7 @@
  */
 import { isBrokerRequest } from "@we-the-rebel-alliance/plugin-contract/catalog"
 import { TESTED_OPENCODE } from "@we-the-rebel-alliance/plugin-contract/manifest"
+import type { OptionScope } from "./grants.ts"
 
 /** A value checked, or every problem with it. */
 type Parsed<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly problems: readonly string[] }
@@ -119,7 +120,7 @@ export interface LegacyBrokerRequest {
   readonly since?: string
   readonly limit?: number
   readonly thumbnails?: true
-  readonly scope?: Readonly<Record<string, readonly string[]>>
+  readonly scope?: OptionScope
   readonly params?: Readonly<Record<string, unknown>>
   readonly pick?: readonly string[]
 }
@@ -158,6 +159,7 @@ export function isLegacyBrokerRequest(request: unknown): request is LegacyBroker
     if (!plain(request.scope)) return false
     for (const [key, values] of Object.entries(request.scope)) {
       if (key.trim() === "" || key === "__proto__" || key === "constructor" || key === "prototype") return false
+      if (typeof values === "string" && values.trim() !== "") continue
       if (!Array.isArray(values) || values.length === 0 || values.some((entry) => typeof entry !== "string" || entry.trim() === "")) return false
     }
   }

@@ -11,7 +11,7 @@
  */
 import { createHash } from "node:crypto"
 import type { ActGrant, Grant } from "@we-the-rebel-alliance/plugin-contract/access"
-import { canonicalJson } from "@we-the-rebel-alliance/plugin-contract/manifest"
+import { canonicalJson, type SourceItem } from "@we-the-rebel-alliance/plugin-contract/manifest"
 import type { ReadPolicySelection } from "@we-the-rebel-alliance/plugin-contract/read-policy"
 import { refusal, RegisterError } from "@we-the-rebel-alliance/plugin-contract/register"
 
@@ -321,6 +321,9 @@ export function actGrant(
   return { consumer: request.consumer, action: request.action, account: request.account, manifestHash: request.manifestHash }
 }
 
+/** Keep an exact scalar or query distinct from a list of identifiers. */
+export type OptionScope = Readonly<Record<string, string | readonly string[]>>
+
 /** One consumer's consent configured through `options.grants` on plain OpenCode. */
 export interface OptionGrantSpec {
   readonly consumer: string
@@ -328,7 +331,7 @@ export interface OptionGrantSpec {
   readonly action?: string
   readonly account: string
   /** The confirmed scope; absent means the whole source. */
-  readonly scope?: Readonly<Record<string, readonly string[]>>
+  readonly scope?: OptionScope
   readonly manifestHash: string
   readonly expiresAt?: string
   readonly disabled?: boolean
@@ -345,14 +348,19 @@ function optionText(value: unknown, where: string): string {
   return value
 }
 
-/** A scope as `options.grants` accepts it: keys to non-empty lists of non-empty strings, or undefined for the whole source. */
-function optionScopeOf(value: unknown, where: string): Readonly<Record<string, readonly string[]>> | undefined {
+/** Stock scopes preserve the exact bytes of non-empty strings and the order of opaque lists. */
+function optionScopeOf(value: unknown, where: string): OptionScope | undefined {
   if (value === undefined) return undefined
   if (!plain(value)) throw grantsOptionError(`${where} must be an object`)
-  const scope: Record<string, readonly string[]> = {}
+  const scope: Record<string, string | readonly string[]> = {}
   for (const [key, values] of Object.entries(value)) {
+    if (!/^[a-z][a-z0-9_]{0,31}$/.test(key) || key === "constructor" || key === "prototype") throw grantsOptionError(`${where} has an invalid key`)
+    if (typeof values === "string" && values.trim() !== "") {
+      scope[key] = values
+      continue
+    }
     if (!Array.isArray(values) || values.length === 0 || values.some((entry) => typeof entry !== "string" || entry.trim() === "")) {
-      throw grantsOptionError(`${where}.${key} must be a non-empty list of non-empty strings`)
+      throw grantsOptionError(`${where}.${key} must be a non-empty string or list of non-empty strings`)
     }
     scope[key] = [...values] as string[]
   }
@@ -394,11 +402,17 @@ export function optionGrantsOf(options: Readonly<Record<string, unknown>>): read
 }
 
 /** True when every requested scope value is in the grant's scope; an absent grant scope is the whole source. */
-function scopeCovers(grant: OptionGrantSpec, scope: Readonly<Record<string, readonly string[]>> | undefined): boolean {
+function scopeCovers(grant: OptionGrantSpec, scope: OptionScope | undefined, declaration: SourceItem["scope"]): boolean {
   if (grant.scope === undefined) return true
   for (const [key, values] of Object.entries(scope ?? {})) {
     const granted = grant.scope[key]
-    if (granted === undefined || values.some((value) => !granted.includes(value))) return false
+    if (granted === undefined) return false
+    const rule = declaration?.keys.find((entry) => (typeof entry === "string" ? entry : entry.key) === key)
+    if (typeof values === "string" || typeof granted === "string") {
+      if (granted !== values) return false
+    } else if (typeof rule === "object" && (rule.kind !== "set" || !rule.independent || rule.dynamic)) {
+      if (canonicalJson(granted) !== canonicalJson(values)) return false
+    } else if (values.some((value) => !granted.includes(value))) return false
   }
   return true
 }
@@ -432,10 +446,11 @@ export function optionReadGrant(
     readonly source: string
     readonly account: string
     readonly manifestHash: string
-    readonly scope?: Readonly<Record<string, readonly string[]>>
+    readonly scope?: OptionScope
   },
   now: number,
-): { readonly grant: Grant; readonly effectiveScope?: Readonly<Record<string, readonly string[]>> } {
+  declaration?: SourceItem["scope"],
+): { readonly grant: Grant; readonly effectiveScope?: OptionScope } {
   const named = grants.filter((grant) => grant.consumer === request.consumer && grant.source === request.source)
   if (named.length === 0) {
     throw new RegisterError(refusal("PERMISSION_DENIED", `no grant for ${request.consumer} on ${request.source}`, "Ask the person to grant this consumer the source, then read again."))
@@ -454,38 +469,24 @@ export function optionReadGrant(
   }
   const active = enabled.filter((grant) => !isExpired(grant, now))
   if (active.length === 0) throw expiredRefusal(request.consumer, request.source)
-  if (!active.some((grant) => scopeCovers(grant, request.scope))) {
+  const matching = active.filter((grant) => scopeCovers(grant, request.scope, declaration))
+  if (!matching.length) {
     throw new RegisterError(refusal("PERMISSION_DENIED", `the read asks for more of ${request.source} than ${request.consumer} was granted`, "Read within the granted scope, or ask the person to widen it."))
   }
-  const whole = active.some((grant) => grant.scope === undefined)
-  let scope: Record<string, readonly string[]> | undefined
-  if (!whole) {
-    const merged: Record<string, Set<string>> = {}
-    for (const grant of active) {
-      for (const [key, values] of Object.entries(grant.scope ?? {})) {
-        let held = merged[key]
-        if (held === undefined) {
-          held = new Set()
-          merged[key] = held
-        }
-        for (const value of values) held.add(value)
-      }
-    }
-    scope = Object.fromEntries(Object.entries(merged).map(([key, values]) => [key, [...values]]))
+  // Never combine dimensions from separate consents. Omitted keys inherit one unambiguous grant.
+  const whole = matching.some((grant) => grant.scope === undefined)
+  const selected = whole ? undefined : matching[0]?.scope
+  const values = { ...selected, ...request.scope }
+  if (!whole && matching.some((grant) => canonicalJson({ ...grant.scope, ...request.scope }) !== canonicalJson(values))) {
+    throw new RegisterError(refusal("PERMISSION_DENIED", "several granted selections match this read", "Specify the intended scope."))
   }
-  const requestScope = request.scope !== undefined && Object.keys(request.scope).length > 0 ? request.scope : undefined
-  let effectiveScope: Record<string, readonly string[]> | undefined
-  if (scope === undefined) {
-    effectiveScope = requestScope === undefined ? undefined : Object.fromEntries(Object.entries(requestScope).map(([key, values]) => [key, [...values]]))
-  } else {
-    effectiveScope = Object.fromEntries(Object.entries(scope).map(([key, values]) => [key, [...values]]))
-    if (requestScope !== undefined) {
-      for (const [key, values] of Object.entries(requestScope)) effectiveScope[key] = [...values]
-    }
-  }
+  // The account and operation fence uses the contract's list form. The target receives the original typed values.
+  const scope = selected === undefined ? undefined : Object.fromEntries(
+    Object.entries(selected).map(([key, value]) => [key, typeof value === "string" ? [value] : [...value]]),
+  )
   return {
     grant: { consumer: request.consumer, source: request.source, account: request.account, ...(scope === undefined ? {} : { scope }), manifestHash: request.manifestHash },
-    ...(effectiveScope === undefined ? {} : { effectiveScope }),
+    ...(Object.keys(values).length === 0 ? {} : { effectiveScope: structuredClone(values) }),
   }
 }
 

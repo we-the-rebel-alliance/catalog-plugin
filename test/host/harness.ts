@@ -210,6 +210,8 @@ export async function startHost(options: {
           destination: { id: "personal", kind: "personal", authorized: true },
           cursors,
           ...(spend === undefined ? {} : { spend }),
+          // Synthetic ledger, independent of the target's public receipt.
+          measureAction: () => ({ callID: invocation.callID, planId: invocation.planId, usd_micros: 3000 }),
         }
       },
     }

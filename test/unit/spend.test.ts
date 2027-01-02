@@ -200,6 +200,7 @@ function runtimeFor(
   grants: readonly GrantSpec[],
   options: {
     readonly spend?: HostSpendAuthority | ((invocation: HostInvocation) => unknown) | undefined
+    readonly measure?: (() => unknown) | null
     readonly principal?: HostPrincipal | null
   } = {},
 ): HandlerRuntime {
@@ -213,6 +214,7 @@ function runtimeFor(
             grants,
             destination: { id: "personal", kind: "personal", authorized: true },
             ...(spend === undefined ? {} : { spend: spend as HostSpendAuthority }),
+            ...(options.measure === null ? {} : { measureAction: options.measure ?? (() => ({ planId: "plan-paid", callID: "call", usd_micros: 3000 })) }),
           }
         }
   return {
@@ -427,14 +429,56 @@ test("paid commit needs the host-approved bound and current ceiling before statu
   }
 })
 
-test("paid commit requires structured measured usage within the approved bound and refuses uncertain outcomes without retry advice", async () => {
-  const cases: readonly { readonly name: string; readonly commitAnswer: unknown; readonly code: string; readonly pattern: RegExp }[] = [
-    {
-      name: "missing usage",
-      commitAnswer: { trust: "untrusted", output: { text: "paid" } },
-      code: "SCHEMA_VIOLATION",
-      pattern: /Do not retry automatically.*reconcile/i,
+test("the target's reported cost cannot replace a trusted measurement of this exact paid commit", async () => {
+  for (const measure of [
+    null,
+    () => undefined,
+    () => { throw new Error("offline") },
+    () => ({ planId: "another", callID: "call", usd_micros: 3000 }),
+    () => ({ planId: "plan-paid", callID: "another", usd_micros: 3000 }),
+    () => ({ planId: "plan-paid", callID: "call", usd_micros: 20_001 }),
+    () => ({ planId: "plan-paid", callID: "call", usd_micros: -1 }),
+  ]) {
+    const fake = fakeHost()
+    const handlers = handlersFor(runtimeFor(fake.host, grantsFor("costly.paid"), { spend: { ceiling: CEILING, bound: APPROVED_BOUND }, measure }))
+    const error = await failureOf(call(handlers.broker_act_commit, actionRequest("costly.paid", { planId: "plan-paid", grant: "synthetic-target-grant" })))
+    assert.equal(fake.counts.calls.length, measure === null ? 0 : 1)
+    assert.match(error.message, measure === null ? /measurement/i : /Do not retry automatically.*reconcile/i)
+  }
+})
+
+test("the trusted ledger may measure a paid commit with no handler cost", async () => {
+  const fake = fakeHost({ commitAnswer: { trust: "untrusted", output: { text: "paid" } } })
+  const handlers = handlersFor(runtimeFor(fake.host, grantsFor("costly.paid"), { spend: { ceiling: CEILING, bound: APPROVED_BOUND } }))
+  const result = await call(handlers.broker_act_commit, actionRequest("costly.paid", { planId: "plan-paid", grant: "synthetic-target-grant" }))
+  assert.deepEqual(result, { phase: "commit", result: { trust: "untrusted", output: { text: "paid" } } })
+})
+
+test("a paid dispatch with a lost reply settles once without encouraging a duplicate", async () => {
+  const fake = fakeHost()
+  let measurements = 0
+  const handlers = handlersFor(runtimeFor({
+    ...fake.host,
+    async call(request) {
+      await fake.host.call(request)
+      throw new Error("UNAVAILABLE: lost the reply. Next step: Try again in 5 seconds.")
     },
+  }, grantsFor("costly.paid"), {
+    spend: { ceiling: CEILING, bound: APPROVED_BOUND },
+    measure: () => {
+      measurements++
+      return { planId: "plan-paid", callID: "call", usd_micros: 3000 }
+    },
+  }))
+  const error = await failureOf(call(handlers.broker_act_commit, actionRequest("costly.paid", { planId: "plan-paid", grant: "synthetic-target-grant" })))
+  assert.equal(measurements, 1)
+  assert.equal(fake.counts.calls.length, 1)
+  assert.match(error.message, /Do not retry automatically.*reconcile/i)
+  assert.doesNotMatch(error.message, /try again/i)
+})
+
+test("paid commit also checks any reported cost within the approved bound and refuses uncertain outcomes without retry advice", async () => {
+  const cases: readonly { readonly name: string; readonly commitAnswer: unknown; readonly code: string; readonly pattern: RegExp }[] = [
     {
       name: "prose usage",
       commitAnswer: { trust: "untrusted", output: { text: "paid" }, cost: "about four cents" },
